@@ -318,6 +318,11 @@
 .bbt .cv-r .cv-hit{position:absolute;inset:0;z-index:0;border-radius:0}
 .bbt .cv-r .cv-hit:focus-visible{outline-offset:-3px}
 .bbt .cv-r[aria-current=true]{background:var(--nf-brand-50);box-shadow:inset -3px 0 0 var(--nf-brand-600)}
+/* t996: unread rows — very light red so the contact is obviously waiting; keep text contrast and the selected inset. */
+.bbt .cv-r.un{background:#FEF2F2}
+.bbt .cv-r.un:hover{background:#FEE2E2}
+.bbt .cv-r.un[aria-current=true]{background:#FDECEC;box-shadow:inset -3px 0 0 var(--nf-brand-600)}
+.bbt .cv-r.un[aria-current=true]:hover{background:#FCE4E4}
 .bbt .cv-r .ava{grid-row:span 2}
 .bbt .cv-r .nmr{min-width:0;display:flex;align-items:center;gap:0;font-size:15px;font-weight:800;color:var(--nf-ink);white-space:nowrap}
 .bbt .cv-r .nmr .nm{overflow:hidden;text-overflow:ellipsis}
