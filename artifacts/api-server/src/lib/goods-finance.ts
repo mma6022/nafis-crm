@@ -1,6 +1,6 @@
 import { crmDb, execute, executeChanges, queryRow, queryRows, runTransaction } from "./crm-db";
 import type { AuthUser } from "./auth";
-import { goodsDocumentState, assertInvoiceEditable, invalidateGoodsInvoice } from "./goods-documents";
+import { goodsDocumentState, currentGoodsDocumentState, assertInvoiceEditable, invalidateGoodsInvoice } from "./goods-documents";
 import { assertArchivedCustomerSurvivorAccess } from "./customer-merge-access";
 import { postCompanyPurchaseReceipt } from "./company-purchase-receipts";
 import { goodsSettlementAmounts } from "./goods-settlement-amounts";
@@ -137,9 +137,12 @@ export function getGoodsPurchase(id: number): any {
     creditAmountToman: p.credit_amount_toman, principalAmountToman: p.principal_amount_toman, payoutAmountToman: p.payout_amount_toman,
     basePayoutAmountToman: p.base_payout_amount_toman, feeDiscountToman: p.fee_discount_toman,
     developmentDiscountToman: p.development_discount_toman, companyCreditToman: p.company_credit_toman, createdAt: p.created_at, completedAt: p.completed_at,
-    invoiceDocument: goodsDocumentState(id,"invoice"), acknowledgementDocument: goodsDocumentState(id,"acknowledgement"),
+    payoutBps: p.payout_bps, developmentDiscountBps: p.development_discount_bps,
+    customerPayoutPercent: p.payout_bps / 100, developmentDiscountPercent: p.development_discount_bps / 100,
+    invoiceDocument: currentGoodsDocumentState(id,"invoice", p.invoice_version) ?? (p.invoice_version ? null : goodsDocumentState(id,"invoice")),
+    acknowledgementDocument: currentGoodsDocumentState(id,"acknowledgement", p.invoice_version) ?? goodsDocumentState(id,"acknowledgement"),
     items: queryRows<any>("SELECT id,title,quantity,unit_price_toman unitPriceToman,total_toman totalToman FROM goods_invoice_items WHERE purchase_id=? ORDER BY id", [id]),
-    events: queryRows<any>("SELECT action,actor_user_id actorUserId,detail,created_at createdAt FROM goods_purchase_events WHERE purchase_id=? ORDER BY id", [id]) };
+    events: queryRows<any>(`SELECT e.action,e.actor_user_id actorUserId,COALESCE(NULLIF(u.full_name,''),u.username) actorName,e.detail,e.created_at createdAt FROM goods_purchase_events e LEFT JOIN users u ON u.id=e.actor_user_id WHERE e.purchase_id=? ORDER BY e.id`, [id]) };
 }
 export function createGoodsPurchase(customerId: number, planId: number, actor: AuthUser): any {
   return runTransaction(() => {
@@ -166,11 +169,13 @@ export function createGoodsPurchase(customerId: number, planId: number, actor: A
     return getGoodsPurchase(id);
   });
 }
-export function saveGoodsInvoice(id: number, items: any[], actorId: number): any {
+export function saveGoodsInvoice(id: number, items: any[], actorId: number, opts: { adminResend?: boolean } = {}): any {
   return runTransaction(() => {
     const p = getGoodsPurchase(id);
     if (p.stage !== "invoice_draft") throw new Error("invalid_purchase_stage");
-    assertInvoiceEditable(id);
+    // adminResend (t882): allow a new items revision even when a sent/signed invoice already exists.
+    // invalidateGoodsInvoice only supersedes unsent generated/failed/rejected rows; signed/sent stay.
+    if (!opts.adminResend) assertInvoiceEditable(id);
     if (!Array.isArray(items) || !items.length || items.length > 100) throw new Error("invalid_invoice_items");
     const parsed = items.map(i => {
       const title = String(i.title ?? "").trim(), quantity = Number(i.quantity);
@@ -182,10 +187,41 @@ export function saveGoodsInvoice(id: number, items: any[], actorId: number): any
     executeChanges("DELETE FROM goods_invoice_items WHERE purchase_id=?", [id]);
     for (const i of parsed) execute("INSERT INTO goods_invoice_items(purchase_id,title,quantity,unit_price_toman,total_toman) VALUES(?,?,?,?,?)", [id,i.title,i.quantity,i.unit.toString(),i.total.toString()]);
     executeChanges("UPDATE goods_purchases SET invoice_version=invoice_version+1,invoice_signed_version=NULL WHERE id=?", [id]);
-    invalidateGoodsInvoice(id);
+    invalidateGoodsInvoice(id, { adminResend: !!opts.adminResend });
     goodsEvent(id,"invoice_saved",actorId);
     return getGoodsPurchase(id);
   });
+}
+
+/**
+ * Mohammad t902s3186: the customer payout percent is of the full invoice amount (credit),
+ * not of the amount after the development discount. Flip to "after_discount" only after
+ * a further owner decision; labels must then name the new basis.
+ */
+export const GOODS_PAYOUT_PERCENT_BASIS: "invoice" | "after_discount" = "invoice";
+export function goodsPayoutBasisAmount(invoiceAmount: bigint, developmentDiscount: bigint, basis: "invoice" | "after_discount" = GOODS_PAYOUT_PERCENT_BASIS): bigint {
+  return basis === "after_discount" ? invoiceAmount - developmentDiscount : invoiceAmount;
+}
+
+/** Update the purchase's snapshotted payout / development-discount percents (not the plan). Pre-settlement only. */
+export function applyGoodsPurchasePercents(id: number, input: { customerPayoutPercent?: unknown; developmentDiscountPercent?: unknown }): void {
+  const p = queryRow<any>("SELECT * FROM goods_purchases WHERE id=?", [id]);
+  if (!p) throw new Error("purchase_not_found");
+  if (p.stage !== "invoice_draft") throw new Error("invalid_purchase_stage");
+  if (input.customerPayoutPercent === "" || input.developmentDiscountPercent === "") throw new Error("invoice_percent_required");
+  const payoutBps = input.customerPayoutPercent != null
+    ? percentBps(input.customerPayoutPercent) : p.payout_bps;
+  const discountBps = input.developmentDiscountPercent != null
+    ? percentBps(input.developmentDiscountPercent) : p.development_discount_bps;
+  if (payoutBps <= 0) throw new Error("positive_customer_payout_required");
+  if (discountBps < 0 || discountBps > 10000 || payoutBps > 10000) throw new Error("invalid_percent");
+  if (payoutBps + discountBps > 10000) throw new Error("invoice_percents_exceed_100");
+  const credit = money(p.credit_amount_toman), principal = money(p.principal_amount_toman);
+  const discount = percentage(credit, discountBps);
+  const basePayout = percentage(goodsPayoutBasisAmount(credit, discount), payoutBps);
+  if (basePayout > principal) throw new Error("payout_exceeds_principal");
+  executeChanges(`UPDATE goods_purchases SET payout_bps=?,development_discount_bps=?,development_discount_toman=?,company_credit_toman=?,payout_amount_toman=?,base_payout_amount_toman=?,fee_discount_toman='0' WHERE id=?`,
+    [payoutBps, discountBps, discount.toString(), (credit - discount).toString(), basePayout.toString(), basePayout.toString(), id]);
 }
 export function setGoodsDocumentStatus(id: number, kind: "invoice" | "acknowledgement", status: "pending" | "signed" | "rejected", version: number, actorId: number | null): void {
   runTransaction(() => {

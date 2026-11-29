@@ -141,11 +141,20 @@ export function officialGrade(customerId: number): { rank: string; checkedAt: st
   } catch { return null; }
 }
 
-export function consultProfile(customerId: number) {
+type ConsultOverlay = (customerId: number, current: ReturnType<typeof consultProfileBase>) => ReturnType<typeof consultProfileBase>;
+let consultOverlay: ConsultOverlay | null = null;
+export function setConsultProfileOverlay(fn: ConsultOverlay) { consultOverlay = fn; }
+
+function consultProfileBase(customerId: number) {
   const versions = tableExists()
     ? queryRows<VersionRow>(`SELECT * FROM ${CONSULT_PROFILE_TABLE} WHERE customer_id=? ORDER BY id DESC`, [customerId]).map(parseVersion)
     : [];
   return { latest: versions[0] ?? null, versions, official: officialGrade(customerId) };
+}
+
+export function consultProfile(customerId: number) {
+  const current = consultProfileBase(customerId);
+  return consultOverlay ? consultOverlay(customerId, current) : current;
 }
 
 /** Latest stored profile for plan matching in the wizard / portal (null = nothing known). Read-only. */

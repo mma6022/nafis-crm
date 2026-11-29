@@ -5,6 +5,7 @@
  * 90-day retention: a daily prune of page_usage_events only.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { perfPollCacheOn } from "./perf-poll-cache";
 import { ensureSchemaObject } from "./schema-objects";
 
 export const PAGE_USAGE_ENABLED_KEY = "page_usage_enabled";
@@ -82,7 +83,25 @@ export function cleanEvents(body: any, now: Date): Ev[] {
   return out;
 }
 const perUser = new Map<number, { hour: number; n: number }>();
-/** Returns how many events were stored (0 when the switch is off, user 29, or anything is wrong). Never throws. */
+type BufRow = { userId: number; role: string | null; salespersonId: number | null; kind: string; route: string; source: string | null; enteredAt: string; dwellMs: number | null; iso: string };
+let usageBuf: BufRow[] = [];
+let usageDb: DatabaseSync | null = null;
+let usageTimer: ReturnType<typeof setTimeout> | null = null;
+export function flushPageUsage(): number {
+  if (usageTimer) { clearTimeout(usageTimer); usageTimer = null; }
+  const batch = usageBuf; usageBuf = [];
+  const db = usageDb;
+  if (!batch.length || !db) return 0;
+  try {
+    const st = db.prepare("INSERT INTO page_usage_events(user_id,role,salesperson_id,kind,route,source,entered_at,dwell_ms,created_at) VALUES(?,?,?,?,?,?,?,?,?)");
+    db.exec("BEGIN");
+    try { for (const e of batch) st.run(e.userId, e.role, e.salespersonId, e.kind, e.route, e.source, e.enteredAt, e.dwellMs, e.iso); db.exec("COMMIT"); }
+    catch (err) { db.exec("ROLLBACK"); throw err; }
+    return batch.length;
+  } catch { return 0; }
+}
+try { process.on("beforeExit", () => { flushPageUsage(); }); } catch { /* ignore */ }
+/** Returns how many events were accepted (0 when the switch is off, user 29, or anything is wrong). Never throws. */
 export function recordPageUsage(db: DatabaseSync, user: { id: number; role?: string | null; salespersonId?: number | null } | null | undefined, body: any, now = new Date()): number {
   try {
     if (!user || !Number.isSafeInteger(Number(user.id)) || PAGE_USAGE_EXCLUDED_USER_IDS.includes(Number(user.id))) return 0;
@@ -91,10 +110,20 @@ export function recordPageUsage(db: DatabaseSync, user: { id: number; role?: str
     const h = Math.floor(now.getTime() / 3600_000); const c = perUser.get(user.id);
     const used = c && c.hour === h ? c.n : 0; const room = Math.max(0, 600 - used); const keep = ev.slice(0, room);
     perUser.set(user.id, { hour: h, n: used + keep.length }); if (!keep.length) return 0;
-    const st = db.prepare("INSERT INTO page_usage_events(user_id,role,salesperson_id,kind,route,source,entered_at,dwell_ms,created_at) VALUES(?,?,?,?,?,?,?,?,?)");
-    const iso = now.toISOString(); db.exec("BEGIN");
-    try { for (const e of keep) st.run(user.id, user.role ? String(user.role).slice(0, 30) : null, user.salespersonId ?? null, e.kind, e.route, e.source, e.enteredAt, e.dwellMs, iso); db.exec("COMMIT"); }
-    catch (err) { db.exec("ROLLBACK"); throw err; }
+    const iso = now.toISOString();
+    const role = user.role ? String(user.role).slice(0, 30) : null;
+    const rows: BufRow[] = keep.map((e) => ({ userId: user.id, role, salespersonId: user.salespersonId ?? null, kind: e.kind, route: e.route, source: e.source, enteredAt: e.enteredAt, dwellMs: e.dwellMs, iso }));
+    if (!perfPollCacheOn()) {
+      const st = db.prepare("INSERT INTO page_usage_events(user_id,role,salesperson_id,kind,route,source,entered_at,dwell_ms,created_at) VALUES(?,?,?,?,?,?,?,?,?)");
+      db.exec("BEGIN");
+      try { for (const e of rows) st.run(e.userId, e.role, e.salespersonId, e.kind, e.route, e.source, e.enteredAt, e.dwellMs, e.iso); db.exec("COMMIT"); }
+      catch (err) { db.exec("ROLLBACK"); throw err; }
+      return keep.length;
+    }
+    usageDb = db;
+    usageBuf.push(...rows);
+    if (!usageTimer) usageTimer = setTimeout(() => { flushPageUsage(); }, 2000);
+    if (usageBuf.length >= 40) flushPageUsage();
     return keep.length;
   } catch { return 0; }
 }

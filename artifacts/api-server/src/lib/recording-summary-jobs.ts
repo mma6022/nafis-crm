@@ -1,7 +1,7 @@
 import { csAnyOn } from "./call-summary-fields-core";
 import { csAfterSummary } from "./call-summary-fields";
 import { createHash } from "node:crypto";
-import { crmDb, queryRow, executeChanges } from "./crm-db";
+import { crmDb, queryRow, queryRows, executeChanges } from "./crm-db";
 import { getAuthUserById } from "./auth";
 import { authorizedVoipRecording } from "../routes/simotel-recordings";
 import { CallSummaryError, summarizeCall } from "./recording-call-summary";
@@ -60,6 +60,24 @@ export function storedCallSummary(id: string) {
   if (!queryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='voip_recording_transcripts'")) return null;
   const source = transcript(id);
   return source ? callSummaryDTO(id, source.source_file, source.plain) : null; // plain: the DTO applies the role labelling itself (same text/hash)
+}
+/** One table check + one IN query, then DTO only for ids that have a completed transcript. */
+export function storedCallSummaries(ids: string[]): Map<string, NonNullable<ReturnType<typeof storedCallSummary>>> {
+  const out = new Map<string, NonNullable<ReturnType<typeof storedCallSummary>>>();
+  const uniq = [...new Set(ids.filter(Boolean))];
+  if (!uniq.length) return out;
+  if (!queryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='voip_recording_transcripts'")) return out;
+  const ph = uniq.map(() => "?").join(",");
+  type Row = { external_id: string; source_file: string; state: string; result_json: string | null };
+  const rows = queryRows<Row>(`SELECT external_id,source_file,state,result_json FROM voip_recording_transcripts WHERE external_id IN (${ph})`, uniq);
+  for (const row of rows) {
+    const plain = row.result_json ? JSON.parse(row.result_json).text : null;
+    const text = typeof plain === "string" && plain.trim() ? summaryText(row.external_id, plain) : plain;
+    if (row.state === "completed" && typeof text === "string" && text.trim()) {
+      out.set(row.external_id, callSummaryDTO(row.external_id, row.source_file, typeof plain === "string" ? plain : null));
+    }
+  }
+  return out;
 }
 export function queueCallSummary(id: string, userId: number, from: string, to: string, retry = false) {
   const source = transcript(id);

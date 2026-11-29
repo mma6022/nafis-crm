@@ -494,23 +494,40 @@ export function latestNoPlanFit(customerIds: number[]): Set<number> {
  * request wizard and the portal so they rule plans out exactly like the form. null = nothing known (no change at all).
  * Read-only: does not create the table when it does not exist.
  */
+type ApplicantFallback = (customerId: number, current: ApplicantProfile | null) => ApplicantProfile | null;
+let applicantFallback: ApplicantFallback | null = null;
+/** Registered by customer-dossier so plan matching can read dossier answers without an import cycle. */
+export function setApplicantProfileFallback(fn: ApplicantFallback) { applicantFallback = fn; }
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type FirstCallOverlay = (customerId: number, current: any) => any;
+let firstCallOverlay: FirstCallOverlay | null = null;
+export function setFirstCallOverlay(fn: FirstCallOverlay) { firstCallOverlay = fn; }
+
 export function latestApplicantProfile(customerId: number): ApplicantProfile | null {
   try {
     // 14:51: the «اطلاعات مشاوره» history (incl. later edits) wins when it exists.
     const stored = latestConsultApplicantProfile(customerId);
+    let current: ApplicantProfile | null = null;
     if (stored !== undefined) {
       const known = (v: unknown) => v != null && v !== "unknown";
-      return stored && (known(stored.jobType) || known(stored.gJobType) || known(stored.military)) ? stored : null;
+      current = stored && (known(stored.jobType) || known(stored.gJobType) || known(stored.military)) ? stored : null;
+    } else {
+      const row = queryRow<{ answers_json: string }>(
+        `SELECT answers_json FROM team_sales_qualifications WHERE customer_id=? AND call_result='answered' ORDER BY id DESC LIMIT 1`, [customerId]);
+      if (row) {
+        const a = JSON.parse(row.answers_json) ?? {};
+        if (a.formVersion === 2) {
+          const p = cleanProfile(a);
+          const known = (v: unknown) => v != null && v !== "unknown";
+          current = known(p.jobType) || known(p.gJobType) || known(p.military) ? p : null;
+        }
+      }
     }
-    const row = queryRow<{ answers_json: string }>(
-      `SELECT answers_json FROM team_sales_qualifications WHERE customer_id=? AND call_result='answered' ORDER BY id DESC LIMIT 1`, [customerId]);
-    if (!row) return null;
-    const a = JSON.parse(row.answers_json) ?? {};
-    if (a.formVersion !== 2) return null;
-    const p = cleanProfile(a);
-    const known = (v: unknown) => v != null && v !== "unknown";
-    return known(p.jobType) || known(p.gJobType) || known(p.military) ? p : null;
-  } catch { return null; }
+    return applicantFallback ? applicantFallback(customerId, current) : current;
+  } catch {
+    try { return applicantFallback ? applicantFallback(customerId, null) : null; } catch { return null; }
+  }
 }
 
 /** City autocomplete for the first-call form: existing customer city values (no province/city list exists in the CRM). */
@@ -557,12 +574,12 @@ export function latestFirstCall(customerId: number) {
             u.full_name AS actor_name, s.name AS sp_name
      FROM team_sales_qualifications q LEFT JOIN users u ON u.id=q.actor_user_id LEFT JOIN salespersons s ON s.id=u.salesperson_id
      WHERE q.customer_id=? AND q.call_result='answered' ORDER BY q.id DESC LIMIT 1`, [customerId]);
-  if (!row) return null;
+  if (!row) return firstCallOverlay ? firstCallOverlay(customerId, null) : null;
   let a: Record<string, unknown> = {};
   try { a = JSON.parse(row.answers_json) ?? {}; } catch { /* keep empty */ }
-  if (a.formVersion !== 2) return null;
+  if (a.formVersion !== 2) return firstCallOverlay ? firstCallOverlay(customerId, null) : null;
   const pick = (k: string) => (a[k] == null ? null : a[k]);
-  return {
+  const out = {
     id: Number(row.id), createdAt: row.created_at, priority: Number(row.priority) || null, note: row.note,
     actorName: row.sp_name ?? row.actor_name ?? null, selectedPlans: parseSelected(row.selected_plans_json),
     noPlanFit: Number(row.no_plan_fit) === 1, noPlanNote: row.no_plan_note ?? null,
@@ -576,6 +593,7 @@ export function latestFirstCall(customerId: number) {
       ...(a.csFields === 1 ? { csFields: 1, arrears: pick("arrears"), docs: pick("docs"), docsNone: a.docsNone === true } : {}),
     },
   };
+  return firstCallOverlay ? firstCallOverlay(customerId, out) : out;
 }
 
 /** Preview only: no writes. */

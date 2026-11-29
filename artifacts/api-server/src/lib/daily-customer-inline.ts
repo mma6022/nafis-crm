@@ -18,6 +18,7 @@
  *   WHERE key = 'flag.daily_customer_inline_v1' OR key LIKE 'flag.daily_customer_inline_v1.user.%';
  */
 import type { AuthUser } from "./auth";
+import { smcCanViewCustomer } from "./smc-access-scope";
 import { crmDb, execute, queryRow, queryRows } from "./crm-db";
 import { dpToday } from "./daily-plan";
 import { callHistory, currentFileAnswers } from "./history-a";
@@ -132,12 +133,13 @@ export function dciDeniedBody(customerId: number): DciDenied {
   };
 }
 
-/** Experts with assigned scope (or any salesperson): only own customers. Managers/admins: any. Missing customer: null. */
-export function dciAccess(user: AuthUser, customerId: number): "own" | "manager" | "denied" | "missing" {
+/** Experts with assigned scope (or any salesperson): own customers, or read-only "view" when granted by «مدیریت فروش». Managers/admins: any. */
+export function dciAccess(user: AuthUser, customerId: number): "own" | "manager" | "view" | "denied" | "missing" {
   const meta = dciCustomerMeta(customerId);
   if (!meta) return "missing";
   if (dciIsManager(user)) return "manager";
   if (dciOwnsCustomer(user, customerId)) return "own";
+  if (smcCanViewCustomer(user, customerId, "customers")) return "view";
   return "denied";
 }
 
@@ -305,13 +307,12 @@ const STAGE_ACTION: Record<string, string> = {
 };
 
 function planLabel(bankName: string | null | undefined, planName: string | null | undefined): string {
+  // t853u: internal CRM (today box / cases) shows loan_plans.name; bank-based label only if the name is empty.
+  const name = String(planName ?? "").trim();
+  if (name) return name;
   const bank = String(bankName ?? "").trim();
   if (bank) return `لندتک / ${bank}`;
-  const name = String(planName ?? "").trim();
-  // Never invent a bank; if only a plan name exists, still prefix with لندتک when it is not already.
-  if (!name) return "لندتک";
-  if (name.startsWith("لندتک")) return name;
-  return `لندتک / ${name}`;
+  return "لندتک";
 }
 
 function caseHref(id: number, stage: string | null, customerId: number): string {

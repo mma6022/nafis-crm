@@ -27,7 +27,7 @@ export type DpType = typeof DP_TYPES[number];
 export const DP_TYPE_LABELS: Record<DpType, string> = { urgent: "فوری", due: "یادآور سررسیده", first: "تماس اول", followup: "پیگیری", loan_followup: "پیگیری وام" };
 const RANK: Record<DpType, number> = { urgent: 0, due: 1, first: 2, followup: 3, loan_followup: 3 };
 export const DP_EVENTS = { finished: "daily_plan_finished", rejected: "daily_plan_rejected", capacityOverride: "daily_plan_capacity_override", backlog: "daily_plan_backlog", boost: "daily_plan_boost", skip: "daily_plan_skip" } as const;
-export const DP_LABELS = { auto: "لیست خودکار", added: "تازه اضافه شد", urgent: "فوری", due: "سررسید", carried: "مانده از دیروز", supplementary: "تکمیلی",
+export const DP_LABELS = { baleNoReply: "بی‌پاسخ در بله", auto: "لیست خودکار", added: "تازه اضافه شد", urgent: "فوری", due: "سررسید", carried: "مانده از دیروز", supplementary: "تکمیلی",
   transferred: "منتقل شد", coveredReminder: "یادآور امروز دارد", coveredCalled: "امروز تماس ثبت شد", coveredFile: "پرونده‌ی وام باز دارد", replacement: "جایگزین خودکار", skipped: "کنار گذاشته شد (دستیار)", outOfList: "خارج از لیست", outOfGuard: "خارج از حد", autoDay: "خودکار", boost: "اولویت دستیار", referral: "تماس با مشتری ارجاعی" } as const;
 export const DP_BOOST_MAX = 20;
 export const DP_MOVE_MAX = 2;
@@ -128,11 +128,20 @@ export function dpAssistantFor(sp: number): Asst | null {
   return queryRow<Asst>(`SELECT ${ASST_COLS} FROM assistants WHERE kind='sales' AND COALESCE(scope_rule,'')<>'manager' AND bound_salesperson_id=? ORDER BY id LIMIT 1`, [sp]) ?? null;
 }
 const managerAssistants = (): Asst[] => hasTable("assistants") ? queryRows<Asst>(`SELECT ${ASST_COLS} FROM assistants WHERE scope_rule='manager' ORDER BY id`) : [];
-export type DpExpert = CqUser & { name: string; assistant: Asst };
-/** Experts with a list: eligible call-queue experts (never 29 / trainees / admins) whose salesperson has a bound sales assistant. */
+export type DpExpert = CqUser & { name: string; assistant: Asst | null };
+/** t763s2459 / t764u: when flag.dp_team_no_assistant is ON, a cqEligible enabled-team salesperson (not trainee, not 29) gets a daily list even without a bound sales assistant. Same startPlan/fillFromQueue/cqQueue path. Seeded OFF. */
+export const DP_TEAM_NO_ASSISTANT_FLAG = "flag.dp_team_no_assistant";
+export const dpTeamNoAssistantOn = () => { try { return cqRaw(DP_TEAM_NO_ASSISTANT_FLAG) === "1"; } catch { return false; } };
+/** Experts with a list: cqEligible (never 29 / trainees / admins) who have a bound sales assistant, or — when flag.dp_team_no_assistant is ON — any such team expert. */
 export function dpExperts(): DpExpert[] {
   const out: DpExpert[] = [];
-  for (const u of cqEligibleUsers()) { const a = u.salespersonId == null ? null : dpAssistantFor(u.salespersonId); if (a) out.push({ ...u, assistant: a }); }
+  const allowNoAsst = dpTeamNoAssistantOn();
+  for (const u of cqEligibleUsers()) {
+    if (u.salespersonId == null || CQ_EXCLUDED_USER_IDS.includes(Number(u.id))) continue;
+    const a = dpAssistantFor(u.salespersonId);
+    if (a) out.push({ ...u, assistant: a });
+    else if (allowNoAsst) out.push({ ...u, assistant: null });
+  }
   return out;
 }
 export const dpIsExpert = (u: CqUser | null | undefined) => Boolean(u && u.role === "salesperson" && u.salespersonId != null && !CQ_EXCLUDED_USER_IDS.includes(Number(u.id))
@@ -140,6 +149,7 @@ export const dpIsExpert = (u: CqUser | null | undefined) => Boolean(u && u.role 
 const expertBySp = (sp: number) => dpExperts().find(e => e.salespersonId === sp) ?? null;
 /** The assistant's scope is restricted to P1 while assistant_full_scope is OFF (PM item 10); masoud (scope all) is unaffected. */
 export const dpScopeRestricted = (a: Asst) => a.scope_rule === "p1" && !dpFullScope();
+const asstPublic = (a: Asst | null) => a ? { id: a.id, name: a.display_name, scope: dpScopeRestricted(a) ? "p1" as const : a.scope_rule } : null;
 
 export type DpErr = { status: number; error: string; message: string; details?: any };
 const err = (status: number, error: string, message: string, details?: any): DpErr => ({ status, error, message, ...(details !== undefined ? { details } : {}) });
@@ -271,7 +281,7 @@ export function dpAdminCapacity(admin: CqUser, sp: number, dayIn: unknown, body:
   if (body?.confirm !== true) return { ok: true, preview: true, date: day, previous: prev, capacity: inp.capacity, outOfGuard: out, label: out ? DP_LABELS.outOfGuard : null, guard: gv };
   const id = capLog(sp, day, prev, inp.capacity, inp.capacity, "ok", out, inp.reason, "admin", admin.id, at);
   const data = { salespersonId: sp, expertName: ex.name, date: day, previous: prev, capacity: inp.capacity, outOfGuard: out, reason: inp.reason, label: out ? DP_LABELS.outOfGuard : null };
-  event(ex.assistant.id, DP_EVENTS.capacityOverride, ex.id, data, at);
+  if (ex.assistant) event(ex.assistant.id, DP_EVENTS.capacityOverride, ex.id, data, at);
   if (out) {
     for (const m of managerAssistants()) event(m.id, DP_EVENTS.capacityOverride, null, data, at);
     for (const uid of DP_MANAGER_USER_IDS) if (uid !== Number(admin.id)) bell("daily_plan_capacity_override", id, sp, `ظرفیت ${ex.name} خارج از حد عوض شد`,
@@ -429,7 +439,7 @@ function planDayCheck(dayIn: unknown, now: Date): DpErr | string {
 }
 function expertOf(a: Asst): DpExpert | DpErr {
   const ex = a.bound_salesperson_id == null ? null : expertBySp(Number(a.bound_salesperson_id));
-  if (!ex || ex.assistant.id !== a.id) return err(422, "expert_not_eligible", "این دستیار به کارشناسی با «کارهای امروز» بسته نیست.");
+  if (!ex || !ex.assistant || ex.assistant.id !== a.id) return err(422, "expert_not_eligible", "این دستیار به کارشناسی با «کارهای امروز» بسته نیست.");
   return ex;
 }
 /** Runner: the token binds the expert; an expertId in body/query that differs → 403 (v1.2 §0). */
@@ -661,12 +671,21 @@ const openPlanOf = (sp: number, day: string) => { const p = planRow(sp, day); re
 
 /* ---------------- LOGGED-CALL-63: a call the expert already saved counts, whatever form saved it ---------------- */
 // A REAL call (lib/real-call.ts: not the «ارتقا…» hand-off note, not the first-call review, not a «کارهای امروز ·» move row).
-const DP_REAL_CALL = `${realCallSql("l.subject")} AND COALESCE(l.source,'')<>'daily_plan'`;
+const DP_REAL_CALL_BASE = `${realCallSql("l.subject")} AND COALESCE(l.source,'')<>'daily_plan'`;
+/** 450000 (Armita REVIEW-v21-build §3, Q20): a call saved as an early-opened «جواب نداد» / «خاموش یا اشغال» attempt
+ *  (dci_queue_attempts, «کارهای امروز من» v2.1 flag only) never closes / covers a plan item. Table absent → unchanged SQL. */
+export const DP_ATTEMPTS_TABLE = "dci_queue_attempts";
+const dpRealCall = () => `${DP_REAL_CALL_BASE}${hasTable(DP_ATTEMPTS_TABLE) ? ` AND l.id NOT IN (SELECT call_log_id FROM ${DP_ATTEMPTS_TABLE})` : ""}`;
+const DP_ATTEMPT_RESULTS = ["no_answer", "off_or_busy"];
+const dpQueueV21On = (userId: number) => {
+  const v = (k: string) => queryRow<{ value: string }>("SELECT value FROM call_queue_settings WHERE key=?", [k])?.value ?? null;
+  try { return v("flag.dci_queue_v21") === "1" || v(`flag.dci_queue_v21.user.${Number(userId)}`) === "1"; } catch { return false; }
+};
 /** The plan owner's latest real call on this customer at/after `since`. POST /calls and the first-call form leave created_by_user_id
  *  NULL (they stamp salesperson_id), so: written by the owner user, or stamped with the owner's salesperson and no other author. */
 export function dpOwnCallSince(p: Plan, customerId: number, since: string) {
   return queryRow<{ id: number; outcome: string | null; created_at: string }>(`SELECT l.id,l.outcome,l.created_at FROM call_logs l WHERE l.customer_id=? AND l.created_at>=?
-      AND (l.created_by_user_id=? OR (l.salesperson_id=? AND l.created_by_user_id IS NULL)) AND ${DP_REAL_CALL} ORDER BY l.created_at DESC, l.id DESC LIMIT 1`,
+      AND (l.created_by_user_id=? OR (l.salesperson_id=? AND l.created_by_user_id IS NULL)) AND ${dpRealCall()} ORDER BY l.created_at DESC, l.id DESC LIMIT 1`,
     [customerId, since, p.user_id, p.salesperson_id]) ?? null;
 }
 /**
@@ -730,7 +749,7 @@ export function dpCovered(p: Plan, customerId: number): { kind: "reminder" | "ca
     [p.user_id, customerId, dpDayEnd(p.day)]);
   if (r) return { kind: "reminder", callId: null, outcome: null };
   const l = queryRow<{ id: number; outcome: string | null }>(`SELECT l.id,l.outcome FROM call_logs l WHERE l.customer_id=? AND l.created_at>=?
-      AND (l.created_by_user_id=? OR (l.salesperson_id=? AND l.created_by_user_id IS NULL)) AND ${DP_REAL_CALL} AND trim(COALESCE(l.outcome,''))<>''
+      AND (l.created_by_user_id=? OR (l.salesperson_id=? AND l.created_by_user_id IS NULL)) AND ${dpRealCall()} AND trim(COALESCE(l.outcome,''))<>''
       ORDER BY l.created_at DESC, l.id DESC LIMIT 1`, [customerId, dpDayStart(p.day), p.user_id, p.salesperson_id]);
   return l ? { kind: "called", callId: l.id, outcome: l.outcome } : null;
 }
@@ -813,6 +832,18 @@ export function dpSkipItem(a: Asst, dayIn: unknown, idIn: unknown, body: any, no
     return { ok: true, date: dayIn, itemId: id, customerId: it.customer_id, status: "skipped", reason, replacements, plan: dpAssistantView(planRow(sp, dayIn)!) };
   }
 }
+/** «فضای کار بله» (flag.bale_workspace_v1): today's no-reply hand-offs of this expert's OWN customers → the tag the queue shows on
+ *  whatever row the customer already has (Armita r3: an existing row gets «بی‌پاسخ در بله» too; never a second row). */
+export function dpBaleHandoffTags(sp: number | null, day: string): Map<number, { tag: string; at: string; reason: string }> {
+  const m = new Map<number, { tag: string; at: string; reason: string }>();
+  if (sp == null || !hasTable("bws_handoffs") || cqRaw("flag.bale_workspace_v1") !== "1") return m;
+  for (const x of queryRows<{ customer_id: number; created_at: string }>(`SELECT x.customer_id, MAX(x.created_at) created_at FROM bws_handoffs x JOIN customers c ON c.id=x.customer_id
+      WHERE x.owner_salesperson_id=? AND x.day=? AND c.salesperson_id=? AND c.merged_into_customer_id IS NULL GROUP BY x.customer_id`, [sp, day, sp])) {
+    const at = faDigits(hhmm(x.created_at));
+    m.set(Number(x.customer_id), { tag: DP_LABELS.baleNoReply, at, reason: `پیام بله بی‌پاسخ ماند · امروز ${at}` });
+  }
+  return m;
+}
 export function dpRefresh(p0: Plan, now = new Date()): Plan {
   if (!dpOn()) return p0;
   const today = dpToday(now); if (p0.day !== today || !p0.started_at || p0.closed_at) return p0;
@@ -843,6 +874,12 @@ export function dpRefresh(p0: Plan, now = new Date()): Plan {
         WHERE x.owner_salesperson_id=? AND x.day=? AND c.salesperson_id=? AND c.merged_into_customer_id IS NULL ORDER BY x.id`, [sp, p.day, sp]))
       if (seenOnce(p.id, `x:${x.id}`)) pushExtra(p, Number(x.customer_id), firstIfNoCalls(Number(x.customer_id), "followup"), 0, DP_LABELS.referral, "referral", at,
         `ارجاع از ${String(x.from_name ?? "همکار")} · امروز ${faDigits(hhmm(x.created_at))} · مشتری تماس ورودی داشت`.slice(0, DP_REASON_MAX));
+  // «فضای کار بله» (flag.bale_workspace_v1, t383s1491): a no-reply hand-off puts the customer on top (rank 1) once per hand-off day; only while still this expert's customer.
+  if (hasTable("bws_handoffs") && cqRaw("flag.bale_workspace_v1") === "1")
+    for (const x of queryRows<{ id: number; customer_id: number; created_at: string }>(`SELECT x.id,x.customer_id,x.created_at FROM bws_handoffs x JOIN customers c ON c.id=x.customer_id
+        WHERE x.owner_salesperson_id=? AND x.day=? AND c.salesperson_id=? AND c.merged_into_customer_id IS NULL ORDER BY x.id`, [sp, p.day, sp]))
+      if (seenOnce(p.id, `bws:${x.id}`)) pushExtra(p, Number(x.customer_id), firstIfNoCalls(Number(x.customer_id), "followup"), 1, DP_LABELS.baleNoReply, "bale_handoff", at,
+        `پیام بله بی‌پاسخ ماند · امروز ${faDigits(hhmm(x.created_at))}`.slice(0, DP_REASON_MAX));
   // «تماس اول» for any customer that became this expert's with no call yet (new or transferred, every expert).
   // The first pass only notes who was already there (created before t0), so nothing old floods in.
   const fresh = queryRows<{ id: number; created_at: string }>(`SELECT c.id,c.created_at FROM customers c WHERE c.salesperson_id=? AND c.merged_into_customer_id IS NULL AND c.status='in_progress'
@@ -1023,7 +1060,10 @@ export function dpExpertView(user: CqUser, now = new Date()) {
 const currentItem = (p: Plan, id: number) => { const i = items(p.id, "id=?", [id])[0]; return i && i.status === "current" ? i : null; };
 export function dpStartCall(user: CqUser, itemId: number, now = new Date()) {
   const p = dpActiveFor(user, now); if (!p) return err(409, "no_active_plan", "«کارهای امروز» الان فعال نیست.");
-  const it = currentItem(p, itemId); if (!it) return err(409, "not_current_item", "فقط کار فعلی را می‌شود شروع کرد.");
+  // t853u: a note / call on any of THIS expert's today-list items (current or later/earlier pending) must start;
+  // items that are not on today's own list still 409. Move stays current-only.
+  const it = items(p.id, "id=? AND status IN ('current','pending')", [itemId])[0] ?? null;
+  if (!it) return err(409, "not_current_item", "این کار در «کارهای امروز» شما نیست.");
   const c = queryRow<{ phone: string | null }>("SELECT phone FROM customers WHERE id=? AND salesperson_id=? AND merged_into_customer_id IS NULL", [it.customer_id, user.salespersonId ?? -1]);
   if (!c) return err(404, "customer_not_owned", "این مشتری در پرونده‌های شما نیست.");
   const digits = String(c.phone ?? "").replace(/[^\d+]/g, ""); if (!digits) return err(422, "no_phone", "شماره‌ی این مشتری ثبت نشده است.");
@@ -1071,6 +1111,18 @@ export function dpMove(user: CqUser & { fullName?: string | null; username?: str
 export function dpPreCall(body: any, user: CqUser, now = new Date()): DpErr | null {
   if (!body || typeof body !== "object") return null;
   delete body.__dp; delete body.__dpItem; delete body.__dpLate;
+  // 450000 Q20: an early-opened task's «جواب نداد» / «خاموش یا اشغال» records only the attempt (call log + dial closed); the item stays open.
+  // Only with the v2.1 queue flag ON for this user, only for those two results, and only for the customer's own c-<id> task.
+  if (body.dqAttempt === true) {
+    delete body.dqAttempt;
+    const cr = String(body.call_result ?? "");
+    if (DP_ATTEMPT_RESULTS.includes(cr) && dpQueueV21On(Number(user.id)) && String(body.dqTaskId ?? "") === `c-${Number(body.customerId)}`) {
+      if (!CQ_OUTCOMES.includes(String(body.outcome ?? "") as any)) return err(422, "outcome_required", "نتیجه‌ی تماس را انتخاب کن.", { allowed: CQ_OUTCOMES });
+      if (!noteText(body.oneLineNote)) return err(422, "note_required", "یادداشت یک‌خطی را بنویس.");
+      body.__dp = "attempt"; if (!String(body.subject ?? "").trim()) body.subject = DP_OUT_OF_LIST_SUBJECT;
+      return null;
+    }
+  }
   const p = dpActiveFor(user, now); if (!p) return null;
   const outcome = String(body.outcome ?? ""); const note = noteText(body.oneLineNote);
   const need = () => !CQ_OUTCOMES.includes(outcome as any) ? err(422, "outcome_required", "نتیجه‌ی تماس را انتخاب کن.", { allowed: CQ_OUTCOMES })
@@ -1125,9 +1177,23 @@ export function dpPreCall(body: any, user: CqUser, now = new Date()): DpErr | nu
 }
 /** Inside the POST /calls transaction (no nested transaction). */
 export function dpAfterCall(body: any, callLogId: number, user: CqUser, customerId: number, nowIso = new Date().toISOString()) {
-  const kind = body?.__dp; if (kind !== "plan" && kind !== "outside" && kind !== "legacy" && kind !== "legacy_item" && kind !== "held") return null;
-  const p = planRow(Number(user.salespersonId), dpToday(new Date(nowIso))); if (!p) return null;
+  const kind = body?.__dp; if (kind !== "plan" && kind !== "outside" && kind !== "legacy" && kind !== "legacy_item" && kind !== "held" && kind !== "attempt") return null;
+  const p = planRow(Number(user.salespersonId), dpToday(new Date(nowIso)));
   const log = { id: callLogId, created_at: nowIso };
+  if (kind === "attempt") {
+    execute(`CREATE TABLE IF NOT EXISTS ${DP_ATTEMPTS_TABLE}(call_log_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, day TEXT NOT NULL,
+      customer_id INTEGER NOT NULL, task_id TEXT NOT NULL, outcome TEXT, created_at TEXT NOT NULL)`);
+    execute(`INSERT OR IGNORE INTO ${DP_ATTEMPTS_TABLE}(call_log_id,user_id,day,customer_id,task_id,outcome,created_at) VALUES(?,?,?,?,?,?,?)`,
+      [callLogId, user.id, p?.day ?? dpToday(new Date(nowIso)), customerId, `c-${customerId}`, String(body.call_result ?? body.outcome ?? "").slice(0, 32) || null, nowIso]);
+    // the dial is reported (never a stale 423); an item a refresh already closed with THIS call is reopened (self-heal race with a VoIP CDR).
+    if (p) {
+      dpCloseDialWith(p, customerId, log);
+      executeChanges("UPDATE dp_items SET status='pending', outcome=NULL, call_log_id=NULL, done_at=NULL WHERE plan_id=? AND customer_id=? AND call_log_id=? AND status='done' AND bucket<>'outside'",
+        [p.id, customerId, callLogId]);
+    }
+    return { kind: "attempt", itemId: 0 };
+  }
+  if (!p) return null;
   if (kind === "held") { dpCloseDialWith(p, customerId, log); return null; }
   const outcome = kind === "legacy" || kind === "legacy_item" ? (CQ_OUTCOMES.includes(String(body.outcome ?? "") as any) ? String(body.outcome) : null) : String(body.outcome ?? "");
   if (kind === "legacy_item" || (kind === "outside" && body.__dpItem)) {
@@ -1215,7 +1281,7 @@ export function dpBoard(dayIn: unknown, now = new Date()) {
   const experts = dpExperts().map(e => {
     const sp = Number(e.salespersonId); let p = planRow(sp, day); if (p && day === dpToday(now)) p = dpRefresh(p, now);
     const st = p ? dpStats(p) : null; const cur = p ? items(p.id, "status='current'")[0] : null;
-    return { userId: e.id, salespersonId: sp, name: e.name, assistant: { id: e.assistant.id, name: e.assistant.display_name, scope: dpScopeRestricted(e.assistant) ? "p1" : e.assistant.scope_rule },
+    return { userId: e.id, salespersonId: sp, name: e.name, assistant: asstPublic(e.assistant),
       state: day === dpToday(now) ? dpState(p, now) : p?.closed_at ? "closed" : p ? "not_started" : "empty", mode: p?.mode ?? null, modeLabel: p?.mode === "auto" ? DP_LABELS.autoDay : null,
       capacity: dpCapacity(sp, day), stats: st, current: cur ? { name: custName(cur.customer_id), typeLabel: DP_TYPE_LABELS[cur.type], label: cur.label } : null,
       items: p ? items(p.id).sort((a, b) => a.position - b.position).map(i => itemView(i)) : [] };
@@ -1232,10 +1298,10 @@ export function dpReport(fromIn: unknown, toIn: unknown, now = new Date()) {
 }
 export function dpConfig() {
   const f = cqFlags();
-  return { flags: { daily_plan: f.daily_plan, assistant_full_scope: f.assistant_full_scope, daily_plan_discipline: f.daily_plan_discipline }, settings: dpSettings(), ranges: DP_RANGES,
+  return { flags: { daily_plan: f.daily_plan, assistant_full_scope: f.assistant_full_scope, daily_plan_discipline: f.daily_plan_discipline, dp_team_no_assistant: dpTeamNoAssistantOn() }, settings: dpSettings(), ranges: DP_RANGES,
     labels: DP_LABELS, typeLabels: DP_TYPE_LABELS, events: DP_EVENTS, moveReasons: DP_MOVE_REASONS,
     limits: { moveMax: DP_MOVE_MAX, lastMove: "17:45", start: "08:00", close: "18:00", reasonMax: DP_REASON_MAX, keyNoteMax: DP_KEYNOTE_MAX, moveTextMax: DP_MOVE_TEXT_MAX, capReasonMax: DP_CAP_REASON_MAX, rowsMax: DP_ROWS_MAX, capMax: DP_CAP_MAX, autoBatch: DP_AUTO_BATCH },
-    experts: f.daily_plan ? dpExperts().map(e => ({ userId: e.id, salespersonId: e.salespersonId, name: e.name, assistantId: e.assistant.id, scope: dpScopeRestricted(e.assistant) ? "p1" : e.assistant.scope_rule })) : [] };
+    experts: f.daily_plan ? dpExperts().map(e => ({ userId: e.id, salespersonId: e.salespersonId, name: e.name, assistantId: e.assistant?.id ?? null, scope: e.assistant ? (dpScopeRestricted(e.assistant) ? "p1" : e.assistant.scope_rule) : null })) : [] };
 }
 /** Assistant GET /daily-plans/{date}. */
 export function dpAssistantView(p: Plan) {

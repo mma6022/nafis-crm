@@ -2,6 +2,8 @@ import { Router, type IRouter } from "express";
 import healthRouter from "./health";
 import crmRouter from "./crm";
 import consultationReportRouter from "./consultation-report";
+import customerSegmentsRouter from "./customer-segments";
+import docResendRouter from "./doc-resend";
 import { staffChatRouter } from "./customer-chat";
 import { startDatabaseBackupScheduler } from "../lib/database-backup";
 import contractsRouter from "./contracts";
@@ -51,6 +53,7 @@ import callQueueRouter from "./call-queue";
 import dailyPlanRouter from "./daily-plan";
 import filesCarouselRouter from "./files-carousel";
 import reminderMustRouter from "./reminder-must";
+import salesFixes480Router from "./sales-fixes-480000";
 import reminderVoipRouter from "./reminder-voip";
 import { ensureCallQueueSchema } from "../lib/call-queue";
 import defaultOwnerRouter from "./default-owner";
@@ -71,15 +74,24 @@ import dailyCustomerInlineRouter from "./daily-customer-inline";
 import reminderFollowRouter from "./reminder-follow";
 import salesShellRouter from "./sales-shell";
 import customersPriorityKanbanRouter from "./customers-priority-kanban";
+import planAdvisorRouter from "./plan-advisor";
 import fileDetailV1Router from "./file-detail-v1";
 import { ensureReminderFollowSchema } from "../lib/reminder-follow";
 import linkPageRouter from "./link-page";
 import salesTeamsRouter from "./sales-teams";
-import salesManagerConsoleRouter, { smcEnforceGuard, smcValidityRouter } from "./sales-manager-console";
 import salesPerformanceRouter from "./sales-performance";
+import salesKpiRouter from "./sales-kpi";
+import pageAccessRouter from "./page-access";
+import myPerformanceV11Router from "./my-performance-v11";
+import myPerformanceV12Router from "./my-performance-v12";
 import baleBotRouter from "./bale-bot";
+import baleWorkspaceRouter from "./bale-workspace";
 import voipTaskHoldRouter from "./voip-task-hold";
 import customerNameEditRouter from "./customer-name-edit";
+import customerPhonesRouter from "./customer-phones";
+import socialHubRouter from "./social-hub";
+import { ensureCustomerPhonesSchema } from "../lib/customer-phones";
+import salesManagerConsoleRouter, { smcEnforceGuard, smcValidityRouter } from "./sales-manager-console";
 
 const router: IRouter = Router();
 startDatabaseBackupScheduler();
@@ -95,6 +107,7 @@ try { ensureCallQueueSchema(); const n = backfillFollowUpAt(); if (n) console.lo
 // R2: daily discipline snapshot / 3-workday alerts; does nothing while flag.discipline is OFF.
 startCallQueueJobs();
 ensureDailyPlanSchema();
+ensureCustomerPhonesSchema();
 // REMINDERS-FOLLOW: columns/tables, one-time data step (backed up), then the follow / one-open triggers.
 ensureReminderFollowSchema();
 startDailyPlanJobs();
@@ -108,12 +121,14 @@ router.use("/internal-chat",createInternalChatRouter({db:crmDb,requireAuth,requi
   saveFile:saveChatObject,readFile:readChatObject,deleteFile:deleteChatObject,validateFile:validateInternalChatFile}));
 // Before crmRouter: «/consultations/report» must not reach «/consultations/:id».
 router.use(consultationReportRouter);
+router.use(customerSegmentsRouter); // t878 گزارش مشتریان (flag.customer_segments_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴)
+router.use(docResendRouter); // t882 بازگشت مرحله و ارسال دوباره سند (flag.doc_resend_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴)
 router.use(leadAnnotatorRouter);
 router.use(registrarViewRouter);
 router.use(expertLockdownRouter);
 router.use(planRatesRouter);
 router.use(leadIntakeRouter);
-router.use(smcEnforceGuard); // «مدیریت تیم فروش» v1.1 (flag.sales_manager_console_v1, OFF → next())
+router.use(smcEnforceGuard); // «مدیریت تیم فروش» v1.1 (flag.sales_manager_console_v1, OFF → next() with no DB read beyond the flag)
 router.use(crmRouter);
 router.use(teamSalesRouter);
 router.use(salesAssistRouter);
@@ -121,10 +136,12 @@ router.use(callQueueRouter);
 router.use(dailyPlanRouter);
 router.use(filesCarouselRouter);
 router.use(reminderMustRouter);
+router.use(salesFixes480Router);
 router.use(reminderVoipRouter); // REMINDER-VOIP (flag.reminder_voip, default OFF → 404)
 router.use(reminderFollowRouter);
 router.use(salesShellRouter); // SALES-SHELL v2 (per-user flag, read-only)
 router.use(customersPriorityKanbanRouter); // customers-priority-kanban v1 (flag.customers_priority_kanban_v1, OFF → 404)
+router.use(planAdvisorRouter); // plan-advisor v1 (flag.plan_advisor_v1, OFF → 404)
 router.use(fileDetailV1Router); // FILE-DETAIL v1.0 (per-user flag; resend link guarded)
 router.use(defaultOwnerRouter);
 router.use(teamCommissionRouter);
@@ -135,6 +152,9 @@ router.use("/chat", staffChatRouter);
 router.use(contractsRouter);
 router.use(loanRequestDraftsRouter);
 router.use(multiCaseRouter);
+router.use(customerNameEditRouter); // customer-name-edit (flag.customer_name_edit, default OFF → 404)
+router.use(customerPhonesRouter); // extra customer phones (t853u)
+router.use(socialHubRouter); // social-hub v1.1 (flag.social_hub_v1 / flag.social_hub_phone_attach_v1, OFF → /me enabled:false, others 404)
 router.use(dailyCustomerInlineRouter); // daily-customer-inline v1.1 (flag.daily_customer_inline_v1, default OFF → 404)
 router.use(loanApplicationsRouter);
 router.use(walletsRouter);
@@ -148,7 +168,6 @@ router.use(callTranscriptsRouter); // call-transcripts v1.1 (flag.call_transcrip
 router.use(callSummaryFieldsRouter); // «موارد اجباری» v1.2 (flag.call_summary_fields_v1[.user.<id>], OFF → 404)
 router.use(voipCallRouter); // VOIP-CALL (flag.voip_call[.user.<id>], OFF → 404)
 router.use(voipTaskHoldRouter); // VOIP-TASK-HOLD (flag.voip_task_hold_v1, default OFF → 404)
-router.use(customerNameEditRouter); // customer-name-edit (flag.customer_name_edit, default OFF → 404)
 router.use(voiceNotesRouter);
 router.use(smartFilingRouter);
 router.use(assistantsRouter);
@@ -166,10 +185,15 @@ router.use(glReportsRouter);
 router.use(instagramRouter);
 router.use(createSiteNotificationRouter());
 router.use(linkPageRouter); // links v1.0 (flag.links_page, OFF → falls through)
-router.use(salesManagerConsoleRouter); // «مدیریت تیم فروش» v1.1 (flag.sales_manager_console_v1, OFF → 404; sales manager + admin only)
+router.use(salesManagerConsoleRouter); // «مدیریت تیم فروش» v1.1 (flag.sales_manager_console_v1, OFF → falls through = 404; ON: sales manager + admin only)
 router.use(smcValidityRouter);
 router.use(salesTeamsRouter); // multi-team v1 (flag.multi_team_v1, OFF → falls through)
 router.use(salesPerformanceRouter); // sales-performance v1 (flag.sales_performance_v1, OFF → 404)
+router.use(pageAccessRouter); // «دسترسی این صفحه» v1 (flag.page_access_v1, OFF → /me enabled:false, other routes 404)
+router.use(salesKpiRouter); // t886 sales KPI (flag.sales_kpi_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴)
+router.use(myPerformanceV11Router); // عملکرد من v1.1 (flag.my_performance_v1, OFF → 404)
+router.use(myPerformanceV12Router); // عملکرد من v1.2 (flag.my_performance_v12, OFF → 404)
 router.use(baleBotRouter); // Bale bot inbox v1.0 (flag.bale_bot, OFF → falls through, no network)
+router.use(baleWorkspaceRouter); // «فضای کار بله» v1.0 (flag.bale_workspace_v1, OFF → falls through, no schema, no sends)
 
 export default router;

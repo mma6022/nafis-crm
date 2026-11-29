@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from "express";
+import { perfCacheGetOrSet, perfWriteFresh } from "../lib/perf-poll-cache";
 import { customerSearchSql } from "../lib/customer-id-search";
 import multer from "multer";
 import { createHash } from "node:crypto";
@@ -79,10 +80,14 @@ staffChatRouter.get("/threads",(req,res)=>{
 });
 staffChatRouter.get("/unread-count",(req,res)=>{
   const user=res.locals.authUser as AuthUser,owner=scope(user);
-  const row=queryRow<{n:number}>(`SELECT COUNT(*) n FROM customer_chat_history m JOIN customers c ON c.id=m.customer_id
-    WHERE c.merged_into_customer_id IS NULL ${owner.where} AND m.sender_type='customer'
-    AND m.id>${chatReadMarkerSql}`,
-    [...owner.params,"staff",user.id]);res.setHeader("Cache-Control","no-store");res.json({count:Number(row?.n??0)});
+  res.setHeader("Cache-Control","no-store");
+  res.json(perfCacheGetOrSet(`chat-unread:${user.id}`, 2_000, () => {
+    const row=queryRow<{n:number}>(`SELECT COUNT(*) n FROM customer_chat_history m JOIN customers c ON c.id=m.customer_id
+      WHERE c.merged_into_customer_id IS NULL ${owner.where} AND m.sender_type='customer'
+      AND m.id>${chatReadMarkerSql}`,
+      [...owner.params,"staff",user.id]);
+    return {count:Number(row?.n??0)};
+  }));
 });
 for(const [router,mode,prefix] of [[customerChatRouter,true,"/chat"],[staffChatRouter,false,""]] as const){
   router.use((_req,res,next)=>{res.setHeader("Cache-Control","no-store");next();});
@@ -90,8 +95,11 @@ for(const [router,mode,prefix] of [[customerChatRouter,true,"/chat"],[staffChatR
   const presencePaths = mode ? [`${prefix}/presence`, "/presence"] : `${prefix}/presence`;
   router.post(presencePaths,(_req,res)=>{
     const a=actor(res,mode);if(!a.id){res.status(403).json({error:"customer_required"});return;}
-    executeChanges("INSERT INTO customer_chat_presence(actor_type,actor_id,last_seen) VALUES(?,?,?) ON CONFLICT(actor_type,actor_id) DO UPDATE SET last_seen=excluded.last_seen",
-      [a.type,a.id,new Date().toISOString()]);res.json({ok:true});
+    if (perfWriteFresh(`chat-presence:${a.type}:${a.id}`, 15_000)) {
+      executeChanges("INSERT INTO customer_chat_presence(actor_type,actor_id,last_seen) VALUES(?,?,?) ON CONFLICT(actor_type,actor_id) DO UPDATE SET last_seen=excluded.last_seen",
+        [a.type,a.id,new Date().toISOString()]);
+    }
+    res.json({ok:true});
   });
   const thread=mode?prefix:`${prefix}/:customerId`;
   router.get(`${thread}/messages`,(req,res)=>{

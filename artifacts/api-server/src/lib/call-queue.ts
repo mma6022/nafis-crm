@@ -252,7 +252,9 @@ export type CqCallInput = { active: boolean; resultOn: boolean; outcome: CqOutco
   /** R2: the pending CRM-button call this report closes (same expert + same customer), or null. */
   startedCallId: number | null; manualType: "in_person" | "bale" | null; lockOn: boolean;
   /** crm-daily-plan: 'plan' = report for the current «کارهای امروز» item, 'outside' = «خارج از لیست» (incoming call). Set by dpPreCall. */
-  dp?: "plan" | "outside" | null };
+  dp?: "plan" | "outside" | null;
+  /** 450000 Q20: early «کارهای امروز» attempt — reported, but no reminder auto-close and no retry / follow-up reminders. */
+  attempt?: boolean };
 export const CQ_MANUAL_TYPES = { in_person: "حضوری", bale: "بله" } as const;
 /** R2 lock is active only with «نتیجه‌ی تماس» on too: the report that unlocks needs a result + one-line note. */
 export const cqLockOn = (user: CqUser, f = cqFlags()) => cqEligible(user) && f.call_lock && f.result;
@@ -306,9 +308,12 @@ export function cqPendingCall(userId: number): { id: number; customer_id: number
 export function cqParseCall(body: any, user: CqUser): { error: string } | CqCallInput {
   ensureCallQueueSchema();
   const f = cqFlags(); const eligible = cqEligible(user);
-  const dp: "plan" | "outside" | null = eligible && f.daily_plan && (body?.__dp === "plan" || body?.__dp === "outside") ? body.__dp : null;
+  // 450000 Q20: an early-opened «کارهای امروز» attempt (dpPreCall __dp='attempt') is reported like «خارج از لیست» (outcome + one-line note,
+  // source out_of_list) but never auto-closes reminders and never creates the no-answer retry / follow-up reminders (the task stays open).
+  const attempt = eligible && f.daily_plan && body?.__dp === "attempt";
+  const dp: "plan" | "outside" | null = attempt ? "outside" : eligible && f.daily_plan && (body?.__dp === "plan" || body?.__dp === "outside") ? body.__dp : null;
   const resultOn = eligible && (f.result || dp != null); const active = eligible && (f.result || f.autoclose || dp != null);
-  const base: CqCallInput = { active, resultOn, outcome: null, oneLine: null, followUpAt: null, hasLegacyReminder: Boolean(body?.reminder), startedCallId: null, manualType: null, lockOn: false, dp };
+  const base: CqCallInput = { active, resultOn, outcome: null, oneLine: null, followUpAt: null, hasLegacyReminder: Boolean(body?.reminder), startedCallId: null, manualType: null, lockOn: false, dp, ...(attempt ? { attempt: true } : {}) };
   if (!resultOn) return base;
   if (dp) {
     // «کارهای امروز»: the next item stays locked until outcome + note are saved. 'outside' never links a CRM-button call.
@@ -369,7 +374,7 @@ export function cqAfterCall(callId: number, input: CqCallInput, user: CqUser & {
   if (input.resultOn && input.outcome && !input.lockOn)
     executeChanges("UPDATE call_logs SET outcome=?, one_line_note=?, report_saved_at=? WHERE id=?", [input.outcome, input.oneLine, nowIso, callId]);
   if (input.lockOn) cqLinkReport(callId, input, user, customerId, nowIso);
-  if (f.autoclose) {
+  if (f.autoclose && !input.attempt) {
     const due = queryRows<{ id: number; remind_at: string }>(`SELECT id,remind_at FROM reminders WHERE user_id=? AND customer_id=? AND done=0
       AND voided_at IS NULL AND remind_at<=? ORDER BY remind_at`, [user.id, customerId, nowIso]);
     for (const r of due) {
@@ -378,7 +383,7 @@ export function cqAfterCall(callId: number, input: CqCallInput, user: CqUser & {
     }
     if (res.closed.length) cqEvent("auto_close", { userId: user.id, salespersonId: sp, customerId, callId, data: { reminderIds: res.closed.map(c => c.id) }, at: nowIso });
   }
-  if (input.resultOn && input.outcome) {
+  if (input.resultOn && input.outcome && !input.attempt) {
     const mk = (at: Date, kind: "followup" | "no_answer", subject: string, shifted: boolean) => {
       const iso = at.toISOString();
       const id = execute(`INSERT INTO reminders(user_id,salesperson_id,customer_id,subject,message,remind_at,sent_sms,done,created_at,call_id,source,created_by)

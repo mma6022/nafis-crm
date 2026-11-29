@@ -1,5 +1,8 @@
 import { registrarCanTag } from "../lib/registrar-view";
+import { bvaAssignedOwnerClause, bvaSalespersonIds } from "../lib/bale-view-as";
+import { smcAccessScope, smcAssignedOwnerClause, smcCanViewSalesperson } from "../lib/smc-access-scope";
 import { cpkOn, cpkNextReminderAt } from "../lib/customers-priority-kanban";
+import { perfCacheGetOrSet, perfCacheInvalidate } from "../lib/perf-poll-cache";
 import { caseChoiceErrorBody, mcFlagOn, resolveCaseLink } from "../lib/multi-case";
 import { rfCleanNote, rfCleanReactivationReason, rfCleanReactivationSource, rfRecordReactivation, rfTagHandoff, type RfReactivationSource } from "../lib/reminder-follow";
 import { cqAfterCall, cqParseCall, type CqCallResult, rmBeforeOpen, toReminderTime, tParts, REMINDER_START_MIN, rmAfterClose } from "../lib/call-queue";
@@ -10,6 +13,7 @@ import { callNoteError } from "../lib/call-note-rule";
 import { CROSS_OWNER_EXCLUDED_USER_IDS, crossOwnerEligible, redactForeignCustomer, findOtherOwnerMatches, transferCallHint, maskCustomerPhone } from "../lib/cross-owner-search";
 import { myTransfers } from "../lib/my-transfers";
 import { customerSearchSql } from "../lib/customer-id-search";
+import { ANY_PHONE_LIKE_SQL, ensureCustomerPhonesSchema, findOwnerByAnyPhone } from "../lib/customer-phones";
 import { identityValuesChanged } from "../lib/identity-change";
 import { CNE_MSG, cneApplyNameChangeInTx, cnePartsFromFullName, cnePrepareNameChange, type CnePrepared } from "../lib/customer-name-edit";
 import { propagateContractTemplateChange } from "../lib/contract-template-updates";
@@ -193,6 +197,7 @@ import { verifyCustomer } from "../lib/sapi";
 import { NO_CREDIT_FA, ProviderNoCreditError } from "../lib/provider-credit";
 import { TeamSalesError, latestFirstCall, latestNoPlanFit, latestSelectedPlans, logPriorityChange } from "../lib/team-sales";
 import { assertP1RevertAllowed } from "../lib/history-a";
+import { sf480OwnerStatus } from "../lib/sales-fixes-480000";
 import { applyNonP1TransferInTx, setNonP1TransferredHeader, type NonP1Result } from "../lib/nonp1-transfer";
 import { kazemiSourceFilterSql, kazemiSourceOf, kazemiSources } from "../lib/kazemi-source";
 import { ACTIVE_SITE_LEAD_EXISTS_SQL, activeSiteLeads, siteLeadHistory, siteLeadQueue, siteLeadsTableReady, topOfList, topOrderSql } from "../lib/site-leads";
@@ -279,7 +284,7 @@ function findActiveCustomerIdentityConflict(
     `SELECT id,phone,national_code FROM customers
      WHERE merged_into_customer_id IS NULL AND COALESCE(status,'in_progress') <> 'cancelled'`,
   );
-  return rows.find((row) => {
+  const hit = rows.find((row) => {
     if (customerId !== null && Number(row.id) === customerId) return false;
     const mobileConflict = identity.phone !== undefined &&
       normalizeCustomerIdentity(row.phone) === normalizeCustomerIdentity(identity.phone);
@@ -288,6 +293,20 @@ function findActiveCustomerIdentityConflict(
     const nationalConflict = Boolean(code && ics24.validNationalCode(code) && code === existingCode);
     return mobileConflict || nationalConflict;
   });
+  if (hit) return hit;
+  if (identity.phone !== undefined) {
+    ensureCustomerPhonesSchema();
+    const key = normalizeCustomerIdentity(identity.phone);
+    const extra = queryRow<{ id: number; phone: string; national_code: string | null }>(
+      `SELECT c.id, c.phone, c.national_code
+         FROM customer_phones p JOIN customers c ON c.id=p.customer_id
+        WHERE c.merged_into_customer_id IS NULL AND COALESCE(c.status,'in_progress') <> 'cancelled'
+          AND crm_customer_mobile_key(p.phone)=?`,
+      [key],
+    );
+    if (extra && (customerId === null || Number(extra.id) !== customerId)) return extra;
+  }
+  return undefined;
 }
 
 /** «کد ملی» is optional in the customer form (PM, 2026-10-24): '' / whitespace means "not entered" and is stored as NULL. */
@@ -315,16 +334,18 @@ function hasActiveCustomerIdentityConflict(
 function findCustomerByPhone(phone: string): CustomerRow | undefined {
   const normalized = normalizeCustomerMobile(phone);
   if (!normalized) return undefined;
+  ensureCustomerPhonesSchema();
   const matches = queryRows<CustomerRow>(
     `${customerSelect}
      WHERE crm_customer_mobile_key(c.phone) = ?
+        OR EXISTS (SELECT 1 FROM customer_phones xp WHERE xp.customer_id=c.id AND crm_customer_mobile_key(xp.phone)=?)
      GROUP BY c.id
      ORDER BY CASE
        WHEN c.merged_into_customer_id IS NULL AND COALESCE(c.status,'in_progress') <> 'cancelled' THEN 0
        WHEN c.merged_into_customer_id IS NULL THEN 1
        ELSE 2 END,
        c.created_at DESC,c.id DESC`,
-    [normalized],
+    [normalized, normalized],
   );
   for (const match of matches) {
     if (match.merged_into_customer_id == null) return match;
@@ -1383,10 +1404,12 @@ router.post(
 );
 
 router.get("/customer-tags", requirePermission("customers.view"), (_req, res): void => {
-  const tags = queryRows<{ tag: string; label_fa: string }>(
-    "SELECT tag,label_fa FROM customer_tag_catalog ORDER BY tag",
-  ).map((row) => ({ key: row.tag, label: row.label_fa }));
-  res.json(ListCustomerTagsResponse.parse(tags));
+  res.json(perfCacheGetOrSet("customer-tags", 30_000, () => {
+    const tags = queryRows<{ tag: string; label_fa: string }>(
+      "SELECT tag,label_fa FROM customer_tag_catalog ORDER BY tag",
+    ).map((row) => ({ key: row.tag, label: row.label_fa }));
+    return ListCustomerTagsResponse.parse(tags);
+  }));
 });
 
 router.post("/customer-tags", requirePermission("customers.update"), (req, res): void => {
@@ -1425,6 +1448,7 @@ router.post("/customer-tags", requirePermission("customers.update"), (req, res):
     }
     throw error;
   }
+  perfCacheInvalidate("customer-tags");
   res.status(201).json(CreateCustomerTagResponse.parse({ key, label }));
 });
 
@@ -1492,15 +1516,15 @@ function normalizePostalCode(value: string | null | undefined): string | null {
   return digits;
 }
 
-export function getCustomer(id: number, user?: AuthUser, includeArchivedReadOnly = false) {
-  const ownerFilter =
-    user?.customerScope === "assigned" ? " AND c.salesperson_id = ?" : "";
+export function getCustomer(id: number, user?: AuthUser, includeArchivedReadOnly = false, allowSmcView = false) {
+  const smc = allowSmcView && user?.customerScope === "assigned" ? smcAssignedOwnerClause(user, "c.salesperson_id", "customers", true) : null;
+  const assigned = smc ? { sql: smc.sql, params: smc.params } : user?.customerScope === "assigned" ? bvaAssignedOwnerClause(user, "c.salesperson_id") : { sql: "", params: [] };
   const archiveFilter = includeArchivedReadOnly && user && isAdminRole(user.role)
     ? ""
     : " AND c.merged_into_customer_id IS NULL";
   const row = queryRow<CustomerRow>(
-    `${customerSelect} WHERE c.id = ?${ownerFilter}${archiveFilter} GROUP BY c.id ORDER BY c.created_at DESC`,
-    user?.customerScope === "assigned" ? [id, user.salespersonId] : [id],
+    `${customerSelect} WHERE c.id = ?${assigned.sql}${archiveFilter} GROUP BY c.id ORDER BY c.created_at DESC`,
+    [id, ...assigned.params],
   );
   return row ? customerFromRow(row) : undefined;
 }
@@ -1573,14 +1597,20 @@ router.get(
   requirePermission("dashboard.view"),
   (req, res): void => {
     const user = res.locals.authUser as AuthUser;
-    const salespersonId =
-      user.customerScope === "assigned" ? user.salespersonId : null;
-    const customerScope =
-      user.customerScope === "assigned" ? " WHERE salesperson_id = ?" : "";
-    const customerScopeAnd =
-      user.customerScope === "assigned" ? " AND salesperson_id = ?" : "";
-    const customerParams: SqlValue[] =
-      user.customerScope === "assigned" ? [salespersonId] : [];
+    const smcSummary = user.customerScope === "assigned" ? smcAssignedOwnerClause(user, "salesperson_id", "customers") : null;
+    const smcSummaryC = user.customerScope === "assigned" ? smcAssignedOwnerClause(user, "c.salesperson_id", "customers") : null;
+    const customerScope = smcSummary
+      ? (smcSummary.sql ? ` WHERE ${smcSummary.sql.replace(/^ AND /, "")}` : "")
+      : (user.customerScope === "assigned" ? " WHERE salesperson_id = ?" : "");
+    const customerScopeAnd = smcSummary
+      ? smcSummary.sql
+      : (user.customerScope === "assigned" ? " AND salesperson_id = ?" : "");
+    const customerScopeC = smcSummaryC
+      ? (smcSummaryC.sql ? `WHERE ${smcSummaryC.sql.replace(/^ AND /, "")}` : "")
+      : (user.customerScope === "assigned" ? "WHERE c.salesperson_id = ?" : "");
+    const customerParams: SqlValue[] = smcSummary
+      ? smcSummary.params
+      : (user.customerScope === "assigned" ? [user.salespersonId] : []);
     const totals = queryRow<{
       total_customers: number;
       active_customers: number;
@@ -1593,7 +1623,7 @@ router.get(
       (SELECT COUNT(*) FROM customers WHERE COALESCE(status, 'in_progress') = 'in_progress'${customerScopeAnd}) AS active_customers,
       (SELECT COUNT(*) FROM reminders WHERE done = 0 AND user_id = ?) AS open_reminders,
       (SELECT COUNT(*) FROM call_logs cl JOIN customers c ON c.id = cl.customer_id
-        ${user.customerScope === "assigned" ? "WHERE c.salesperson_id = ?" : ""}) AS total_calls
+        ${customerScopeC}) AS total_calls
   `,
       [...customerParams, ...customerParams, user.id, ...customerParams],
     );
@@ -1631,7 +1661,7 @@ router.get(
     FROM call_logs cl
     JOIN customers c ON c.id = cl.customer_id
     LEFT JOIN salespersons s ON s.id = cl.salesperson_id
-    ${user.customerScope === "assigned" ? "WHERE c.salesperson_id = ?" : ""}
+    ${customerScopeC}
     ORDER BY cl.created_at DESC
     LIMIT 6
   `,
@@ -1729,9 +1759,15 @@ router.get(
     // registrar_view (assistants53): «ثبت‌های من» = customers I registered (any owner), read-only; only for the capability holder.
     const registeredScope = req.query.scope === "registered";
     if (registeredScope && !user.registrarView) { res.status(403).json({ error: "registrar_view_only" }); return; }
+    const smcCust = !registeredScope && user.customerScope === "assigned" ? smcAssignedOwnerClause(user, "c.salesperson_id", "customers") : null;
     if (registeredScope) {
       filters.push("c.registered_by = ?");
       params.push(user.id);
+    } else if (smcCust) {
+      if (smcCust.sql) {
+        filters.push(smcCust.sql.replace(/^ AND /, ""));
+        params.push(...smcCust.params);
+      }
     } else if (user.customerScope === "assigned") {
       filters.push("c.salesperson_id = ?");
       params.push(user.salespersonId);
@@ -1739,14 +1775,15 @@ router.get(
 
     const idSearch = search ? customerSearchSql(search) : null;
     if (search && idSearch) {
+      // t985: name (folded letters / ZWNJ), phone (primary + extra), national id when the query has 4+ digits, and #id via customerSearchSql.
       const searchDigits = idSearch.text.replace(/\D/g, "");
-      const namePhone = "(crm_persian_search_key(c.name) LIKE crm_persian_search_key(?) OR c.phone LIKE ?";
+      const namePhone = `(crm_persian_search_key(c.name) LIKE crm_persian_search_key(?) OR c.phone LIKE ? OR ${ANY_PHONE_LIKE_SQL}`;
       const existing = searchDigits.length >= 4
         ? `${namePhone} OR crm_customer_national_code_key(c.national_code) LIKE ?)`
         : `${namePhone})`;
       const existingParams = searchDigits.length >= 4
-        ? [`%${idSearch.text}%`, `%${idSearch.text}%`, `%${searchDigits}%`]
-        : [`%${idSearch.text}%`, `%${idSearch.text}%`];
+        ? [`%${idSearch.text}%`, `%${idSearch.text}%`, `%${idSearch.text}%`, `%${searchDigits}%`]
+        : [`%${idSearch.text}%`, `%${idSearch.text}%`, `%${idSearch.text}%`];
       const clause = idSearch.where(existing, existingParams, "c.id");
       filters.push(clause.sql);
       params.push(...clause.params);
@@ -1786,7 +1823,7 @@ router.get(
     } else if (hasPriority === true) {
       filters.push("c.priority IS NOT NULL");
     }
-    if (salespersonId !== undefined && user.customerScope !== "assigned") {
+    if (salespersonId !== undefined && (user.customerScope !== "assigned" || smcCanViewSalesperson(user, salespersonId, "customers"))) {
       filters.push("c.salesperson_id = ?");
       params.push(salespersonId);
     }
@@ -1864,7 +1901,7 @@ router.get(
     const suggested = latestSelectedPlans(listBody.items.map((item) => Number(item.id)));
     // crm-id-search-everywhere: a salesperson's exact id / mobile / full-name search also returns
     // other salespersons' matches as minimal faded hints (id, name, owner) — after their own rows.
-    const crossOwner = !registeredScope && search && offset === 0 && customerId === undefined && crossOwnerEligible(user)
+    const crossOwner = !registeredScope && smcCust?.kind !== "all" && search && offset === 0 && customerId === undefined && crossOwnerEligible(user)
       ? findOtherOwnerMatches(user, search)
       : null;
     // crm-no-plan-option: grey «بدون طرح مناسب» chip.
@@ -2195,6 +2232,7 @@ router.get(
     const customer = getCustomer(
       parsed.data.id,
       res.locals.authUser as AuthUser,
+      true,
       true,
     );
     if (!customer) {
@@ -3256,6 +3294,9 @@ const customerPatchHandler = (req: express.Request, res: express.Response): void
     let nonP1: NonP1Result | null = null;
     const nonP1Reactivation = body.status === "in_progress" &&
       (existingCustomer.status === "cancelled" || existingCustomer.status === "completed");
+    // SALES-FIXES 480000 (Mohammad t810u «وضعیت … هر چقدر خواست بتونه عوض کنه»): the customer's current expert (or a manager)
+    // may move a cancelled customer to «اتمام» with a plain PATCH as well; audited as a reactivation (customer_patch). flag.sf480_owner_status='0' = old rule.
+    const sfCancelledExit = existingCustomer.status === "cancelled" && body.status !== undefined && body.status !== "cancelled" && sf480OwnerStatus();
     // REMINDERS-FOLLOW item 10: reactivation only by the customer's current expert or a manager (server-side), reason ≤120 kept
     // with who / when / previous status and priority (customer_reactivations). The stored priority is kept (= the previous one).
     let rfReason: string | null = null;
@@ -3266,10 +3307,10 @@ const customerPatchHandler = (req: express.Request, res: express.Response): void
     if (rfRx && existingCustomer.mergedIntoCustomerId != null) {
       res.status(409).json({ error: "این مشتری در مشتری دیگری ادغام شده و دوباره فعال نمی‌شود.", code: "reactivation_merged" }); return;
     }
-    if (!rfRx && existingCustomer.status === "cancelled" && body.status !== undefined && body.status !== "cancelled") {
+    if (!rfRx && !sfCancelledExit && existingCustomer.status === "cancelled" && body.status !== undefined && body.status !== "cancelled") {
       res.status(409).json({ error: "مشتری لغوشده فقط با «فعال‌سازی دوباره» و نوشتن دلیل برمی‌گردد.", code: "reactivation_required" }); return;
     }
-    if (nonP1Reactivation) {
+    if (nonP1Reactivation || (sfCancelledExit && !rfRx)) {
       const isManager = (user.role === "admin" || user.role === "manager") && Number(user.id) !== 29;
       const isOwner = user.salespersonId != null && Number(existingCustomer.salespersonId) === Number(user.salespersonId);
       if (!isManager && !isOwner) { res.status(403).json({ error: "فقط کارشناس فعلی مشتری یا مدیر می‌تواند مشتری را دوباره فعال کند.", code: "reactivation_forbidden" }); return; }
@@ -3313,7 +3354,7 @@ const customerPatchHandler = (req: express.Request, res: express.Response): void
            VALUES (?,?,?,?,'customer_update',?,?)`,
           [params.data.id, nationalCodeLog.previous || null, nationalCodeLog.next, identityStampChanged ? 1 : 0, user.id, new Date().toISOString()]);
         if (changed && body.salespersonId !== undefined && user.role === "admin") rfTagHandoff(params.data.id, "customer_update");
-        if (changed && nonP1Reactivation) rfRecordReactivation({ customerId: params.data.id, actorUserId: user.id, reason: rfReason,
+        if (changed && (nonP1Reactivation || (sfCancelledExit && !rfRx))) rfRecordReactivation({ customerId: params.data.id, actorUserId: user.id, reason: rfReason,
           prevStatus: String(existingCustomer.status), prevPriority: existingCustomer.priority ?? null, source: rfRx?.source ?? "customer_patch" });
         // crm-nonp1-to-kazemi: a non-1 priority on a closer's customer moves it to Kazemi in this same transaction.
         // Reactivation (cancelled / completed → in_progress) with a non-1 priority does the same (PM 16:48).
@@ -3829,7 +3870,7 @@ router.get("/credit-panel/me", cpGate, (_req, res): void => {
 router.get("/credit-panel/customers/:id", cpGate, requirePermission("customers.credit_check"), (req, res): void => {
   const id = Number(req.params.id);
   const user = res.locals.authUser as AuthUser;
-  if (!Number.isInteger(id) || id <= 0 || !getCustomer(id, user)) { res.status(404).json({ error: "Customer not found" }); return; }
+  if (!Number.isInteger(id) || id <= 0 || !getCustomer(id, user, false, true)) { res.status(404).json({ error: "Customer not found" }); return; }
   const { code: _code, ...facts } = cpCustomerFacts(id);
   res.setHeader("Cache-Control", "private, no-store");
   res.json({ ...cpView(id), customer: facts });
@@ -3885,7 +3926,7 @@ router.get(
   (req, res): void => {
     const parsed = ListCustomerCreditChecksParams.safeParse(req.params);
     const user = res.locals.authUser as AuthUser;
-    if (!parsed.success || !getCustomer(parsed.data.id, user)) {
+    if (!parsed.success || !getCustomer(parsed.data.id, user, false, true)) {
       res.status(404).json({ error: "Customer not found" });
       return;
     }
@@ -4303,30 +4344,10 @@ router.post(
       res.status(409).json({ error: "An active customer already has this national code" });
       return;
     }
-    const staleBefore = new Date(
-      Date.now() - 24 * 60 * 60 * 1000,
-    ).toISOString();
-    const customerNationalCode = normalizeCustomerNationalCode(customer.nationalCode ?? "");
-    const requestedNationalCode = normalizeCustomerNationalCode(nationalCode);
-    const requestedMobileMatchesProfile =
-      normalizeCustomerIdentity(customer.phone) === normalizeCustomerIdentity(mobile);
-    const fresh = customerNationalCode === requestedNationalCode && requestedMobileMatchesProfile
-      ? queryRow<any>(
-        `SELECT checks.* FROM customer_credit_checks checks
-         JOIN customers c ON c.id=checks.customer_id
-         WHERE checks.customer_id=? AND checks.status='report_generated' AND checks.completed_at>=?
-           AND (c.identity_changed_at IS NULL OR (
-             checks.created_at>c.identity_changed_at AND checks.completed_at>c.identity_changed_at
-           ))
-         ORDER BY checks.completed_at DESC,checks.id DESC LIMIT 1`,
-        [params.data.id, staleBefore],
-      )
-      : undefined;
-    if (fresh) {
-      audit("reused", Number(fresh.id));
-      res.json({ ...creditCheckFromRow(fresh), reused: true, freshUntil: new Date(Date.parse(fresh.completed_at) + 86400000).toISOString() });
-      return;
-    }
+    // a stuck pending inquiry older than 24h is expired below (unchanged); it is never reused as a result.
+    const staleBefore = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    // t961 (Mohammad 2026-11-26, FSD-22): no silent 24h reuse. Every «استعلام جدید» from the quick credit check is a fresh ICS24 inquiry
+    // (the per-expert / per-customer daily limits below still apply). The generic /customers/:id/credit-checks route is unchanged.
     const limited = initiateLimit(user, params.data.id);
     if (limited) {
       audit("rate_limited");
@@ -4626,7 +4647,7 @@ router.get(
   async (req, res): Promise<void> => {
     const params = RefreshCustomerCreditCheckStatusParams.safeParse(req.params);
     const user = res.locals.authUser as AuthUser;
-    if (!params.success || !getCustomer(params.data.id, user)) {
+    if (!params.success || !getCustomer(params.data.id, user, false, true)) {
       res.status(404).json({ error: "Customer not found" });
       return;
     }
@@ -4671,7 +4692,7 @@ router.get(
       res.status(400).json({ error: parsed.error.message });
       return;
     }
-    if (!getCustomer(parsed.data.id, res.locals.authUser as AuthUser)) {
+    if (!getCustomer(parsed.data.id, res.locals.authUser as AuthUser, false, true)) {
       res.status(404).json({ error: "Customer not found" });
       return;
     }
@@ -4684,7 +4705,17 @@ router.get(
   requirePermission("customers.view"),
   (_req, res): void => {
     const user = res.locals.authUser as AuthUser;
-    const ownIdentityOnly = user.customerScope === "assigned";
+    const smcSp = user.customerScope === "assigned" ? smcAccessScope(user, "customers") : { kind: "none" as const };
+    const ownIdentityOnly = user.customerScope === "assigned" && smcSp.kind === "none";
+    const spTeamIds = smcSp.kind === "team" ? [...smcSp.salespersonIds].filter((n) => Number.isSafeInteger(n) && n > 0) : null;
+    const spWhere = ownIdentityOnly
+      ? "WHERE s.id = ?"
+      : spTeamIds
+        ? (spTeamIds.length ? `WHERE s.id IN (${spTeamIds.map(() => "?").join(",")})` : "WHERE 1=0")
+        : "";
+    const spParams = ownIdentityOnly
+      ? (user.salespersonId !== null ? [user.salespersonId] : [-1])
+      : spTeamIds ?? [];
     const rows = queryRows<{
       id: number;
       name: string;
@@ -4701,10 +4732,10 @@ router.get(
     FROM salespersons s
     LEFT JOIN users u ON u.salesperson_id = s.id AND u.role = 'salesperson'
     LEFT JOIN customers c ON c.salesperson_id = s.id
-    ${ownIdentityOnly ? "WHERE s.id = ?" : ""}
+    ${spWhere}
     GROUP BY s.id, u.id
     ORDER BY s.active DESC, name
-  `, ownIdentityOnly && user.salespersonId !== null ? [user.salespersonId] : ownIdentityOnly ? [-1] : []);
+  `, spParams);
     res.json(
       ListSalespersonsResponse.parse(
         rows.map((row) => ({
@@ -4873,20 +4904,23 @@ router.get(
       filters.push("r.notified_at IS NULL");
       params.push(new Date().toISOString());
     }
-    const rows = queryRows<ReminderRow>(
-      `
-      SELECT r.id, r.user_id, r.salesperson_id, r.customer_id, c.name AS customer_name,
-        s.name AS customer_salesperson_name,
-        r.subject, r.message, r.remind_at, r.notified_at, r.sent_sms, r.done, r.created_at
-      FROM reminders r
-      LEFT JOIN customers c ON c.id = r.customer_id
-      LEFT JOIN salespersons s ON s.id = c.salesperson_id
-      WHERE ${filters.join(" AND ")}
-      ORDER BY r.done ASC, r.remind_at ASC
-    `,
-      params,
-    );
-    res.json(ListRemindersResponse.parse(rows.map(row => reminderFromRow(row, user))));
+    const cacheKey = `reminders:${user.id}:${done}:${due}:${filters.join("|")}:${due===true?Math.floor(Date.now()/1500):""}`;
+    res.json(perfCacheGetOrSet(cacheKey, 1500, () => {
+      const rows = queryRows<ReminderRow>(
+        `
+        SELECT r.id, r.user_id, r.salesperson_id, r.customer_id, c.name AS customer_name,
+          s.name AS customer_salesperson_name,
+          r.subject, r.message, r.remind_at, r.notified_at, r.sent_sms, r.done, r.created_at
+        FROM reminders r
+        LEFT JOIN customers c ON c.id = r.customer_id
+        LEFT JOIN salespersons s ON s.id = c.salesperson_id
+        WHERE ${filters.join(" AND ")}
+        ORDER BY r.done ASC, r.remind_at ASC
+      `,
+        params,
+      );
+      return ListRemindersResponse.parse(rows.map(row => reminderFromRow(row, user)));
+    }));
   },
 );
 
@@ -5105,7 +5139,7 @@ router.get("/calls", requirePermission("calls.view"), (req, res): void => {
       ...(callIdSearch.idQuery ? [callIdSearch.idQuery.id, ...ownerParams] : []));
   }
   if (customerId !== undefined) {
-    if (!getCustomer(customerId, user)) { res.status(404).json({ error: "Customer not found" }); return; }
+    if (!getCustomer(customerId, user, false, true)) { res.status(404).json({ error: "Customer not found" }); return; }
     filters.push("cl.customer_id = ?");
     params.push(customerId);
   }
@@ -5179,7 +5213,7 @@ router.post("/calls", requirePermission("calls.create"), (req, res): void => {
     res.status(dpPre.status).json({ error: dpPre.error, message: dpPre.message, details: dpPre.details ?? null });
     return;
   }
-  if (req.body?.__dp === "outside" && !body.subject) body.subject = req.body.subject;
+  if ((req.body?.__dp === "outside" || req.body?.__dp === "attempt") && !body.subject) body.subject = req.body.subject;
   // crm-call-queue R1 (flags OFF = unchanged): outcome + one-line note come from the raw body (zod strips unknown keys).
   const cqInput = cqParseCall(req.body, res.locals.authUser as AuthUser);
   if ("error" in cqInput) {
@@ -5397,12 +5431,13 @@ const consultationSelect = `
   LEFT JOIN salespersons s ON s.id = c.salesperson_id
 `;
 
-export function getConsultation(id: number, user?: AuthUser) {
-  const ownerFilter =
-    user?.customerScope === "assigned" ? " AND c.salesperson_id = ?" : "";
+export function getConsultation(id: number, user?: AuthUser, allowSmcView = false) {
+  const smc = allowSmcView && user?.customerScope === "assigned" ? smcAssignedOwnerClause(user, "c.salesperson_id", "customers") : null;
+  const ownerFilter = smc ? smc.sql : (user?.customerScope === "assigned" ? " AND c.salesperson_id = ?" : "");
+  const ownerParams = smc ? smc.params : (user?.customerScope === "assigned" ? [user.salespersonId] : []);
   const row = queryRow<ConsultationRow>(
     `${consultationSelect} WHERE cf.id = ?${ownerFilter}`,
-    user?.customerScope === "assigned" ? [id, user.salespersonId] : [id],
+    [id, ...ownerParams],
   );
   return row ? consultationFromRow(row) : undefined;
 }
@@ -5524,7 +5559,10 @@ router.get(
     const filters: string[] = [];
     const params: SqlValue[] = [];
     const user = res.locals.authUser as AuthUser;
-    if (user.customerScope === "assigned") {
+    const smcCons = user.customerScope === "assigned" ? smcAssignedOwnerClause(user, "c.salesperson_id", "customers") : null;
+    if (smcCons) {
+      if (smcCons.sql) { filters.push(smcCons.sql.replace(/^ AND /, "")); params.push(...smcCons.params); }
+    } else if (user.customerScope === "assigned") {
       filters.push("c.salesperson_id = ?");
       params.push(user.salespersonId);
     }
@@ -5532,8 +5570,8 @@ router.get(
     if (search && consultIdSearch) {
       const t = consultIdSearch.text;
       const clause = consultIdSearch.where(
-        "(crm_persian_search_key(c.name) LIKE crm_persian_search_key(?) OR c.phone LIKE ? OR LOWER(COALESCE(cf.loan_purpose, '')) LIKE LOWER(?))",
-        [`%${t}%`, `%${t}%`, `%${t}%`],
+        `(crm_persian_search_key(c.name) LIKE crm_persian_search_key(?) OR c.phone LIKE ? OR ${ANY_PHONE_LIKE_SQL} OR LOWER(COALESCE(cf.loan_purpose, '')) LIKE LOWER(?))`,
+        [`%${t}%`, `%${t}%`, `%${t}%`, `%${t}%`],
         "c.id",
       );
       filters.push(clause.sql);
@@ -5654,6 +5692,7 @@ router.get(
     const consultation = getConsultation(
       parsed.data.id,
       res.locals.authUser as AuthUser,
+      true,
     );
     if (!consultation) {
       res.status(404).json({ error: "Consultation not found" });

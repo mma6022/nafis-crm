@@ -7,8 +7,9 @@ import { getAuthenticatedUser, type AuthUser } from "../lib/auth";
 import type { RequestHandler } from "express";
 import {
   DCI_OFF, DCI_OFF_MESSAGE, dciAccess, dciAddNote, dciBoard, dciDeniedBody, dciFlagOn,
-  dciTodayTimeline, dciInboundCustomerId, dciSaveInboundNote, ensureDciSchema,
+  dciTodayTimeline, dciInboundCustomerId, dciSaveInboundNote, ensureDciSchema, dciHasExtension,
 } from "../lib/daily-customer-inline";
+import { DQ_OFF, dqFlagOn, dqManualOutgoing, dqMarkDone, dqNameUnknown, dqQueue } from "../lib/dci-queue";
 
 const router = Router();
 const actor = (res: { locals: { authUser?: AuthUser } }) => res.locals.authUser as AuthUser;
@@ -68,7 +69,7 @@ router.post("/daily-customer-inline/customers/:id/notes", dciAuth, (req, res) =>
   }
   const access = dciAccess(user, customerId);
   if (access === "missing") { res.status(404).json({ error: "customer_not_found" }); return; }
-  if (access === "denied") { res.status(403).json(dciDeniedBody(customerId)); return; }
+  if (access === "denied" || access === "view") { res.status(403).json(dciDeniedBody(customerId)); return; }
   ensureDciSchema();
   try {
     const notes = dciAddNote(customerId, user.id, String(req.body?.body ?? req.body?.note ?? ""));
@@ -99,6 +100,32 @@ router.post("/daily-customer-inline/inbounds/:id/note", dciAuth, (req, res) => {
     throw e;
   }
   res.json({ ok: true, customerId });
+});
+
+// DCI-QUEUE v2.1–v2.3.1 (flag.dci_queue_v21[.user.<id>]; OFF → 404 dq_off and the page keeps the v2.0 timeline).
+const dqOff = (res: any) => { res.setHeader("Cache-Control", "no-store"); res.status(404).json({ error: DQ_OFF, enabled: false }); };
+router.get("/daily-customer-inline/queue", dciAuth, (req, res) => {
+  const user = actor(res);
+  if (!dciFlagOn(user.id) || !dqFlagOn(user.id)) return dqOff(res);
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ enabled: true, hasExtension: dciHasExtension(user.id), ...dqQueue(user) });
+});
+router.post("/daily-customer-inline/queue/done", dciAuth, (req, res) => {
+  const user = actor(res);
+  if (!dciFlagOn(user.id) || !dqFlagOn(user.id)) return dqOff(res);
+  const r = dqMarkDone(user, req.body); res.status(r.status).json(r.body);
+});
+router.post("/daily-customer-inline/queue/outgoing", dciAuth, (req, res) => {
+  const user = actor(res);
+  if (!dciFlagOn(user.id) || !dqFlagOn(user.id)) return dqOff(res);
+  const r = dqManualOutgoing(user, req.body); res.status(r.status).json(r.body);
+});
+router.post("/daily-customer-inline/queue/unknown/:eventId/name", dciAuth, (req, res) => {
+  const user = actor(res);
+  if (!dciFlagOn(user.id) || !dqFlagOn(user.id)) return dqOff(res);
+  const id = Number(req.params.eventId);
+  if (!Number.isSafeInteger(id) || id <= 0) { res.status(404).json({ error: "not_found" }); return; }
+  const r = dqNameUnknown(user, id, req.body); res.status(r.status).json(r.body);
 });
 
 export default router;

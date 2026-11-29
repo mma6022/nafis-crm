@@ -3,9 +3,13 @@
  * the three sales experts Kazemi (user 8 / sp 6), Hasani (user 2 / sp 3) and Ghasemi (user 3 / sp 4) may use ONLY
  * «کارهای امروز من», «پرونده‌های من», «دستور پرداخت», «خرید کالا» and the messengers. Every other staff API returns
  * 403 expert_lockdown. A single customer (page + its APIs, by path /customers/:id…, query or body customerId) is open only if
- *  (a) it is in the expert's own daily plan for today, (b) the expert's own «تماس ورودی» search found it (own customer only)
- *  in the last EL_GRANT_MINUTES, or (c) it is the expert's own customer with one of their cases (loan application, goods purchase
- *  or payment order); otherwise 403 expert_lockdown_customer.
+ *  (a) it is in the expert's own daily plan for today, (b) this expert answered a VoIP/Simotel incoming call for that
+ *  customer today (Tehran day) — or a live incoming is still ringing them, (c) the expert's own «تماس ورودی» search found it
+ *  (own customer only) in the last EL_GRANT_MINUTES, or (d) it is the expert's own customer with one of their cases
+ *  (loan application, goods purchase or payment order); otherwise 403 expert_lockdown_customer.
+ * Call report / call result / note saves (POST /calls and sibling report/note paths) are also allowed for any customer
+ * the expert owns (t810u «محدودیت مشتریان من رو فعلا بردار», confirmed t830u), even when that customer is not on
+ * today's list. That does not open other write families (loan apps, transfers, …). Trainees 27/31 stay locked.
  * Everybody else (admins, trainees, registrars, Milad, user 29, the assistant runner tokens) never reaches any check here:
  * the guard returns next() before touching the DB. Flag OFF (or absent) = old behaviour exactly.
  * «تماس ورودی دارم»: exact full mobile or exact full name only; never a list; rate-limited; every click/search is logged
@@ -13,6 +17,7 @@
  * owner name; the owner gets a CRM bell + a top Today item «تماس با مشتری ارجاعی» only when the caller presses «ارجاع» (no SMS, no Bale, nothing to the customer).
  */
 import { cpOn } from "./credit-panel";
+import { paOn } from "./plan-advisor";
 import { vcFlagOn } from "./voip-call";
 import { s132FlagOn } from "./simotel132";
 import { s132bFlagOn } from "./simotel132b";
@@ -29,12 +34,17 @@ import { insertCustomerRecord } from "./customer-create";
 import { normalizeCustomerMobile } from "./customer-integrity";
 import { ssOn } from "./sales-shell";
 import { csOn } from "./call-summary-fields-core";
+import { sf480OpenLists } from "./sales-fixes-480000";
 import { psFlagOn, psIsStatusPriorityOnlyBody } from "./sales-experts-priority-status";
+import { bvaCanAccessSalesperson } from "./bale-view-as";
+import { smcAccessScope, smcCanViewCustomer } from "./smc-access-scope";
 const csOnSafe = (id: number) => { try { return csOn(id); } catch { return false; } };
 
 export const EL_FLAG_KEY = "flag.expert_lockdown";
 /** users.id → their salespersons.id (checked against the session: a user whose salespersonId differs is not locked). */
 export const EL_USERS: Readonly<Record<number, number>> = { 8: 6, 2: 3, 3: 4 };
+/** Trainees and user 29 never get the own-customer call-save relaxation (they also never match elTarget). */
+const EL_CALL_SAVE_STILL_LOCKED = new Set([27, 29, 31]);
 /** Flag OFF: the three original experts. Flag ON: every member of an enabled sales team. */
 export function elUsers(): Readonly<Record<number, number>> {
   try { return teamExpertUserMap(EL_USERS); } catch { return EL_USERS; }
@@ -45,7 +55,10 @@ export const EL_SEARCH_WINDOW_MS = 10 * 60_000;
 export const EL_BELL_WINDOW_MS = 30 * 60_000; // at most one owner bell per caller + customer in this window
 export const EL_ADMIN_USER_IDS = [1, 5];
 /** Dashboard routes (hrefs) the locked experts keep. */
-export const EL_ALLOWED_PAGES = ["/today", "/loan-applications", "/payment-orders", "/goods-purchases", "/messengers", "/internal-chat", "/bale-bot", "/sales-performance"];
+export const EL_ALLOWED_PAGES = ["/today", "/loan-applications", "/payment-orders", "/goods-purchases", "/messengers", "/internal-chat", "/bale-bot", "/sales-performance", "/customer-segments", "/sales-kpi", "/my-work"];
+/** SALES-FIXES 480000 (t810u «محدودیت … مشتریان من رو فعلا بردار»): «مشتریان من» (/customers, own customers only) opens at any step.
+ *  Only these pages change; the rest of the lockdown stays. flag.sf480_open_lists = '0' → the old list. */
+export const elAllowedPages = (): string[] => sf480OpenLists() ? [...EL_ALLOWED_PAGES, "/customers"] : [...EL_ALLOWED_PAGES];
 
 type U = { id: number; role: string; salespersonId: number | null; fullName?: string | null; customerScope?: string };
 
@@ -77,13 +90,55 @@ export function ensureElSchema(): void {
 }
 
 /* ---------------- customer access (a)/(b)/(c) ---------------- */
-export function elCustomerAccess(u: U, customerId: number, now = new Date()): "plan" | "incoming" | "registered" | "case" | null {
+/** Tehran day bounds, same convention as dci-queue (fixed +03:30, no DST). */
+function elTehranDayBounds(now: Date): { start: string; end: string } {
+  const day = dpToday(now);
+  return { start: new Date(`${day}T00:00:00+03:30`).toISOString(), end: new Date(`${day}T23:59:59.999+03:30`).toISOString() };
+}
+/** Same mobile key as customerMatcher / normalizePhone (0 + 10 or 11 digits). */
+function elPhoneKey(raw: unknown): string | null {
+  const n = normalizeCustomerMobile(raw);
+  return /^0\d{9,10}$/.test(n) ? n : null;
+}
+/** Incoming call this expert answered today (or a live incoming still on their extension) — in-scope for the rest of the Tehran day.
+ *  Matches the event's customer_id, or (t848u) an unlinked event (customer_id IS NULL) whose phone is this customer's number.
+ *  No write: a missed ingest link still opens the same customer for this expert. A different number does not. */
+function elAnsweredIncomingToday(u: U, customerId: number, now: Date): boolean {
+  if (!queryRow("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='voip_after_call_events'")) return false;
+  const { start, end } = elTehranDayBounds(now);
+  const evs = queryRows<{ customer_id: number | null; phone: string | null }>(
+    `SELECT customer_id, phone FROM voip_after_call_events
+      WHERE expert_user_id=?
+        AND lower(direction) IN ('incoming','inbound')
+        AND (upper(trim(status))='ANSWERED' OR is_live=1)
+        AND julianday(started_at)>=julianday(?) AND julianday(started_at)<=julianday(?)`,
+    [Number(u.id), start, end],
+  );
+  if (evs.some((e) => e.customer_id != null && Number(e.customer_id) === Number(customerId))) return true;
+  const row = queryRow<{ phone: string | null }>("SELECT phone FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [customerId]);
+  const keys = new Set<string>();
+  const want = elPhoneKey(row?.phone);
+  if (want) keys.add(want);
+  try {
+    const extras = queryRows<{ phone: string }>("SELECT phone FROM customer_phones WHERE customer_id=?", [customerId]);
+    for (const x of extras) { const k = elPhoneKey(x.phone); if (k) keys.add(k); }
+  } catch { /* table created lazily */ }
+  if (!keys.size) return false;
+  return evs.some((e) => { const k = elPhoneKey(e.phone); return e.customer_id == null && k != null && keys.has(k); });
+}
+export function elCustomerAccess(u: U, customerId: number, now = new Date()): "plan" | "incoming" | "registered" | "case" | "delegated" | null {
   const sp = Number(u.salespersonId);
   if (queryRow("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='dp_items'") &&
       queryRow("SELECT 1 x FROM dp_items i JOIN dp_plans p ON p.id=i.plan_id WHERE p.salesperson_id=? AND p.day=? AND i.customer_id=? LIMIT 1", [sp, dpToday(now), customerId])) return "plan";
+  if (elAnsweredIncomingToday(u, customerId, now)) return "incoming";
   ensureElSchema();
   const own = queryRow<{ salesperson_id: number | null }>("SELECT salesperson_id FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [customerId]);
-  if (!own || Number(own.salesperson_id) !== sp) return null;
+  if (!own) return null;
+  if (Number(own.salesperson_id) !== sp) {
+    // t927: Hasani (etc.) may open Kazemi/Ghasemi files when flag.bale_view_as_v1 is on and the grant lists those owners. Ownership is unchanged.
+    if (bvaCanAccessSalesperson(u, own.salesperson_id)) return "delegated";
+    return null;
+  }
   if (queryRow("SELECT 1 x FROM el_grants WHERE user_id=? AND customer_id=? AND expires_at>? LIMIT 1", [Number(u.id), customerId, now.toISOString()])) return "incoming";
   // NEWCUST-65 (= incoming2-59 (d)): a customer this expert registered through «تماس ورودی داشتم › ثبت مشتری جدید» (still their own).
   if (queryRow("SELECT 1 x FROM el_incoming_log l JOIN customers c ON c.id=l.customer_id WHERE l.user_id=? AND l.customer_id=? AND l.action='new_create' AND l.result='created' AND c.registered_by=? LIMIT 1",
@@ -125,12 +180,27 @@ const ALLOW: RegExp[] = [
   /^\/reminders\/(labels|follow-feed|handoffs)$/,
   // SALES-SHELL v2: the shell flag + the dock counts (own reminders / DND end only; no customer rows).
   /^\/sales-shell\/me$/, /^\/nav-badges$/,
+  // customers-priority-kanban v1: flag probe only (no customer rows). OFF still 404s from the route.
+  /^\/customers-priority-kanban\/me$/,
+  /^\/plan-advisor\/me$/,
+  /^\/plan-advisor\/customers$/,
   // Instant credit check: its per-user flag read only (no customer rows; the check routes are customer routes above).
   /^\/instant-credit-check\/me$/,
   // REMINDER-68: «ارتقا به اولویت ۱» card's closer preview (?customerId= is still checked below, own customers only).
   /^\/sales\/next-closer$/,
   // sales-performance v1: own report only (handlers re-check; other experts stay 403).
   /^\/sales-performance(\/|$)/,
+  // customer-segments v1: own customers only (handlers re-check; other owners stay 403). Same pattern as sales-performance.
+  /^\/customer-segments(\/|$)/,
+  // sales-kpi v1: own + team totals only (handlers re-check; other experts stay 403).
+  /^\/sales-kpi(\/|$)/,
+  // عملکرد من v1.1: own report only (handlers re-check; no colleague names).
+  /^\/my-work(\/|$)/,
+  // SALES-FIXES 480000: centred search + «مشتریان من» (handlers scope to the caller's own customers).
+  /^\/sales-fixes\/(search|my-customers|cases|me)$/,
+  // «فضای کار بله» v1.0 (flag.bale_workspace_v1; OFF → the route 404s): own chats / own customers only, handlers re-check.
+  // /bale-workspace/customers/<id>/… also goes through the single-customer rule below (path id). /admin/… is manager-only in the handler.
+  /^\/bale-workspace\/(me|plans|training|training\/\d+\/file|invites\/\d+|chats\/\d+\/(context|wallet|stars|plan-terms|invite|training\/\d+)|customers\/\d+\/(brief|invite))$/,
 ];
 /** REMINDER-68: the expert's own (not merged) customer — opens READ of the file/history/notes, «ثبت یادآور» and «ارتقا به اولویت ۱»
  *  for every own customer (not only today's list). The customers list/menu stays closed; other experts' customers stay 403/404. */
@@ -169,6 +239,7 @@ export function expertLockdownGuard(req: Request, res: Response, next: NextFunct
   const u = res.locals.authUser as U | undefined;
   if (!elTarget(u)) { next(); return; }            // everybody else: no DB read, no change
   if (!elFlagOn()) { next(); return; }
+  if (res.locals.paLockdownBypass) { next(); return; } // t961: a per-user page grant (page-access) opens that page's own endpoints; set by pageAccessLockdownBypass
   const path = req.path.replace(/\/+$/, "") || "/";
   // NEWCUST-65: the first-call mirror scopes itself (call by this expert, customer theirs or just moved by them to Kazemi),
   // so a P2/P3 customer that left them in the same save can still get its «منتقل شد» entry.
@@ -177,16 +248,23 @@ export function expertLockdownGuard(req: Request, res: Response, next: NextFunct
   // VOIP-CALL (flag.voip_call for this user only): «تماس از تلفن ویپ» + the customer's call history follow the same single-customer rule.
   // cs-fields v1 (flag.call_summary_fields_v1[.user.<id>] only): «موارد اجباری» on the call view / file follow the same single-customer rule.
   // REMINDER-VOIP (flag.reminder_voip for this user only): «تماس» on an own reminder = the same single-customer rule as the VoIP click call.
-  const ctIds = ctLockdownIds(req, path, Number(u!.id)) ?? vcLockdownIds(req, path, Number(u!.id)) ?? csLockdownIds(req, path, Number(u!.id)) ?? rvLockdownIds(req.method, path, Number(u!.id)) ?? mcLockdownIds(req, path) ?? dciLockdownIds(req, path);
+  const isRead = req.method === "GET" || req.method === "HEAD";
+  const mcCaseIds = mcLockdownIds(req, path);
+  const isMcCaseRead = Boolean(mcCaseIds && /^\/multi-case\/cases\/\d+$/.test(path));
+  const ctIds = ctLockdownIds(req, path, Number(u!.id)) ?? vcLockdownIds(req, path, Number(u!.id)) ?? csLockdownIds(req, path, Number(u!.id)) ?? rvLockdownIds(req.method, path, Number(u!.id)) ?? mcCaseIds ?? dciLockdownIds(req, path) ?? shLockdownIds(req, path);
   if (ctIds) {
-    for (const id of ctIds) if (!elCustomerAccess(u!, id) && !elOwnCustomer(u!, id))
-      return deny(res, "expert_lockdown_customer", "این مشتری فعلاً برای شما باز نیست (فقط مشتری‌های «کارهای امروز»، پرونده‌های خودت یا «تماس ورودی»).");
+    for (const id of ctIds) {
+      const smcView = isRead && (smcCanViewCustomer(u!, id, "customers") || (isMcCaseRead && smcCanViewCustomer(u!, id, "loan_files")));
+      if (!elCustomerAccess(u!, id) && !elOwnCustomer(u!, id) && !smcView)
+        return deny(res, "expert_lockdown_customer", "این مشتری فعلاً برای شما باز نیست (فقط مشتری‌های «کارهای امروز»، پرونده‌های خودت یا «تماس ورودی»).");
+    }
     next(); return;
   }
   const ids = path === "/expert-lockdown/incoming/first-call-logged" ? [] : idsOf(req);
   const customerRoute = /^\/(lead-intake\/)?customers\/\d+(\/|$)/.test(path) || /^\/team-sales\/customers\/\d+(\/|$)/.test(path)
     || /^\/instant-credit-check\/customers\/\d+\/checks(\/|$)/.test(path) // instant credit check: same customer checks as /customers/:id/credit-checks
-    || (/^\/credit-panel\/customers\/\d+(\/(inquiry|birth-date))?$/.test(path) && cpOn()); // credit-panel v1 (flag ON only): the same single-customer rule
+    || (/^\/credit-panel\/customers\/\d+(\/(inquiry|birth-date))?$/.test(path) && cpOn()) // credit-panel v1 (flag ON only): the same single-customer rule
+    || (/^\/plan-advisor\/(suggest|quote|conditions)$/.test(path) && paOn()); // plan-advisor v1: same single-customer rule; picker is allowlisted and scoped to the today short list
   // POST /calls (the normal call form, incl. «خارج از لیست») and POST /voip/calls (click-to-call) carry the customer in the body.
   const customerWrite = req.method === "POST" && /^\/(calls|voip\/calls|voip\/click-to-call)$/.test(path);
   const listedCustomerRead = req.method === "GET" && ids.length === 1 && EL_CUSTOMER_SCOPED_READS.some((re) => re.test(path));
@@ -202,23 +280,54 @@ export function expertLockdownGuard(req: Request, res: Response, next: NextFunct
   // Shipped with «موارد اجباری»: only while flag.call_summary_fields_v1 is on for the caller (flag off → the old lockdown, unchanged).
   const ownQualifyWrite = ((req.method === "POST" && EL_OWN_QUALIFY_WRITES.some((re) => re.test(path)))
     || (req.method === "PATCH" && /^\/customers\/\d+\/consult-profile$/.test(path))) && csOnSafe(u!.id);
-  const ownLevel = req.method === "GET" || req.method === "HEAD" || reminderWrite || upgradeWrite || ownQualifyWrite || psWrite;
+  // t810u / t830u: call report, call result or note for ANY own customer, not only today's list.
+  // Today's answered incoming still opens the same saves via elCustomerAccess "incoming" (even if not the owner).
+  // Trainees 27/31 stay locked; user 29 is never a target and is excluded here as well.
+  const ownCallWrite = !EL_CALL_SAVE_STILL_LOCKED.has(Number(u!.id)) && (
+    (req.method === "POST" && /^\/(calls|voip\/calls|voip\/click-to-call)$/.test(path))
+    || (req.method === "POST" && /^\/calls\/\d+\/report$/.test(path))
+    || (req.method === "POST" && /^\/voip\/after-call\/\d+\/report$/.test(path))
+    || (req.method === "POST" && /^\/daily-customer-inline\/customers\/\d+\/notes$/.test(path))
+    || (req.method === "POST" && /^\/daily-customer-inline\/inbounds\/\d+\/note$/.test(path))
+  );
+  // t853u: «ثبت مشتری جدید» on «مشتریان من» uses the same CustomerForm (duplicate-phone check).
+  // POST /customers creates for this expert; GET of the full list stays closed. Phone match is the same
+  // duplicate check as the incoming-wizard and the customers page (other experts' records stay masked by the handler).
+  const newCustomerWrite = (req.method === "POST" && path === "/customers")
+    || ((req.method === "GET" || req.method === "POST") && path === "/customers/phone-match")
+    || (req.method === "POST" && path === "/customers/parse-text")
+    || (req.method === "GET" && path === "/allocation-programs")
+    || (req.method === "POST" && path === "/customers/repeat-requests");
+  const ownLevel = req.method === "GET" || req.method === "HEAD" || reminderWrite || upgradeWrite || ownQualifyWrite || psWrite || ownCallWrite;
   // SALES-SHELL v2 (spec §9): «یادآورها» view-only while locked = GET /reminders without a customer (the handler lists only the
   // caller's own rows: r.user_id = caller, assigned scope). Only for users whose sales_shell_v2 flag is ON; writes are unchanged.
   const ownReminderList = req.method === "GET" && path === "/reminders" && ids.length === 0 && ssOn(Number(u!.id));
   const cpMe = path === "/credit-panel/me" && cpOn(); // credit-panel v1: its flag read only (no customer rows); flag OFF → today's deny
-  if (!customerRoute && !customerWrite && !listedCustomerRead && !reminderWrite && !ownReminderList && !cpMe && !ALLOW.some((re) => re.test(path))) {
+  const paMe = (path === "/plan-advisor/me" || path === "/plan-advisor/customers") && paOn();
+  const smcCustomersListRead = isRead && path === "/customers" && smcAccessScope(u!, "customers").kind !== "none";
+  if (!customerRoute && !customerWrite && !listedCustomerRead && !reminderWrite && !ownReminderList && !cpMe && !paMe && !newCustomerWrite && !smcCustomersListRead && !ALLOW.some((re) => re.test(path))) {
     if (process.env.EL_TRACE === "1") console.warn(`[expert-lockdown] deny ${req.method} ${path}`);
     return deny(res, "expert_lockdown", "این بخش فعلاً برای شما بسته است. از «کارهای امروز من» کار کن.");
   }
   if ((customerRoute || customerWrite) && !ids.length) return deny(res, "expert_lockdown", "این بخش فعلاً برای شما بسته است.");
   for (const id of ids) {
-    if (!elCustomerAccess(u!, id) && !(ownLevel && elOwnCustomer(u!, id)) && !(req.method === "POST" && path === "/calls" && elMustReminderCustomer(u!, id))) {
+    const smcView = isRead && (smcCanViewCustomer(u!, id, "customers") || (/^\/customers\/\d+\/identity-documents/.test(path) && smcCanViewCustomer(u!, id, "loan_files")));
+    if (!elCustomerAccess(u!, id) && !(ownLevel && elOwnCustomer(u!, id)) && !smcView && !(req.method === "POST" && path === "/calls" && elMustReminderCustomer(u!, id))) {
       if (process.env.EL_TRACE === "1") console.warn(`[expert-lockdown] deny-customer ${req.method} ${path}`);
       return deny(res, "expert_lockdown_customer", "این مشتری فعلاً برای شما باز نیست (فقط مشتری‌های «کارهای امروز»، پرونده‌های خودت یا «تماس ورودی»).");
     }
   }
   next();
+}
+/** social-hub v1.1: null = not this API. Only while its flags are ON (routes 404 otherwise). The today box / send follow the single-customer
+ *  rule; «افزودن این شماره به مشتری ثبت‌شده» is open for any customer (Mohammad t418s1654) and scopes itself; /me and a doc file are flag reads. */
+function shLockdownIds(req: Request, path: string): number[] | null {
+  if (!path.startsWith("/social-hub/")) return null;
+  const m = path.match(/^\/social-hub\/customers\/(\d+)\/(today|send)$/);
+  if (m && ((req.method === "GET" && m[2] === "today") || (req.method === "POST" && m[2] === "send"))) return [Number(m[1])];
+  if (req.method === "GET" && (path === "/social-hub/me" || path === "/social-hub/phone-attach/search" || /^\/social-hub\/docs\/\d+\/file$/.test(path))) return [];
+  if (req.method === "POST" && path === "/social-hub/phone-attach") return [];
+  return null;
 }
 /** daily-customer-inline v1.1: null = not this API. [] = let the DCI handlers enforce owner/manager
  *  access (including the designed 403 not_owner board for another expert's customer). Status/today
@@ -229,6 +338,9 @@ function dciLockdownIds(req: Request, path: string): number[] | null {
   if ((path === "/daily-customer-inline/status" || path === "/daily-customer-inline/today") && (method === "GET" || method === "HEAD")) return [];
   if ((method === "GET" || method === "HEAD" || method === "POST") && /^\/daily-customer-inline\/customers\/\d+(\/notes)?$/.test(path)) return [];
   if (method === "POST" && /^\/daily-customer-inline\/inbounds\/\d+\/note$/.test(path)) return [];
+  // DCI-QUEUE v2.1 (flag.dci_queue_v21): the queue read and its three writes scope themselves to the caller (own customer / own call).
+  if ((method === "GET" || method === "HEAD") && path === "/daily-customer-inline/queue") return [];
+  if (method === "POST" && /^\/daily-customer-inline\/queue\/(done|outgoing|unknown\/\d+\/name)$/.test(path)) return [];
   return null;
 }
 /** MULTI-CASE: null = not this API. [] = flag read (any logged-in locked expert). [customerId] = the same single-customer rule as GET /customers/:id. */
@@ -243,13 +355,13 @@ function mcLockdownIds(req: Request, path: string): number[] | null {
   return row ? [Number(row.customer_id)] : null;
 }
 /** call-transcripts v1.1: null = not opened (normal lockdown rules apply); [] = feature switch; [customerId] = that customer's check. */
-// CT-OWN (Mohammad 2026-11-03): a locked expert opens the transcript, summary and audio of THEIR OWN calls (expert_user_id = caller),
+// CT-OWN (Mohammad 2026-11-03): a locked expert opens the transcript, summary, audio and download of THEIR OWN calls (expert_user_id = caller),
 // whatever the customer's current list; other experts' calls keep the customer rule here and the handlers' own-call check (403/404).
 function ctOwnEvent(where: string, arg: string | number, userId: number): boolean {
   return !!queryRow(`SELECT 1 x FROM voip_after_call_events WHERE ${where} AND is_live=0 AND expert_user_id=? LIMIT 1`, [arg, userId]);
 }
 function ctLockdownIds(req: Request, path: string, userId: number): number[] | null {
-  const audio = /^\/voip\/recordings\/([A-Za-z0-9_.-]{1,128})\/audio$/.exec(path);
+  const audio = /^\/voip\/recordings\/([A-Za-z0-9_.-]{1,128})\/(audio|download)$/.exec(path);
   if (!audio && !path.startsWith("/call-transcripts/")) return null;
   try { if (queryRow<{ value: string }>("SELECT value FROM call_queue_settings WHERE key='flag.call_transcripts.ui'")?.value !== "1") return null; } catch { return null; }
   if (audio) return req.method === "GET" && ctOwnEvent("COALESCE(recording_provider_id,external_id)=?", audio[1], userId) ? [] : null; // route re-checks own extension
@@ -307,7 +419,7 @@ function vcLockdownIds(req: Request, path: string, userId: number): number[] | n
   }
   // SIMOTEL-132 B (flag on only): own-call endpoints; the handler checks the call / customer is the expert's own
   if (/^\/voip-call\/b\//.test(path) && s132bFlagOn(userId)) return [];
-  const a = /^\/voip-call\/calls\/(\d+)\/audio$/.exec(path);
+  const a = /^\/voip-call\/calls\/(\d+)\/(audio|download)$/.exec(path);
   if (a && req.method === "GET") {
     const r = queryRow<{ cid: number | null }>(`SELECT COALESCE(l.customer_id,e.customer_id) cid FROM voip_after_call_events e
       LEFT JOIN call_logs l ON l.id=e.call_log_id WHERE e.id=?`, [Number(a[1])]);
@@ -345,9 +457,11 @@ const rateLimited = (u: U, now: Date) => Number(queryRow<{ n: number }>("SELECT 
   [Number(u.id), new Date(now.getTime() - EL_SEARCH_WINDOW_MS).toISOString()])?.n ?? 0) >= EL_SEARCH_LIMIT;
 /** Same match as POST /customers' duplicate check (findCustomerByPhone): crm_customer_mobile_key(phone), any status, merged → survivor. */
 function phoneOwner(phone: string): { id: number; name: string; sp: number | null; owner_name: string | null } | null {
-  const rows = queryRows<{ id: number; merged: number | null }>(`SELECT c.id, c.merged_into_customer_id merged FROM customers c WHERE crm_customer_mobile_key(c.phone)=?
+  const rows = queryRows<{ id: number; merged: number | null }>(`SELECT c.id, c.merged_into_customer_id merged FROM customers c
+    WHERE crm_customer_mobile_key(c.phone)=?
+       OR EXISTS (SELECT 1 FROM customer_phones xp WHERE xp.customer_id=c.id AND crm_customer_mobile_key(xp.phone)=?)
     ORDER BY CASE WHEN c.merged_into_customer_id IS NULL AND COALESCE(c.status,'in_progress')<>'cancelled' THEN 0 WHEN c.merged_into_customer_id IS NULL THEN 1 ELSE 2 END,
-      c.created_at DESC, c.id DESC LIMIT 1`, [phone]);
+      c.created_at DESC, c.id DESC LIMIT 1`, [phone, phone]);
   if (!rows.length) return null;
   let id = Number(rows[0].id), merged = rows[0].merged;
   for (let i = 0; merged != null && i < 10; i++) {
@@ -438,13 +552,13 @@ export function elIncomingSearch(u: U, raw: unknown, now = new Date(), ctx: ElCt
     return { result: "invalid", message: "شماره‌ی موبایل کامل (۱۱ رقم) یا نام و نام خانوادگی کامل مشتری را بنویس." }; }
   const hash = hashQuery(lk.kind, lk.kind === "phone" ? lk.phone : lk.name);
   const match = lk.kind === "phone"
-    ? { sql: "crm_customer_mobile_key(c.phone)=?", p: lk.phone }
-    : { sql: "trim(replace(replace(replace(replace(crm_persian_search_key(c.name),char(8204),' '),'   ',' '),'  ',' '),'  ',' '))=?", p: lk.name };
+    ? { sql: "(crm_customer_mobile_key(c.phone)=? OR EXISTS (SELECT 1 FROM customer_phones xp WHERE xp.customer_id=c.id AND crm_customer_mobile_key(xp.phone)=?))", p: [lk.phone, lk.phone] as (string | number)[] }
+    : { sql: "trim(replace(replace(replace(replace(crm_persian_search_key(c.name),char(8204),' '),'   ',' '),'  ',' '),'  ',' '))=?", p: [lk.name] as (string | number)[] };
   // SEARCH-C: another expert's customer is reachable ONLY by the full number; an exact name resolves the caller's own customers only.
   const ownOnly = lk.kind === "name" ? " AND c.salesperson_id=?" : "";
   const rows = queryRows<{ id: number; name: string; sp: number | null; owner_name: string | null }>(
     `SELECT c.id, c.name, c.salesperson_id sp, s.name owner_name FROM customers c LEFT JOIN salespersons s ON s.id=c.salesperson_id
-      WHERE c.merged_into_customer_id IS NULL AND ${match.sql}${ownOnly} ORDER BY c.id LIMIT 3`, ownOnly ? [match.p, Number(u.salespersonId)] : [match.p]);
+      WHERE c.merged_into_customer_id IS NULL AND ${match.sql}${ownOnly} ORDER BY c.id LIMIT 3`, ownOnly ? [...match.p, Number(u.salespersonId)] : [...match.p]);
   if (!rows.length) { log(u, { action: ctx === "new_file" ? "file_search" : "search", kind: lk.kind, hash, result: "none" }, at);
     return { result: "none", message: "مشتری‌ای با این مشخصات پیدا نشد." }; }
   if (rows.length > 1) { log(u, { action: ctx === "new_file" ? "file_search" : "search", kind: lk.kind, hash, result: "ambiguous" }, at);
@@ -579,11 +693,17 @@ export function elIncomingSuggest(u: U, raw: unknown, now = Date.now()): ElSugge
     // Live rows store phones in mixed shapes (+98…, Persian digits, 10-digit 9…): compare on crm_customer_mobile_key (→ 09…).
     const rows = queryRows<Row>(`SELECT id, name, pk AS phone, priority,
         CASE WHEN pk=? THEN 0 WHEN pk LIKE ? ESCAPE '\\' THEN 1 WHEN pk LIKE ? ESCAPE '\\' THEN 2 ELSE 3 END rk
-      FROM (SELECT c.id, c.name, c.priority, crm_customer_mobile_key(c.phone) pk FROM customers c
-        WHERE c.salesperson_id=? AND c.merged_into_customer_id IS NULL AND c.phone IS NOT NULL AND c.phone<>'')
+      FROM (
+        SELECT c.id, c.name, c.priority, crm_customer_mobile_key(c.phone) pk FROM customers c
+          WHERE c.salesperson_id=? AND c.merged_into_customer_id IS NULL AND c.phone IS NOT NULL AND c.phone<>''
+        UNION ALL
+        SELECT c.id, c.name, c.priority, crm_customer_mobile_key(p.phone) pk
+          FROM customer_phones p JOIN customers c ON c.id=p.customer_id
+          WHERE c.salesperson_id=? AND c.merged_into_customer_id IS NULL
+      )
       WHERE pk LIKE ? ESCAPE '\\' OR pk LIKE ? ESCAPE '\\'
       ORDER BY rk, id DESC LIMIT ${EL_SUGGEST_MAX}`,
-      [ph.canon, `${c}%`, `%${d}`, sp, `%${d}%`, `${c}%`]);
+      [ph.canon, `${c}%`, `%${d}`, sp, sp, `%${d}%`, `${c}%`]);
     return out(rows, "phone", /^09\d{9}$/.test(ph.canon) ? ph.canon : undefined);
   }
   const key = elNameKey(q);

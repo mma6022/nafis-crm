@@ -14,6 +14,7 @@ import type { AuthUser } from "./auth";
 import { crmDb, executeChanges, queryRow, queryRows, runTransaction } from "./crm-db";
 import { s132On, s132Tick, s132CallView, s132LastBar, s132OnStart, s132HistoryInfo, s132TableExists } from "./simotel132";
 import { normalizePhone, resolveEvent, experts, customerMatcher } from "./voip-after-call";
+import { customerOwnsPhone, parseCustomerPhone } from "./customer-phones";
 import { simotelOriginate, SimotelError, invalidateSimotelCallCache, type SimotelCall } from "./simotel";
 import { vnaSent } from "./voip-noanswer-sms";
 import { vcIsScopedRegistrar, vcRegistrarWhy } from "./voip-registrar-scope";
@@ -394,27 +395,33 @@ export async function vcStart(u: U, body: any, now = new Date()) {
   if (!vcCustomerAllowed(u, cid)) return err(403, "not_own_customer", "فقط با مشتری خودت می‌توانی تماس بگیری.");
   if (fid != null && !queryRow("SELECT 1 x FROM loan_applications WHERE id=? AND customer_id=? AND deleted_at IS NULL", [fid, cid])) return err(400, "bad_file", "این پرونده مال همین مشتری نیست.");
   const raw = queryRow<{ phone: string | null }>("SELECT phone FROM customers WHERE id=?", [cid])?.phone ?? "";
-  const phone = normalizePhone(raw);
+  let phone = normalizePhone(raw);
+  if (body?.phone != null && String(body.phone).trim() !== "") {
+    const parsed = parseCustomerPhone(body.phone);
+    if (!parsed.ok) return err(422, "invalid_phone", parsed.message);
+    if (!customerOwnsPhone(cid, parsed.phone)) return err(422, "not_customer_phone", "این شماره مال این مشتری نیست.");
+    phone = parsed.phone;
+  }
   if (!phone) return err(422, "no_phone", "شماره‌ی این مشتری معتبر نیست.");
   let excluded = false; try { excluded = !!queryRow("SELECT 1 x FROM voip_call_display_exclusions WHERE phone=?", [phone]); } catch { /* table absent */ }
   if (excluded) return err(422, "excluded_phone", "تماس با این شماره از سامانه بسته است.");
   const busy = queryRow<VcRow>("SELECT * FROM voip_click_calls WHERE user_id=? AND active=1", [u.id]);
   if (busy) return err(409, "one_call", "یک تماس در جریان است؛ هر بار فقط یک تماس.", { call: vcView(busy, now) });
-  // Design (HANDOFF §برای آدیتیا): answered / no answer / busy keep the task lock until the result is saved. A redial of the same file is
-  // allowed («دوباره زنگ بزن») and supersedes the unsaved call; any other customer waits for that result.
-  // VOIP-TASK-HOLD (flag.voip_task_hold_v1, OFF → this block is the file-task-only rule above): the same lock applies to every entry
-  // (carousel / reminder / lead / search / file) while a call is live, the final status is unknown, or the result is unsaved.
+  // A redial of the same file/customer is allowed («دوباره زنگ بزن») and supersedes the unsaved call.
+  // t853u: an ended call with an unsaved result must not block starting (or saving a note/result) on another of
+  // THIS expert's own customers (today list / own cases / incoming). A still-live call stays 409 one_call.
+  // The previous ended call is left pending (not dismissed) so its result can still be saved later.
   const vthOpen = vthFlagOn(u.id) ? vthOpenCall(u) : null;
-  if (vthOpen && (vthOpen.state !== "ended" || !vthSameTarget(vthOpen, cid, fid))) {
+  if (vthOpen && vthOpen.state !== "ended") {
     const row = queryRow<VcRow>("SELECT * FROM voip_click_calls WHERE id=?", [vthOpen.id])!;
-    return err(409, "needs_result", "اول نتیجه‌ی تماس قبلی را ثبت کن؛ کار بعدی تا ثبت نتیجه قفل است.", { call: vcView(row, now) });
+    return err(409, "one_call", "یک تماس در جریان است؛ هر بار فقط یک تماس.", { call: vcView(row, now) });
   }
   const open = vthOpen && vthOpen.state === "ended" ? queryRow<VcRow>("SELECT * FROM voip_click_calls WHERE id=?", [vthOpen.id])
     : queryRow<VcRow>(`SELECT * FROM voip_click_calls WHERE user_id=? AND state='ended' AND outcome IS NOT NULL AND file_id IS NOT NULL
     AND result_saved_at IS NULL AND dismissed_at IS NULL ORDER BY id DESC LIMIT 1`, [u.id]);
-  if (open && !vthFlagOn(u.id) && open.file_id !== fid) return err(409, "needs_result", "اول نتیجه‌ی تماس قبلی را ثبت کن؛ تسک بعدی تا ثبت نتیجه قفل است.", { call: vcView(open, now) });
-  if (open && vthFlagOn(u.id) && !vthSameTarget(open, cid, fid)) return err(409, "needs_result", "اول نتیجه‌ی تماس قبلی را ثبت کن؛ کار بعدی تا ثبت نتیجه قفل است.", { call: vcView(open, now) });
-  if (open) executeChanges("UPDATE voip_click_calls SET dismissed_at=? WHERE id=?", [iso(now), open.id]);
+  if (open && (vthFlagOn(u.id) ? vthSameTarget(open, cid, fid) : open.file_id === fid || Number(open.customer_id) === cid)) {
+    executeChanges("UPDATE voip_click_calls SET dismissed_at=? WHERE id=?", [iso(now), open.id]);
+  }
   let id: number;
   try {
     const r = crmDb.prepare(`INSERT INTO voip_click_calls(user_id,extension,customer_id,file_id,phone,state,active,created_at,updated_at) VALUES(?,?,?,?,?,'requesting',1,?,?)`)
@@ -576,13 +583,21 @@ export function vcHistory(u: U, customerId: number, now = new Date()) {
   items.sort((a, b) => ms(b.at) - ms(a.at));
   return { items: items.slice(0, 40) };
 }
+/** Own call (or admin) vs missing file, without widening play access. */
+export function vcRecordingAccess(u: U, eventId: number):
+  { ok: true; file: string; startedAt: string; eventId: number } | { ok: false; status: 403 | 404 } {
+  const e = queryRow<{ recording_file: string | null; expert_user_id: number | null; is_live: number; started_at: string | null }>(
+    "SELECT recording_file, expert_user_id, is_live, started_at FROM voip_after_call_events WHERE id=?", [eventId]);
+  if (!e || e.is_live) return { ok: false, status: 404 };
+  const own = e.expert_user_id === u.id || (vcTableExists() && !!queryRow("SELECT 1 x FROM voip_click_calls WHERE event_id=? AND user_id=?", [eventId, u.id]));
+  if (!(u.role === "admin" || own)) return { ok: false, status: 403 };
+  if (!e.recording_file || !e.started_at) return { ok: false, status: 404 };
+  return { ok: true, file: e.recording_file, startedAt: e.started_at, eventId };
+}
 /** Own call (or admin) → the provider recording file name of a CDR-final event. */
 export function vcRecordingFile(u: U, eventId: number): string | null {
-  const e = queryRow<{ recording_file: string | null; expert_user_id: number | null; is_live: number; extension: string | null }>(
-    "SELECT recording_file, expert_user_id, is_live, extension FROM voip_after_call_events WHERE id=?", [eventId]);
-  if (!e || e.is_live || !e.recording_file) return null;
-  const own = e.expert_user_id === u.id || (vcTableExists() && !!queryRow("SELECT 1 x FROM voip_click_calls WHERE event_id=? AND user_id=?", [eventId, u.id]));
-  return u.role === "admin" || own ? e.recording_file : null;
+  const r = vcRecordingAccess(u, eventId);
+  return r.ok ? r.file : null;
 }
 /** Event ids linked to a click call, hidden from the generic after-call queue while the flag is on (the click call asks for the result once). */
 export function vcClickEventFilterSql(): string {

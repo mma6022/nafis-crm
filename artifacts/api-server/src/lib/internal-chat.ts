@@ -1,4 +1,5 @@
 import { Router, type RequestHandler, type Response } from "express";
+import { perfCacheGetOrSet, perfCacheInvalidate, perfWriteFresh } from "./perf-poll-cache";
 import multer from "multer";
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
@@ -110,13 +111,17 @@ export function createInternalChatRouter(deps: Dependencies) {
   });
   router.get("/conversations", (_req, res) => {
     const user = actor(res);
-    run("INSERT INTO internal_chat_presence VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET last_seen=excluded.last_seen", [user.id, new Date().toISOString()]);
-    const ids = GROUPS.filter(g => g.roles.includes(user.role)).map(g => g.id);
-    const directs = rows<{conversation_id:string}>("SELECT conversation_id FROM internal_chat_directs WHERE user_low=? OR user_high=?", [user.id, user.id]);
-    for (const direct of directs) { try { members(direct.conversation_id, user); ids.push(direct.conversation_id); } catch { /* disabled peers are not available */ } }
-    const conversations = ids.map(id => conversationView(id, user)).sort((a,b) => (b.lastMessage?.id ?? 0) - (a.lastMessage?.id ?? 0));
-    res.json({ myId: user.id, conversations, users: rows<Actor>(`SELECT id,${roleSql()} AS role,full_name AS name FROM users WHERE active=1 AND id<>? ORDER BY full_name,id`, [user.id]).map(userView),
-      unreadCount: conversations.reduce((n, c) => n + c.unreadCount, 0) });
+    if (perfWriteFresh(`internal-presence:${user.id}`, 15_000)) {
+      run("INSERT INTO internal_chat_presence VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET last_seen=excluded.last_seen", [user.id, new Date().toISOString()]);
+    }
+    res.json(perfCacheGetOrSet(`internal-conversations:${user.id}`, 1500, () => {
+      const ids = GROUPS.filter(g => g.roles.includes(user.role)).map(g => g.id);
+      const directs = rows<{conversation_id:string}>("SELECT conversation_id FROM internal_chat_directs WHERE user_low=? OR user_high=?", [user.id, user.id]);
+      for (const direct of directs) { try { members(direct.conversation_id, user); ids.push(direct.conversation_id); } catch { /* disabled peers are not available */ } }
+      const conversations = ids.map(id => conversationView(id, user)).sort((a,b) => (b.lastMessage?.id ?? 0) - (a.lastMessage?.id ?? 0));
+      return { myId: user.id, conversations, users: rows<Actor>(`SELECT id,${roleSql()} AS role,full_name AS name FROM users WHERE active=1 AND id<>? ORDER BY full_name,id`, [user.id]).map(userView),
+        unreadCount: conversations.reduce((n, c) => n + c.unreadCount, 0) };
+    }));
   });
   router.post("/conversations", (req, res) => {
     const user = actor(res), otherId = req.body?.userId;

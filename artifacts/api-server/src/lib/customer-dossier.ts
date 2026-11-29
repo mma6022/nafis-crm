@@ -24,14 +24,20 @@
 import { execute, queryRow, queryRows } from "./crm-db";
 import { CREDIT_SUBGRADES, GRADE_LETTERS } from "./credit-subgrades";
 import { siteAnswersForCustomer } from "./site-apply";
-import { TeamSalesError, firstCallEditAccess, type Actor } from "./team-sales";
+import { TeamSalesError, firstCallEditAccess, setApplicantProfileFallback, setFirstCallOverlay, type Actor } from "./team-sales";
+import { setConsultProfileOverlay } from "./consult-profile";
+import {
+  asYnFlag, canonicalOverdueRows, isRetiredKind, parseOverdueRows, retireeOverdueError, syncBouncedLegacy,
+  type OverdueRow,
+} from "./dossier-retiree-overdue";
 
 export const DOSSIER_TABLE = "customer_dossier";
 export const SITE_JOB = ["employee", "retired", "self_employed", "no_fixed_income"] as const;
 export const SITE_PURPOSE = ["goods", "wedding", "medical", "home", "business", "other"] as const;
 export const SITE_AMOUNT_RANGE = ["up_to_50m", "50m_100m", "100m_300m", "300m_500m", "over_500m", "not_sure"] as const;
 export const SITE_DOCS = ["payslip", "salary_deduction_cert", "sayadi_cheque", "guarantor", "none"] as const;
-export const SITE_MILITARY = ["yes", "no", "not_applicable"] as const;
+// t862 (Mohammad t862s2908): «خانم» is its own answer; it exempts like «مشمول نیست» and never removes a plan.
+export const SITE_MILITARY = ["yes", "no", "not_applicable", "female"] as const;
 export const SITE_YES_NO = ["yes", "no"] as const;
 export const SITE_TIMING = ["this_week", "this_month", "just_browsing"] as const;
 export const RANKS: readonly string[] = [...CREDIT_SUBGRADES, "unknown"];
@@ -51,13 +57,18 @@ export type DossierState = {
   amount_range: string;
   loan_purpose: string;
   job_status: string;
+  retired_kind: string;
   documents: string[];
   has_military_card: string;
   can_refer_retiree: string;
   has_bounced_or_overdue: string;
+  has_cheque_bounced: string;
+  has_overdue: string;
+  overdue_rows: OverdueRow[];
   need_timing: string;
   credit_rank: string;
   g_job_status: string;
+  g_retired_kind: string;
   g_credit_rank: string;
   g_conditions: string;
   customer_note: string;
@@ -80,9 +91,10 @@ const digitStr = (v: unknown) => {
 
 export function emptyDossier(): DossierState {
   return {
-    city: "", amount: "", amount_range: "", loan_purpose: "", job_status: "",
+    city: "", amount: "", amount_range: "", loan_purpose: "", job_status: "", retired_kind: "",
     documents: [], has_military_card: "", can_refer_retiree: "", has_bounced_or_overdue: "",
-    need_timing: "", credit_rank: "", g_job_status: "", g_credit_rank: "", g_conditions: "",
+    has_cheque_bounced: "", has_overdue: "", overdue_rows: [],
+    need_timing: "", credit_rank: "", g_job_status: "", g_retired_kind: "", g_credit_rank: "", g_conditions: "",
     customer_note: "", note: "",
     need: "", amountBand: "", contactTime: "", planId: "", planName: "", term: "",
   };
@@ -110,6 +122,7 @@ export function dossierComplete(st: DossierState): boolean {
     && st.has_military_card && st.can_refer_retiree && st.has_bounced_or_overdue && st.need_timing && st.credit_rank);
   if (!need) return false;
   if (hasGuarantor(st) && !(st.g_job_status && st.g_credit_rank && st.g_conditions)) return false;
+  if (retireeOverdueError(st)) return false;
   return true;
 }
 
@@ -118,7 +131,8 @@ export function dossierPartial(st: DossierState): boolean {
   return !!(st.city || st.amount || st.amount_range || st.loan_purpose || st.job_status || (st.documents || []).length
     || st.has_military_card || st.can_refer_retiree || st.has_bounced_or_overdue || st.need_timing || st.credit_rank
     || st.customer_note || st.need || st.amountBand || st.contactTime || st.planName || st.term || st.note
-    || st.g_job_status || st.g_credit_rank || st.g_conditions);
+    || st.g_job_status || st.g_retired_kind || st.g_credit_rank || st.g_conditions
+    || st.retired_kind || st.has_cheque_bounced || st.has_overdue || st.overdue_rows.length);
 }
 
 export function amountTomanFromLegacy(a: Record<string, unknown>): string {
@@ -296,6 +310,17 @@ function applyStored(st: DossierState, row: NonNullable<ReturnType<typeof loadRo
   ov("amount_range", SITE_AMOUNT_RANGE); ov("loan_purpose", SITE_PURPOSE); ov("job_status", SITE_JOB);
   ov("has_military_card", SITE_MILITARY); ov("can_refer_retiree", SITE_YES_NO); ov("has_bounced_or_overdue", SITE_YES_NO);
   ov("need_timing", SITE_TIMING);
+  if (isRetiredKind(extra.retired_kind)) st.retired_kind = String(extra.retired_kind);
+  if (isRetiredKind(extra.g_retired_kind)) st.g_retired_kind = String(extra.g_retired_kind);
+  if (extra.has_cheque_bounced === "yes" || extra.has_cheque_bounced === "no") st.has_cheque_bounced = String(extra.has_cheque_bounced);
+  if (extra.has_overdue === "yes" || extra.has_overdue === "no") st.has_overdue = String(extra.has_overdue);
+  if (Array.isArray(extra.overdue_rows) || Array.isArray(extra.overdueRows)) {
+    st.overdue_rows = parseOverdueRows(extra.overdue_rows ?? extra.overdueRows);
+  }
+  st.has_bounced_or_overdue = syncBouncedLegacy(st.has_cheque_bounced, st.has_overdue, st.has_bounced_or_overdue);
+  // Only clear a type when this payload actually sets a non-retired job; a partial city-only save must keep it.
+  if (st.job_status && st.job_status !== "retired") st.retired_kind = "";
+  if (st.g_job_status && st.g_job_status !== "retired") st.g_retired_kind = "";
   if (Array.isArray(extra.documents) && extra.documents.length) st.documents = canonDocs(extra.documents);
   applyLegacyAnswers(st, extra, null, str(extra.note));
   // Re-apply column values so JSON cannot clobber the typed columns.
@@ -306,6 +331,143 @@ function applyStored(st: DossierState, row: NonNullable<ReturnType<typeof loadRo
   if (oneOf(RANKS, row.g_credit_rank)) st.g_credit_rank = String(row.g_credit_rank);
   if (row.g_conditions != null && String(row.g_conditions).trim()) st.g_conditions = String(row.g_conditions).trim();
   if (row.customer_note != null && String(row.customer_note).trim()) st.customer_note = String(row.customer_note).trim();
+}
+
+
+/** Site job taxonomy is coarser than plan-matching JOB_CODES. Only exact matches are used to rule plans in or out. */
+export const SITE_JOB_TO_PLAN: Record<string, "retired" | null> = {
+  retired: "retired", employee: null, self_employed: null, no_fixed_income: null,
+};
+export const SITE_JOB_FA: Record<string, string> = {
+  employee: "کارمند", retired: "بازنشسته", self_employed: "آزاد", no_fixed_income: "بدون درآمد ثابت",
+};
+const CS_DOC_FROM_SITE: Record<string, string> = {
+  payslip: "payslip", salary_deduction_cert: "salary_deduction_cert", sayadi_cheque: "sayadi_or_promissory",
+};
+const TIMING_TO_URGENCY: Record<string, string> = { this_week: "now", this_month: "month", just_browsing: "curious" };
+
+export function militaryFromDossier(v: string): "has_card" | "no_card" | "female" | null {
+  if (v === "yes") return "has_card";
+  if (v === "no") return "no_card";
+  if (v === "female") return "female"; // t862: «خانم» → military requirement does not apply (military_ok)
+  return null; // not_applicable has no plan-matching code (would be mislabelled as «خانم»)
+}
+
+function blank(v: unknown): boolean {
+  return v == null || v === "" || (Array.isArray(v) && v.length === 0);
+}
+
+export function docsFromDossier(documents: string[]): { docs: string[] | null; docsNone: boolean; docsReady: "all" | "partial" | "none" | null } {
+  const list = documents || [];
+  if (list.includes("none") && list.every((d) => d === "none" || d === "guarantor")) {
+    return { docs: [], docsNone: true, docsReady: "none" };
+  }
+  const docs = ["payslip", "salary_deduction_cert", "sayadi_or_promissory"].filter((k) =>
+    list.some((d) => CS_DOC_FROM_SITE[d] === k));
+  if (!docs.length) {
+    if (!list.length) return { docs: null, docsNone: false, docsReady: null };
+    return { docs: null, docsNone: false, docsReady: "partial" };
+  }
+  return { docs, docsNone: false, docsReady: "partial" };
+}
+
+function put(answers: Record<string, unknown>, key: string, value: unknown) {
+  if (value == null || value === "") return;
+  if (blank(answers[key])) answers[key] = value;
+}
+
+/** Fill empty first-call / file-card answer keys from a dossier. Never overwrites a stored first-call value. */
+export function overlayFirstCallAnswers(st: DossierState, answers: Record<string, unknown> = {}): Record<string, unknown> {
+  const out = { ...answers };
+  put(out, "city", st.city || null);
+  if (st.amount) {
+    put(out, "amount_toman", Number(st.amount));
+    put(out, "amountMillion", Math.max(1, Math.round(Number(st.amount) / 1e6)));
+  }
+  // legacy readers expect A1–E3 | unknown; a bare site letter stays in the dossier only
+  if (st.credit_rank && RANKS.includes(st.credit_rank)) put(out, "creditRank", st.credit_rank);
+  put(out, "jobStatus", st.job_status || null);
+  put(out, "jobType", SITE_JOB_TO_PLAN[st.job_status] ?? null);
+  put(out, "military", militaryFromDossier(st.has_military_card));
+  put(out, "bouncedCheque", st.has_bounced_or_overdue === "yes" || st.has_bounced_or_overdue === "no" ? st.has_bounced_or_overdue : null);
+  const g = hasGuarantor(st);
+  if ((st.documents || []).length) put(out, "guarantorAvailable", g ? "yes" : "no");
+  if (g) {
+    put(out, "gRank", st.g_credit_rank || null);
+    put(out, "gJobStatus", st.g_job_status || null);
+    put(out, "gJobType", SITE_JOB_TO_PLAN[st.g_job_status] ?? null);
+  }
+  const d = docsFromDossier(st.documents || []);
+  if (blank(out.docs) && blank(out.docsReady) && blank(out.docsNone)) {
+    if (d.docsReady) {
+      out.docs = d.docs;
+      out.docsNone = d.docsNone;
+      out.docsReady = d.docsReady;
+    }
+  }
+  if (st.note && blank(out.note)) out.note = st.note;
+  if (st.need_timing) put(out, "urgency", TIMING_TO_URGENCY[st.need_timing] ?? null);
+  return out;
+}
+
+export function dossierHasAnswers(st: DossierState): boolean {
+  return !!(st.city || st.amount || st.job_status || st.credit_rank || (st.documents || []).length
+    || st.has_military_card || st.has_bounced_or_overdue || st.g_job_status || st.g_credit_rank);
+}
+
+export function applicantProfileFromDossier(st: DossierState): { jobType: string | null; gJobType: string | null; military: string | null } {
+  return {
+    jobType: SITE_JOB_TO_PLAN[st.job_status] ?? null,
+    gJobType: hasGuarantor(st) ? (SITE_JOB_TO_PLAN[st.g_job_status] ?? null) : null,
+    military: militaryFromDossier(st.has_military_card),
+  };
+}
+
+export function mergeApplicantProfileFromDossier<T extends { jobType?: string | null; gJobType?: string | null; military?: string | null } | null>(
+  current: T, customerId: number,
+): T {
+  const st = buildDossier(customerId, {});
+  const d = applicantProfileFromDossier(st);
+  const known = (v: unknown) => typeof v === "string" && v !== "" && v !== "unknown";
+  const next = {
+    jobType: known(current?.jobType) ? current!.jobType : d.jobType,
+    gJobType: known(current?.gJobType) ? current!.gJobType : d.gJobType,
+    military: known(current?.military) ? current!.military : d.military,
+  };
+  if (known(next.jobType) || known(next.gJobType) || known(next.military)) return { ...(current ?? {} as object), ...next } as T;
+  return current;
+}
+
+export function consultDataFromDossier(st: DossierState, prev?: {
+  jobType: string | null; guarantorAvailable: string | null; guarantorCheque: string | null;
+  creditRank: string | null; gRank: string | null; gJobType: string | null; military: string | null; city: string | null;
+  selectedPlans: { id: number; name: string; status?: string | null }[]; noPlanFit: boolean; noPlanNote: string | null;
+  urgency: string | null; formDate: string | null; submitterName: string | null;
+  jobStatus?: string | null; gJobStatus?: string | null;
+} | null) {
+  const g = hasGuarantor(st);
+  const take = (k: string, fallback: unknown) => {
+    const cur = prev ? (prev as Record<string, unknown>)[k] : null;
+    return (cur != null && cur !== "" ? cur : fallback) as typeof fallback;
+  };
+  return {
+    jobType: take("jobType", SITE_JOB_TO_PLAN[st.job_status] ?? null),
+    guarantorAvailable: take("guarantorAvailable", (st.documents || []).length ? (g ? "yes" : "no") : null),
+    guarantorCheque: take("guarantorCheque", null),
+    creditRank: take("creditRank", st.credit_rank || null),
+    gRank: take("gRank", g ? (st.g_credit_rank || null) : null),
+    gJobType: take("gJobType", g ? (SITE_JOB_TO_PLAN[st.g_job_status] ?? null) : null),
+    military: take("military", militaryFromDossier(st.has_military_card)),
+    city: take("city", st.city || null),
+    selectedPlans: prev?.selectedPlans ?? [],
+    noPlanFit: prev?.noPlanFit ?? false,
+    noPlanNote: prev?.noPlanNote ?? null,
+    urgency: take("urgency", TIMING_TO_URGENCY[st.need_timing] ?? null),
+    formDate: prev?.formDate ?? null,
+    submitterName: prev?.submitterName ?? null,
+    jobStatus: take("jobStatus", st.job_status || null),
+    gJobStatus: take("gJobStatus", g ? (st.g_job_status || null) : null),
+  };
 }
 
 /** Merge site / simple / callback / first-call / stored dossier into one state. Later sources win only for keys they set. */
@@ -339,20 +501,7 @@ export function enrichFileCard<T extends { answers?: Record<string, unknown> | n
     || dossier.has_military_card || dossier.can_refer_retiree || dossier.has_bounced_or_overdue || dossier.need_timing
     || dossier.need || dossier.amountBand || dossier.contactTime || dossier.planName || dossier.term || dossier.customer_note);
   // Additive keys on answers so existing readers keep working and the client can use one object.
-  const answers = { ...(card.answers ?? {}) } as Record<string, unknown>;
-  if (dossier.city) answers.city = dossier.city;
-  if (dossier.amount) {
-    answers.amount_toman = Number(dossier.amount);
-    const m = Math.max(1, Math.round(Number(dossier.amount) / 1e6));
-    if (!answers.amountMillion) answers.amountMillion = m;
-  }
-  // legacy readers expect A1–E3 | unknown: a bare site letter stays in the dossier only
-  if (dossier.credit_rank && RANKS.includes(dossier.credit_rank)) answers.creditRank = answers.creditRank ?? dossier.credit_rank;
-  if (dossier.note && answers.note == null) answers.note = dossier.note;
-  if (hasGuarantor(dossier) && answers.guarantorAvailable == null) answers.guarantorAvailable = "yes";
-  if ((dossier.documents || []).includes("guarantor") === false && (dossier.documents || []).length && answers.guarantorAvailable == null) {
-    answers.guarantorAvailable = "no";
-  }
+  const answers = overlayFirstCallAnswers(dossier, { ...(card.answers ?? {}) } as Record<string, unknown>);
   return {
     ...card,
     answers: Object.keys(answers).length ? answers : card.answers ?? null,
@@ -400,13 +549,24 @@ export function parseDossierInput(raw: unknown): DossierState {
   st.amount_range = asEnum(src.amount_range, SITE_AMOUNT_RANGE);
   st.loan_purpose = asEnum(src.loan_purpose, SITE_PURPOSE);
   st.job_status = asEnum(src.job_status, SITE_JOB);
+  if (src.retired_kind != null && src.retired_kind !== "") {
+    if (!isRetiredKind(src.retired_kind)) throw new TeamSalesError(400, "نوع بازنشستگی معتبر نیست.");
+    st.retired_kind = String(src.retired_kind);
+  }
   st.documents = canonDocs(src.documents);
   st.has_military_card = asEnum(src.has_military_card, SITE_MILITARY);
   st.can_refer_retiree = asEnum(src.can_refer_retiree, SITE_YES_NO);
   st.has_bounced_or_overdue = asEnum(src.has_bounced_or_overdue, SITE_YES_NO);
+  if (src.has_cheque_bounced != null && src.has_cheque_bounced !== "") st.has_cheque_bounced = asYnFlag(src.has_cheque_bounced) || asEnum(src.has_cheque_bounced, SITE_YES_NO);
+  if (src.has_overdue != null && src.has_overdue !== "") st.has_overdue = asYnFlag(src.has_overdue) || asEnum(src.has_overdue, SITE_YES_NO);
+  if ("overdue_rows" in src || "overdueRows" in src) st.overdue_rows = parseOverdueRows(src.overdue_rows ?? src.overdueRows);
   st.need_timing = asEnum(src.need_timing, SITE_TIMING);
   st.credit_rank = asEnum(src.credit_rank, CUSTOMER_RANKS);
   st.g_job_status = asEnum(src.g_job_status, SITE_JOB);
+  if (src.g_retired_kind != null && src.g_retired_kind !== "") {
+    if (!isRetiredKind(src.g_retired_kind)) throw new TeamSalesError(400, "نوع بازنشستگی معتبر نیست.");
+    st.g_retired_kind = String(src.g_retired_kind);
+  }
   st.g_credit_rank = asEnum(src.g_credit_rank, RANKS);
   st.g_conditions = asText(src.g_conditions, 500, "شرایط ضامن");
   st.customer_note = asText(src.customer_note, 2000, "یادداشت مشتری");
@@ -417,11 +577,6 @@ export function parseDossierInput(raw: unknown): DossierState {
   st.planId = src.planId == null || src.planId === "" ? "" : String(src.planId);
   st.planName = asText(src.planName ?? src.plan_name, 200, "نام طرح"); // stored as given by the server, never invented here
   st.term = src.term == null || src.term === "" ? "" : String(digitStr(src.term) || src.term);
-  if (!hasGuarantor(st)) {
-    st.g_job_status = "";
-    st.g_credit_rank = "";
-    st.g_conditions = "";
-  }
   return st;
 }
 
@@ -434,23 +589,60 @@ function actorNameOf(actor: Actor): string | null {
  * Partial or final upsert. Completeness is not required (spec §6 #19).
  * Does not change priority, owner, status, contracts, loan_plans, or send messages.
  */
-export function saveDossier(customerId: number, actor: Actor, raw: unknown, now = new Date()) {
+export function saveDossier(customerId: number, actor: Actor, raw: unknown, now = new Date(), opts?: { final?: boolean }) {
   ensureDossierSchema();
   const c = queryRow<{ id: number; salesperson_id: number | null; status: string; priority: number | null; merged_into_customer_id: number | null }>(
     "SELECT id, salesperson_id, status, priority, merged_into_customer_id FROM customers WHERE id=?", [customerId]);
   if (!c || c.merged_into_customer_id != null) throw new TeamSalesError(404, "Customer not found");
   if (!firstCallEditAccess(actor, c).canEdit) throw new TeamSalesError(403, "تکمیل پرونده فقط برای مدیر، کارشناس تماس اول و کارشناس همین مشتری است.");
   const st = parseDossierInput(raw);
+  const prev = loadRow(c.id);
+  const final = opts?.final === true;
+  // Expert saves must not write customer_note; keep the stored (customer/site) value.
+  st.customer_note = prev?.customer_note != null && String(prev.customer_note).trim() ? String(prev.customer_note).trim() : "";
+  const prevSt = prev ? buildDossier(c.id, {}) : emptyDossier();
+  const src = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+  // Additive keys: a partial payload must not wipe a previously stored type, flags, or معوق rows.
+  if (!("retired_kind" in src) && !st.retired_kind) st.retired_kind = prevSt.retired_kind;
+  if (!("g_retired_kind" in src) && !st.g_retired_kind) st.g_retired_kind = prevSt.g_retired_kind;
+  if (!("has_cheque_bounced" in src) && !st.has_cheque_bounced) st.has_cheque_bounced = prevSt.has_cheque_bounced;
+  if (!("has_overdue" in src) && !st.has_overdue) st.has_overdue = prevSt.has_overdue;
+  if (!("overdue_rows" in src) && !("overdueRows" in src) && !st.overdue_rows.length) st.overdue_rows = prevSt.overdue_rows;
+  if (st.job_status !== "retired") st.retired_kind = "";
+  if (st.g_job_status !== "retired") st.g_retired_kind = "";
+  st.has_bounced_or_overdue = syncBouncedLegacy(st.has_cheque_bounced, st.has_overdue, st.has_bounced_or_overdue);
+  if (st.has_overdue !== "yes") st.overdue_rows = st.has_overdue === "no" ? [] : st.overdue_rows;
+  if (!final) {
+    // Toggle-off autosave must not wipe guarantor answers; keep previous until «پایان».
+    if (!st.g_job_status && oneOf(SITE_JOB, prev?.g_job_status)) st.g_job_status = String(prev!.g_job_status);
+    if (!st.g_retired_kind && isRetiredKind(prevSt.g_retired_kind) && st.g_job_status === "retired") st.g_retired_kind = prevSt.g_retired_kind;
+    if (!st.g_credit_rank && oneOf(RANKS, prev?.g_credit_rank)) st.g_credit_rank = String(prev!.g_credit_rank);
+    if (!st.g_conditions && prev?.g_conditions != null && String(prev.g_conditions).trim()) st.g_conditions = String(prev.g_conditions).trim();
+  } else if (!hasGuarantor(st)) {
+    st.g_job_status = "";
+    st.g_retired_kind = "";
+    st.g_credit_rank = "";
+    st.g_conditions = "";
+  }
+  if (final) {
+    const err = retireeOverdueError(st);
+    if (err) throw new TeamSalesError(400, err);
+  }
   const amount = st.amount ? Number(st.amount) : null;
   const extra = {
     amount_range: st.amount_range || null,
     loan_purpose: st.loan_purpose || null,
     job_status: st.job_status || null,
+    retired_kind: st.job_status === "retired" && st.retired_kind ? st.retired_kind : null,
     documents: st.documents,
     has_military_card: st.has_military_card || null,
     can_refer_retiree: st.can_refer_retiree || null,
     has_bounced_or_overdue: st.has_bounced_or_overdue || null,
+    has_cheque_bounced: st.has_cheque_bounced || null,
+    has_overdue: st.has_overdue || null,
+    overdue_rows: canonicalOverdueRows(st),
     need_timing: st.need_timing || null,
+    g_retired_kind: st.g_job_status === "retired" && st.g_retired_kind ? st.g_retired_kind : null,
     note: st.note || null,
     need: st.need || null,
     amountBand: st.amountBand || null,
@@ -478,3 +670,82 @@ export function saveDossier(customerId: number, actor: Actor, raw: unknown, now 
   );
   return { ok: true, complete: dossierComplete(st), partial: dossierPartial(st) };
 }
+
+/**
+ * Display-only retiree type from the plan-advisor chip editor.
+ * Writes answers_json.retired_kind only; does not change jobType matching or loan_plans.
+ */
+export function patchDossierRetiredKind(customerId: number, actorUserId: number, kind: string | null): void {
+  ensureDossierSchema();
+  if (kind != null && kind !== "" && !isRetiredKind(kind)) throw new TeamSalesError(400, "نوع بازنشستگی معتبر نیست.");
+  const c = queryRow<{ id: number; merged_into_customer_id: number | null }>(
+    "SELECT id, merged_into_customer_id FROM customers WHERE id=?", [customerId]);
+  if (!c || c.merged_into_customer_id != null) throw new TeamSalesError(404, "Customer not found");
+  const row = loadRow(c.id);
+  let extra: Record<string, unknown> = {};
+  try { extra = row?.answers_json ? JSON.parse(row.answers_json) as Record<string, unknown> : {}; } catch { extra = {}; }
+  extra.retired_kind = kind || null;
+  if (kind) extra.job_status = extra.job_status || "retired";
+  const at = new Date().toISOString();
+  if (!row) {
+    execute(
+      `INSERT INTO ${DOSSIER_TABLE} (customer_id, answers_json, updated_at, actor_user_id) VALUES (?,?,?,?)`,
+      [c.id, JSON.stringify(extra), at, actorUserId],
+    );
+  } else {
+    execute(
+      `UPDATE ${DOSSIER_TABLE} SET answers_json=?, updated_at=?, actor_user_id=? WHERE customer_id=?`,
+      [JSON.stringify(extra), at, actorUserId, c.id],
+    );
+  }
+}
+
+/** When no first-call form exists, expose dossier answers as a virtual summary (`fromDossier`). Otherwise fill empty keys. */
+export function overlayLatestFirstCall(customerId: number, current: {
+  id: number; createdAt: string; priority: number | null; note: string | null; actorName: string | null;
+  selectedPlans: unknown[]; noPlanFit: boolean; noPlanNote: string | null;
+  answers: Record<string, unknown>; fromDossier?: boolean;
+} | null) {
+  const st = buildDossier(customerId, current ? { answers: current.answers, city: current.answers?.city as string | null, note: current.note } : {});
+  if (!current) {
+    if (!dossierHasAnswers(st)) return null;
+    const answers = overlayFirstCallAnswers(st, {});
+    const row = loadRow(customerId);
+    return {
+      id: 0, createdAt: row?.updated_at ?? new Date().toISOString(), priority: null, note: st.note || null,
+      actorName: null, selectedPlans: [], noPlanFit: false, noPlanNote: null, fromDossier: true,
+      answers: {
+        amountMillion: answers.amountMillion ?? null, docsReady: answers.docsReady ?? null, urgency: answers.urgency ?? null,
+        creditRank: answers.creditRank ?? null, checkStatus: answers.checkStatus ?? null, canPromissory: answers.canPromissory ?? null,
+        bouncedCheque: answers.bouncedCheque ?? null, guarantorAvailable: answers.guarantorAvailable ?? null,
+        guarantorCheque: answers.guarantorCheque ?? null, gRank: answers.gRank ?? null, military: answers.military ?? null,
+        jobType: answers.jobType ?? null, gJobType: answers.gJobType ?? null, city: answers.city ?? null,
+        ssoRetiree: answers.ssoRetiree ?? null, ssoRetireeRelation: answers.ssoRetireeRelation ?? null,
+        jobStatus: answers.jobStatus ?? null, gJobStatus: answers.gJobStatus ?? null,
+        ...(answers.docsReady != null || answers.docsNone ? { csFields: 1, arrears: answers.arrears ?? null, docs: answers.docs ?? null, docsNone: answers.docsNone === true } : {}),
+      },
+    };
+  }
+  return { ...current, answers: overlayFirstCallAnswers(st, { ...(current.answers ?? {}) }) };
+}
+
+export function overlayConsultProfile<T extends { latest: { data?: unknown; source?: string; id?: number } | null }>(customerId: number, current: T): T {
+  const st = buildDossier(customerId, {});
+  if (!current.latest) {
+    if (!dossierHasAnswers(st)) return current;
+    const row = loadRow(customerId);
+    return {
+      ...current,
+      latest: {
+        id: 0, source: "dossier", qualificationId: null, data: consultDataFromDossier(st, null),
+        changedFields: [], actorUserId: null, actorName: null, createdAt: row?.updated_at ?? new Date().toISOString(),
+      },
+    } as T;
+  }
+  if (!current.latest.data) return current;
+  return { ...current, latest: { ...current.latest, data: consultDataFromDossier(st, current.latest.data as Parameters<typeof consultDataFromDossier>[1]) } } as T;
+}
+
+setApplicantProfileFallback((customerId, current) => mergeApplicantProfileFromDossier(current, customerId));
+setFirstCallOverlay((customerId, current) => overlayLatestFirstCall(customerId, current));
+setConsultProfileOverlay((customerId, current) => overlayConsultProfile(customerId, current) as typeof current);

@@ -2,7 +2,7 @@ import { Router, type RequestHandler } from "express";
 import type { AuthUser } from "../lib/auth";
 import { assertGoodsPurchaseScope, getGoodsPurchase, setGoodsDocumentStatus, goodsEvent } from "../lib/goods-finance";
 import { sendUpdatedGoodsAcknowledgement } from "../lib/contract-template-updates";
-import { generateGoodsDocument, goodsDocumentState, goodsDocumentRequirements, goodsPdf, sendGoodsDocument, refreshGoodsDocument, queryGoodsDocumentSignatureStatus, type GoodsDocumentKind, type GoodsDocumentSource } from "../lib/goods-documents";
+import { generateGoodsDocument, goodsDocumentState, goodsDocumentRequirements, goodsPdf, sendGoodsDocument, refreshGoodsDocument, queryGoodsDocumentSignatureStatus, goodsDocumentSourceFromPurchase, type GoodsDocumentKind, type GoodsDocumentSource } from "../lib/goods-documents";
 
 const router = Router();
 const guard: RequestHandler = (req, res, next) => {
@@ -25,13 +25,7 @@ const guard: RequestHandler = (req, res, next) => {
   } catch { res.status(404).json({ error: "purchase_not_found" }); }
 };
 function source(p: any): GoodsDocumentSource {
-  return {
-    id: p.id, customerId: p.customerId, planId: p.planId,
-    creditAmountToman: p.creditAmountToman, principalAmountToman: p.principalAmountToman,
-    payoutAmountToman: p.payoutAmountToman, acknowledgementTemplateId: p.acknowledgement_template_id,
-    invoiceVersion: p.invoice_version,
-    items: p.items.map((i: any) => ({ title: i.title, quantity: i.quantity, unitPriceToman: i.unitPriceToman })),
-  };
+  return goodsDocumentSourceFromPurchase(p);
 }
 function documentStage(p: any, kind: GoodsDocumentKind) {
   if (kind === "invoice") {
@@ -74,7 +68,10 @@ router.post("/goods-purchases/:id/documents/:kind/send-updated", guard, async (r
 router.get("/goods-purchases/:id/documents/:kind/pdf", guard, async (req, res): Promise<void> => {
   try {
     const kind = String(req.params.kind) as GoodsDocumentKind;
-    const pdf = await goodsPdf(Number(req.params.id), kind);
+    const versionRaw = req.query.version;
+    const version = versionRaw == null || versionRaw === "" ? undefined : Number(versionRaw);
+    if (version !== undefined && (!Number.isSafeInteger(version) || version < 1)) { res.status(400).json({ error: "invalid_document_request" }); return; }
+    const pdf = await goodsPdf(Number(req.params.id), kind, version);
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `inline; filename="goods-${req.params.id}-${kind}.pdf"`);

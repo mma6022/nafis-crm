@@ -1,6 +1,6 @@
 import { callNoteError } from "./call-note-rule";
 import { crmDb, execute, executeChanges, queryRow, queryRows, runTransaction } from "./crm-db";
-import { callExtensions, callStartedAt, getSimotelCalls, SimotelError, type SimotelCall } from "./simotel";
+import { callExtensions, callStartedAt, getSimotelCalls, isFailedOriginateMarker, SimotelError, type SimotelCall } from "./simotel";
 import type { AuthUser } from "./auth";
 import "./call-display-exclusions";
 import { CALL_LIST_START, callIsInDisplayPeriod } from "./call-list-cutoff";
@@ -8,6 +8,9 @@ import { notifyCallReport } from "./voip-call-notifications";
 import { vcClickEventFilterSql, vcFastAny, vcFinalizeLiveSubject } from "./voip-call";
 import { s132bPendingFilterSql } from "./simotel132b";
 import { s132CdrTarget, s132TagCdr } from "./simotel132";
+import { perfCacheGetOrSet, perfCacheInvalidate, perfPollCacheOn } from "./perf-poll-cache";
+import { storedCallSummaries } from "./recording-summary-jobs";
+import { extraPhoneIndexRows } from "./customer-phones";
 
 export function ensureAfterCallSchema() {
   crmDb.exec(`
@@ -29,9 +32,13 @@ export function ensureAfterCallSchema() {
     auto_queued:"INTEGER NOT NULL DEFAULT 0", capture_error:"TEXT",
     mobile_device_id:"INTEGER", mobile_call_id:"TEXT", caller_number:"TEXT", callee_number:"TEXT",
     contact_name:"TEXT", duration_seconds:"INTEGER", mobile_answered_at:"TEXT",
+    // t861: where the stored number came from when the CDR had none («click_call» = the expert's own click-to-call record).
+    peer_source:"TEXT",
   };
   for(const [name,definition] of Object.entries(additions)) if(!existing.has(name)) crmDb.exec(`ALTER TABLE voip_after_call_events ADD COLUMN ${name} ${definition}`);
   crmDb.exec(`CREATE INDEX IF NOT EXISTS idx_after_call_live ON voip_after_call_events(live_cuid,extension);
+    CREATE INDEX IF NOT EXISTS idx_after_call_live_started ON voip_after_call_events(is_live, started_at) WHERE is_live=1;
+    CREATE INDEX IF NOT EXISTS idx_after_call_missed_started ON voip_after_call_events(direction, is_live, started_at) WHERE direction='incoming' AND is_live=0;
     CREATE TABLE IF NOT EXISTS voip_call_reporting_state(id INTEGER PRIMARY KEY CHECK(id=1),activated_at TEXT NOT NULL,live_event_seen_at TEXT);
     CREATE TABLE IF NOT EXISTS call_report_edits(id INTEGER PRIMARY KEY,call_log_id INTEGER,event_id INTEGER,revision INTEGER NOT NULL,
       subject TEXT,expert_notes TEXT NOT NULL,edited_by INTEGER NOT NULL,edited_at TEXT NOT NULL);
@@ -51,8 +58,9 @@ export type AfterCallEvent = {
   mobile_device_id:number|null; mobile_call_id:string|null; caller_number:string|null; callee_number:string|null;
   contact_name:string|null; duration_seconds:number|null; mobile_answered_at:string|null;
   actual_customer_id: number | null; customer_name: string | null; customer_owner: number | null; priority: number | null;
+  call_log_subject: string | null;
 };
-const select = `SELECT e.*,c.id actual_customer_id,c.name customer_name,c.salesperson_id customer_owner,c.priority
+const select = `SELECT e.*,l.subject call_log_subject,c.id actual_customer_id,c.name customer_name,c.salesperson_id customer_owner,c.priority
   FROM voip_after_call_events e LEFT JOIN call_logs l ON l.id=e.call_log_id
   LEFT JOIN customers c ON c.id=COALESCE(l.customer_id,e.customer_id) AND c.merged_into_customer_id IS NULL`;
 export function eventFor(id: number) { return queryRow<AfterCallEvent>(`${select} WHERE e.id=?`, [id]); }
@@ -150,10 +158,18 @@ export function autocloseAnsweredRecorded(now = afterCallFixNow()): number {
   return ids.length;
 }
 /** Run step 1 then 2 when their flags are on. No-op when both are off. */
+let lastAfterCallFixAt = 0;
 export function applyAfterCallFixes(now = afterCallFixNow()): { swept: number; closed: number } {
   const swept = sweepStaleLive(now);
   const closed = autocloseAnsweredRecorded(now);
+  lastAfterCallFixAt = Date.now();
+  if (swept || closed) perfCacheInvalidate("after-call-pending:");
   return { swept, closed };
+}
+/** Pending polls share this with the 20s sync so a GET is not a write path every few seconds. */
+export function applyAfterCallFixesThrottled(minMs = 10_000, now = afterCallFixNow()): { swept: number; closed: number } {
+  if (perfPollCacheOn() && Date.now() - lastAfterCallFixAt < minMs) return { swept: 0, closed: 0 };
+  return applyAfterCallFixes(now);
 }
 export type MissedIncomingTodayItem = {
   id: number; startedAt: string; status: string; statusLabel: string;
@@ -202,7 +218,7 @@ export function listTodayMissedIncoming(actor: AuthUser, now = afterCallFixNow()
   };
 }
 export function pendingAfterCalls(actor: AuthUser) {
-  applyAfterCallFixes();
+  applyAfterCallFixesThrottled();
   const params: Array<string | number> = [CALL_LIST_START];
   let scope = " AND julianday(e.started_at)>=julianday(?)";
   if (actor.role !== "admin") {
@@ -214,8 +230,46 @@ export function pendingAfterCalls(actor: AuthUser) {
   scope += missedPendingFilterSql(); // INCALL-FIX step 3: missed incoming leave the mandatory popup (flag off → "")
   scope += s132bPendingFilterSql(); // SIMOTEL-132 B: a flagged expert's calls are saved by themselves (no B key → "")
   const rows = queryRows<AfterCallEvent>(`${select} WHERE e.completed_at IS NULL${scope} ORDER BY e.is_live DESC,e.id LIMIT 100`, params);
-  const total = queryRow<{ count: number }>(`SELECT COUNT(*) count FROM (${select} WHERE e.completed_at IS NULL${scope})`, params)?.count ?? 0;
+  const total = rows.length < 100
+    ? rows.length
+    : queryRow<{ count: number }>(`SELECT COUNT(*) count FROM voip_after_call_events e LEFT JOIN call_logs l ON l.id=e.call_log_id LEFT JOIN customers c ON c.id=COALESCE(l.customer_id,e.customer_id) AND c.merged_into_customer_id IS NULL WHERE e.completed_at IS NULL${scope}`, params)?.count ?? rows.length;
   return { rows, total };
+}
+
+/** HTTP payload for GET /voip/after-call/pending: no per-row subject/summary queries. */
+export function pendingAfterCallPayload(actor: AuthUser) {
+  const key = `after-call-pending:${actor.id}:${actor.role}:${actor.salespersonId ?? ""}:${actor.customerScope}`;
+  return perfCacheGetOrSet(key, 1500, () => {
+    const state = afterCallState();
+    const { rows, total } = pendingAfterCalls(actor);
+    const ids = [...new Set(rows.filter(e => e.has_recording).map(e => e.recording_provider_id ?? e.external_id).filter(Boolean))];
+    const summaries = storedCallSummaries(ids);
+    return {
+      items: rows.map(e => {
+        const access = canAccessAfterCallCustomer(e, actor);
+        const sid = e.recording_provider_id ?? e.external_id;
+        const sum = e.has_recording ? summaries.get(sid) : undefined;
+        return {
+          id: e.id, externalId: sid, phone: e.phone, direction: e.direction, status: e.status,
+          startedAt: e.started_at, endedAt: e.ended_at, extension: e.extension,
+          expertUserId: e.expert_user_id, expertName: e.expert_name,
+          customerId: access ? e.actual_customer_id : null,
+          customerName: access ? e.customer_name : null,
+          priority: access ? e.priority : null,
+          callLogId: access ? e.call_log_id : null,
+          expertNotes: e.expert_notes, hasRecording: !!e.has_recording,
+          subject: e.report_saved_at || e.auto_capture || e.live_cuid ? e.report_subject : (e.call_log_subject ?? null),
+          customerRequest: sum?.customerRequestSummary ?? null,
+          isLive: !!e.is_live,
+          systemSummary: sum?.customerRequestSummary ?? null,
+          recordingFrom: null as string | null, recordingTo: null as string | null,
+          _startedAt: e.started_at, _endedAt: e.ended_at,
+        };
+      }),
+      total, activatedAt: state.activated_at, lastCheckedAt: state.last_checked_at, syncError: state.sync_error,
+      liveEventSeenAt: queryRow<{ live_event_seen_at: string | null }>("SELECT live_event_seen_at FROM voip_call_reporting_state WHERE id=1")?.live_event_seen_at ?? null,
+    };
+  });
 }
 // Called inside the history/profile/reminder transaction. A manual history
 // completes one corresponding queue entry, not other experts' or later calls.
@@ -254,6 +308,7 @@ export function savePendingAfterCallHistory(customerId: number, actor: AuthUser,
     "UPDATE voip_after_call_events SET expert_notes=?,report_subject=?,report_saved_at=?,report_edited_by=?,report_revision=report_revision+1,completed_at=?,completed_by_user_id=?,completed_payload=? WHERE id=? AND completed_at IS NULL",
     [notes,fields.subject,new Date().toISOString(),actor.id,new Date().toISOString(),actor.id,JSON.stringify({expertNotes:notes}),event.id],
   );
+  perfCacheInvalidate("after-call-pending:");
   return event.call_log_id;
 }
 export function afterCallState() {
@@ -274,9 +329,15 @@ export function customerMatcher() {
   const aliases = queryRows<Customer>(`SELECT survivor.id,source.phone,survivor.status FROM customers source
     JOIN customers survivor ON survivor.id=source.merged_into_customer_id
     WHERE source.merged_into_customer_id IS NOT NULL AND survivor.merged_into_customer_id IS NULL`);
-  const groups = [exact.filter(c => c.status !== "cancelled"), aliases.filter(c => c.status !== "cancelled"),
-    exact.filter(c => c.status === "cancelled"), aliases.filter(c => c.status === "cancelled")]
-    .map(rows => {
+  const extras = extraPhoneIndexRows();
+  const groups = [
+    exact.filter(c => c.status !== "cancelled"),
+    extras.filter(c => c.status !== "cancelled"),
+    aliases.filter(c => c.status !== "cancelled"),
+    exact.filter(c => c.status === "cancelled"),
+    extras.filter(c => c.status === "cancelled"),
+    aliases.filter(c => c.status === "cancelled"),
+  ].map(rows => {
       const index = new Map<string, Set<number>>();
       for (const row of rows) {
         const phone = normalizePhone(row.phone);
@@ -315,7 +376,9 @@ export function resolveEvent(id: number, available: Expert[], lookupCustomer: (p
     if (customer) executeChanges("UPDATE voip_after_call_events SET customer_id=? WHERE id=?", [customer.id, id]);
   }
   const resolved = eventFor(id)!;
-  if (resolved.customer_id != null && resolved.call_log_id == null) {
+  // t861: a failed click-to-call originate never dialed the customer → it is shown with the number but never logged as a call to them.
+  const neverDialed = (resolved as AfterCallEvent & { peer_source?: string | null }).peer_source === "click_call";
+  if (resolved.customer_id != null && resolved.call_log_id == null && !neverDialed) {
     const callId = execute(
       `INSERT INTO call_logs(customer_id,salesperson_id,salesperson_name_snapshot,subject,customer_request,expert_notes,created_at)
        VALUES(?,?,?,?,NULL,?,?)`,
@@ -328,6 +391,38 @@ export function resolveEvent(id: number, available: Expert[], lookupCustomer: (p
     executeChanges("UPDATE call_logs SET salesperson_id=?,salesperson_name_snapshot=? WHERE id=?",
       [resolved.salesperson_id, resolved.expert_name, resolved.call_log_id]);
   }
+}
+/** t861: a dialed number for display/storage: a valid Iranian phone (normalized), else a plain digit string (e.g. an
+ *  international or short number as dialed), else null — never a word such as «failed» or a feature code such as «*». */
+export function dialedNumber(value: unknown): string | null {
+  const raw = String(value ?? "").trim();
+  return normalizePhone(raw) ?? (/^\+?\d{3,18}$/.test(raw) ? raw : null);
+}
+/** t861: the counterpart number of a CDR row (see dialedNumber). */
+export function cdrPeerPhone(row: SimotelCall): string | null {
+  return dialedNumber(row.type === "incoming" ? row.src : row.dst);
+}
+/** t861: the expert's click-to-call record behind a failed-originate CDR (dst «failed»). Exact by originated_call_id when the PBX sent it;
+ *  otherwise the one click call of the same extension created up to 45 s before the CDR start (or 1 s after) and not already over 2 s before
+ *  it. Ambiguous or none → null (the number then stays empty; never guessed). Never throws. */
+export function failedOriginateClickCall(row: SimotelCall, extension: string | null, startedAt: string): { id: number; phone: string; customer_id: number | null } | null {
+  try {
+    if (!queryRow<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='voip_click_calls'")) return null;
+    type K = { id: number; phone: string | null; customer_id: number | null };
+    const pick = (ks: K[]) => {
+      const ok = ks.filter(k => normalizePhone(String(k.phone ?? "")) != null);
+      return ok.length === 1 ? { id: ok[0].id, phone: normalizePhone(String(ok[0].phone))!, customer_id: ok[0].customer_id } : null;
+    };
+    const orig = typeof row.originated_call_id === "string" ? row.originated_call_id.trim() : "";
+    if (orig) {
+      const exact = queryRows<K>("SELECT id,phone,customer_id FROM voip_click_calls WHERE originate_id=?", [orig]);
+      if (exact.length) return pick(exact);
+    }
+    if (!extension) return null;
+    return pick(queryRows<K>(`SELECT id,phone,customer_id FROM voip_click_calls WHERE extension=?
+      AND julianday(created_at) BETWEEN julianday(?)-45.0/86400 AND julianday(?)+1.0/86400
+      AND (ended_at IS NULL OR julianday(ended_at)>=julianday(?)-2.0/86400)`, [extension, startedAt, startedAt, startedAt]));
+  } catch { return null; }
 }
 export function ingestAfterCalls(rows: SimotelCall[], now = new Date()) {
   const state = afterCallState(), available = experts(), known = available.map(x => x.extension), lookupCustomer = customerMatcher();
@@ -349,7 +444,11 @@ export function ingestAfterCalls(rows: SimotelCall[], now = new Date()) {
       const extensions = callExtensions(row, known);
       const endpoint = row.type === "incoming" ? row.dst : row.src;
       const extension = extensions.length === 1 ? extensions[0] : /^[A-Za-z0-9*#_.-]{1,6}$/.test(endpoint) ? endpoint : null;
-      const phone = (row.type === "incoming" ? row.src : row.dst).slice(0,128);
+      // t861: only a valid phone is ever stored. A failed originate («failed» in dst) takes the number from the expert's click-to-call record.
+      const failedOrig = row.type === "outgoing" && isFailedOriginateMarker(row.dst) && !cdrPeerPhone(row);
+      const clickCall = failedOrig ? failedOriginateClickCall(row, extension, startedAt) : null;
+      const phone = cdrPeerPhone(row) ?? clickCall?.phone ?? "";
+      const cdrStatus = failedOrig ? "FAILED" : row.disposition;
       // A PBX conversation identifier alone is not sufficient: it can be shared
       // by transfer legs. Require the actual expert leg, peer and time interval.
       const matches = queryRows<AfterCallEvent>(`${select} WHERE e.live_cuid=? AND e.direction=?
@@ -384,13 +483,15 @@ export function ingestAfterCalls(rows: SimotelCall[], now = new Date()) {
       const change = executeChanges(
         `INSERT OR IGNORE INTO voip_after_call_events(external_id,phone,direction,status,started_at,ended_at,extension,extensions_json,has_recording,recording_file,auto_capture)
          VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-        [row._id, phone, row.type, row.disposition,
+        [row._id, phone, row.type, cdrStatus,
           startedAt, new Date(ended).toISOString(), extension, JSON.stringify(extensions), row.record ? 1 : 0,row.record??null,startedAt>=reportingStart?1:0],
       );
+      if (change && failedOrig) executeChanges("UPDATE voip_after_call_events SET peer_source=?,customer_id=COALESCE(customer_id,?) WHERE external_id=?",
+        [clickCall ? "click_call" : "none", clickCall?.customer_id ?? null, row._id]);
       if (change) { inserted++; s132TagCdr(row.cuid, row.type, phone, row._id); }
       else executeChanges(`UPDATE voip_after_call_events SET has_recording=?,recording_file=COALESCE(?,recording_file),
         status=?,is_live=0,ended_at=? WHERE external_id=? OR recording_provider_id=?`,
-        [row.record?1:0,row.record??null,row.disposition,new Date(ended).toISOString(),row._id,row._id]);
+        [row.record?1:0,row.record??null,cdrStatus,new Date(ended).toISOString(),row._id,row._id]);
       if (!change && fastLive) for (const r of queryRows<{id:number}>("SELECT id FROM voip_after_call_events WHERE external_id=? OR recording_provider_id=?",[row._id,row._id])) finLiveLog(r.id,row.disposition);
     }
     for (const pending of queryRows<{ id: number }>("SELECT id FROM voip_after_call_events WHERE completed_at IS NULL")) {
@@ -426,6 +527,7 @@ export function syncAfterCalls() {
       while (day <= today) {
         const result = await getSimotelCalls(day, day, true);
         ingestAfterCalls(result.rows, now);
+        perfCacheInvalidate("after-call-pending:");
         // R2 VC-CDR: click-to-call originates arrive as type "local" legs keyed by originated_call_id; the customer's own leg decides.
         try {
           const { vcIngestOriginate } = await import("./voip-call");

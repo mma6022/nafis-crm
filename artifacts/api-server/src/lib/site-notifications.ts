@@ -5,6 +5,7 @@ import { crmDb, queryRow, queryRows } from "./crm-db";
 import { requireAuth, type AuthUser } from "./auth";
 import { registerNotificationActorFunction } from "./notification-actor-context";
 import { EXCLUDED_USER_IDS, TRAINEE_SALESPERSON_IDS } from "./assistants";
+import { perfCacheGetOrSet, perfCacheInvalidate } from "./perf-poll-cache";
 
 type Event = {
   id: number; customer_id: number; customer_name: string; owner_id: number | null;
@@ -267,17 +268,22 @@ export function createSiteNotificationRouter() {
     const count=pageRows.reduce((sum,row)=>sum+Number(row.n),0);
     const latest=queryRow<{n:number}>(`SELECT COALESCE(MAX(e.id),0) n ${scope.sql}`,scope.params)?.n??0;
     const assigned=user.role!=="admin";
-    const customerIds=queryRows<{id:number}>(`SELECT id FROM customers WHERE merged_into_customer_id IS NULL ${assigned?"AND salesperson_id=?":""} ORDER BY id`,
-      assigned?[user.salespersonId??-1]:[]).map(c=>c.id);
-    const scopeVersion=createHash("sha256").update(JSON.stringify([user.id,user.role,user.customerScope,user.salespersonId,[...user.permissions].sort(),customerIds])).digest("hex");
-    const items=queryRows<Event>(`SELECT DISTINCT ${selection} ${scope.sql} ${filter.sql} ${before?"AND e.id<?":""} ${req.query.unreadOnly==="true"?unread:""}
-      ORDER BY e.id DESC LIMIT ?`,[...scope.params,...filter.params,...(before?[before]:[]),limit+1]);
-    res.json({items:items.slice(0,limit).map(e=>({id:Number(e.id),kind:e.kind,title:e.title,body:e.body,
-      page:notificationPages[e.resource_type as keyof typeof notificationPages]??"customers",
-      customerId:Number(e.current_customer_id??e.customer_id),customerName:e.customer_name,target:target(e),createdAt:e.created_at,readAt:e.read_at,
-      ...(e.kind==="credit-permission"?{action:creditAction(e)}:{}),
-      ...(e.resource_type==="assistant"?{assistant:(a=>a?{slug:a.slug,threadId:Number(a.threadId),name:a.name}:null)(assistantOf(e))}:{})})),
-      pageCounts,unreadCount:Number(count),latestId:Number(latest),scopeVersion,nextCursor:items.length>limit?String(items[limit-1].id):null});
+    const cacheKey=`site-notifications:${user.id}:${user.role}:${user.salespersonId??""}:${before??""}:${limit}:${req.query.page??""}:${req.query.unreadOnly??""}`;
+    const body=perfCacheGetOrSet(cacheKey,1500,()=>{
+      const customerIds=perfCacheGetOrSet(`site-cust-ids:${user.role}:${user.salespersonId??"all"}`,15_000,()=>
+        queryRows<{id:number}>(`SELECT id FROM customers WHERE merged_into_customer_id IS NULL ${assigned?"AND salesperson_id=?":""} ORDER BY id`,
+          assigned?[user.salespersonId??-1]:[]).map(c=>c.id));
+      const scopeVersion=createHash("sha256").update(JSON.stringify([user.id,user.role,user.customerScope,user.salespersonId,[...user.permissions].sort(),customerIds])).digest("hex");
+      const items=queryRows<Event>(`SELECT DISTINCT ${selection} ${scope.sql} ${filter.sql} ${before?"AND e.id<?":""} ${req.query.unreadOnly==="true"?unread:""}
+        ORDER BY e.id DESC LIMIT ?`,[...scope.params,...filter.params,...(before?[before]:[]),limit+1]);
+      return {items:items.slice(0,limit).map(e=>({id:Number(e.id),kind:e.kind,title:e.title,body:e.body,
+        page:notificationPages[e.resource_type as keyof typeof notificationPages]??"customers",
+        customerId:Number(e.current_customer_id??e.customer_id),customerName:e.customer_name,target:target(e),createdAt:e.created_at,readAt:e.read_at,
+        ...(e.kind==="credit-permission"?{action:creditAction(e)}:{}),
+        ...(e.resource_type==="assistant"?{assistant:(a=>a?{slug:a.slug,threadId:Number(a.threadId),name:a.name}:null)(assistantOf(e))}:{})})),
+        pageCounts,unreadCount:Number(count),latestId:Number(latest),scopeVersion,nextCursor:items.length>limit?String(items[limit-1].id):null};
+    });
+    res.json(body);
   });
   router.post("/site-notifications/read-all",(req,res)=>{
     const user=res.locals.authUser as AuthUser,through=Number(req.body?.throughId);
@@ -292,7 +298,7 @@ export function createSiteNotificationRouter() {
       SELECT DISTINCT ?,e.id,? ${scope.sql} ${filter.sql} AND e.id<=?
       ON CONFLICT(user_id,event_id) DO NOTHING`)
       .run(user.id,new Date().toISOString(),...scope.params,...filter.params,through);
-    res.json({ok:true});
+    perfCacheInvalidate(`site-notifications:${user.id}:`);res.json({ok:true});
   });
   router.post("/site-notifications/:id/read",(req,res)=>{
     const id=Number(req.params.id),user=res.locals.authUser as AuthUser,scope=from(user);

@@ -14,6 +14,7 @@ import type { AuthUser } from "../lib/auth";
 import { execute, executeChanges, queryRow, queryRows, runImmediateTransaction } from "../lib/crm-db";
 import { insertCustomerRecord } from "../lib/customer-create";
 import { baleBotAad, baleBotHasKey, sealBotToken } from "../lib/bale-bot-crypto";
+import { setShSendKick } from "../lib/social-hub-send";
 import {
   ASK_CONTACT_TEXT, BaleBotWorker, BB_LIMITS, baleCall, bbCanManage, bbLog, bbMasterOn, bbNoSendSp, bbUser, bbUserOn, bbView, botById, botLive, botOfUser, botSends,
   bbNotice, chatName, messageView, redactPhonesInText, ensureBaleBotSchema, fileOwnerUsers, normPhone, filesDir, isBotExpert, BB_EXTRA_EXPERT_USER_IDS, BB_SHARED_BOT_USER_ID, isSharedCustomerBot, nameOf, redact, tokenShapeOk, type BbUser,
@@ -22,11 +23,12 @@ import {
   bcApproveTyped, bcCanAct, bcCommitManual, bcCustomerForViewer, bcFlagOn, bcInboxTitle, bcPreviewManual, bcRejectTyped,
   BC_GHASEMI_USER_ID, bcResendAsk, bcSourceLine, bcTypedMatch, ensureBaleContactSchema, runBaleContactBatch,
 } from "../lib/bale-contact";
+import { bvaCanAccessSalesperson, bvaCanSeeBotOwner, bvaOwnerUserIds } from "../lib/bale-view-as";
 
 export const baleBotWorker = new BaleBotWorker();
 const ERR_FA: Record<string, string> = {
   not_enabled: "گفتگوی بله برای شما روشن نیست.", forbidden: "دسترسی ندارید.", not_found: "پیدا نشد.", bad_text: "متن پیام خالی است یا از ۴۰۹۶ نویسه بیشتر است.",
-  bot_off: "ربات قطع است؛ تا وصل شدن دوباره پیامی فرستاده نمی‌شود.", no_send: "فعلاً از این ربات پیامی فرستاده نمی‌شود.",
+  bot_off: "ربات قطع است؛ تا وصل شدن دوباره پیامی فرستاده نمی‌شود.", no_send: "فعلاً از این ربات پیامی فرستاده نمی‌شود.", view_only: "فقط مشاهده است؛ پاسخ را کارشناس صاحب ربات می‌فرستد.",
   photo_too_big: "بله عکس را تا ۱۰ مگابایت می‌فرستد. فایل کوچک‌تری انتخاب کنید.", file_too_big: "بله فایل را تا ۵۰ مگابایت می‌فرستد. فایل کوچک‌تری انتخاب کنید.",
   bad_file: "فایل خالی است.", not_editable: "این پیام قابل ویرایش نیست.", delete_expired: "پیام‌ها فقط تا ۴۸ ساعت بعد از ارسال حذف می‌شوند.",
   bale_error: "بله درخواست را انجام نداد. دوباره تلاش کنید.", no_verified_phone: "اول مشتری باید شماره‌ی خودش را با دکمه‌ی اشتراک بفرستد.",
@@ -57,7 +59,11 @@ function sharedBotAssignedTo(u: BbUser, c: { owner_id: number; customer_id?: num
 function chatFor(u: BbUser, id: number): (ChatRow & { owner_id: number }) | undefined {
   const c = queryRow<ChatRow & { owner_id: number }>("SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.id=?", [id]);
   if (!c) return undefined;
-  return bbView(u) === "all" || c.owner_id === u.id || sharedBotAssignedTo(u, c) ? c : undefined;
+  return bbView(u) === "all" || c.owner_id === u.id || sharedBotAssignedTo(u, c) || bvaCanSeeBotOwner(u, c.owner_id) ? c : undefined;
+}
+/** Write (send / link / lead) on a chat: managers and the bot owner (or the assigned shared-bot expert). A view-as grant is read-only. */
+function bbCanSendAs(u: BbUser, c: { owner_id: number; customer_id?: number | null }): boolean {
+  return bbView(u) === "all" || c.owner_id === u.id || sharedBotAssignedTo(u, c);
 }
 function customerBrief(cid: number | null) {
   if (!cid) return null;
@@ -96,7 +102,7 @@ function chatView(c: ChatRow & { owner_id: number }, u: BbUser) {
   return { id: c.id, name: title, firstName: c.first_name, lastName: c.last_name, username: c.username, bio: c.bio, unread: c.unread, lastAt: c.last_at, lastPreview, lastOut: !!c.last_out,
     customer: cust, linkMethod: c.link_method, otherExpert: !!full && owner?.salesperson_id !== full.salespersonId, notices: noticesFor(u, c.id),
     lastByManager: !!lastOutAuthor && lastOutAuthor !== c.owner_id, verifiedPhone: (cust && cust.restricted && !cust.phone) ? null : c.verified_phone, phoneVerified: c.customer_id == null ? null : c.link_method === 'contact' || c.link_method === 'contact_other' ? true : c.lead_phone_verified == null ? null : !!c.lead_phone_verified, contactAskedAt: c.contact_asked_at, matchNote: c.match_note,
-    expert: { id: shared ? 0 : c.owner_id, name: shared ? assignedName : nameOf(owner) }, bot: { username: bot.bot_username, status: bot.status, shared, displayName: shared ? (bot.bot_name || "ربات نفیس وام") : bot.bot_name }, canWrite: botLive(bot) && botSends(bot), sendBlocked: !botSends(bot) ? "no_send" : !botLive(bot) ? "bot_off" : null,
+    expert: { id: shared ? 0 : c.owner_id, name: shared ? assignedName : nameOf(owner) }, bot: { username: bot.bot_username, status: bot.status, shared, displayName: shared ? (bot.bot_name || "ربات نفیس وام") : bot.bot_name }, canWrite: bbCanSendAs(u, c) && botLive(bot) && botSends(bot), sendBlocked: !bbCanSendAs(u, c) ? "view_only" : !botSends(bot) ? "no_send" : !botLive(bot) ? "bot_off" : null,
     mine: c.owner_id === u.id || sharedBotAssignedTo(u, c),
     sharedCustomerBot: shared,
     sourceChip: shared ? "ربات نفیس وام" : null,
@@ -118,6 +124,7 @@ function chatView(c: ChatRow & { owner_id: number }, u: BbUser) {
     typedMatch: typedMatch && typedMatch.state === "known" ? typedMatch.customer : null,
     waitingNumber: feature && !c.customer_id && !c.pending_typed_phone,
     customerBot: attachCustomerBotToChat(c.id, c.owner_id, u),
+    ...(bwsOn() ? { stars: starsOf(c.customer_id) } : {}),
   };
 }
 function botView(b: ReturnType<typeof botOfUser>) {
@@ -125,10 +132,13 @@ function botView(b: ReturnType<typeof botOfUser>) {
 }
 
 import { sabOn, sabQuickMessages } from "../lib/sales-admin-bale";
+import { baleShItemById, baleShOn, baleShReady, baleShSetType, QrError, qrOn, QR_HOLD_MS } from "../lib/bale-sh-messages";
+import { shRender } from "../lib/social-hub";
 import { attachCustomerBotToChat, customerBotFlagsPayload, registerCustomerBaleRoutes } from "./customer-bale";
 import { registerSignReminderRoutes } from "./bale-sign-reminder";
 import { srChatView, srFlagOn } from "../lib/bale-sign-reminder";
 import { ensureCustomerBaleSchema, cbAnyFlagOn } from "../lib/customer-bale";
+import { bwsOn, ensureBwsSchema, starsOf } from "../lib/bale-workspace";
 export function createBaleBotRouter(): IRouter {
   const r: IRouter = Router();
   r.use("/bale-bot", (_req: Request, res: Response, next: NextFunction) => {
@@ -136,30 +146,36 @@ export function createBaleBotRouter(): IRouter {
     ensureBaleBotSchema();
     if (bcFlagOn()) ensureBaleContactSchema();
     if (cbAnyFlagOn()) ensureCustomerBaleSchema();
+    if (bwsOn()) ensureBwsSchema(); // «فضای کار بله» v1.0: stars on the list (OFF → nothing read, nothing created)
     const u = me(res); if (!u || !bbView(u)) return fail(res, 403, "not_enabled");
     res.locals.bbUser = u; next();
   });
   const U = (res: Response) => res.locals.bbUser as BbUser;
   const kick = () => { setImmediate(() => { void baleBotWorker.flushOutbox(); }); };
+  setShSendKick(kick);
 
   r.get("/bale-bot/me", (_req, res) => {
     const u = U(res);
     res.json(perfCacheGetOrSet(`bale-bot-me:${u.id}`, 3_000, () => {
       const v = bbView(u)!;
+      const extra = bvaOwnerUserIds(u);
       const unread = v === "all" ? queryRow<{ n: number }>("SELECT COUNT(*) n FROM bale_bot_chats WHERE unread>0")!.n
-        : queryRow<{ n: number }>("SELECT COUNT(*) n FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE b.user_id=? AND c.unread>0", [u.id])!.n;
-      return { enabled: true, view: v, canManage: bbCanManage(u), name: nameOf(u), bot: botView(botOfUser(u.id)), unread, limits: BB_LIMITS, contactFeature: bcFlagOn(), customerBot: customerBotFlagsPayload(), signReminder: srFlagOn() };
+        : queryRow<{ n: number }>(`SELECT COUNT(*) n FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.unread>0 AND b.user_id IN (${[u.id, ...extra].map(() => "?").join(",")})`, [u.id, ...extra])!.n;
+      return { enabled: true, view: v, canManage: bbCanManage(u), name: nameOf(u), bot: botView(botOfUser(u.id)), unread, limits: BB_LIMITS, contactFeature: bcFlagOn(), customerBot: customerBotFlagsPayload(), signReminder: srFlagOn(), ...(bwsOn() ? { workspace: true } : {}), ...(qrOn() ? { quickReplies: true } : {}), ...(extra.length ? { viewAs: extra } : {}) };
     }));
   });
 
   r.get("/bale-bot/chats", (req, res) => {
     const u = U(res); const v = bbView(u)!; const f = String(req.query.filter ?? "all"); const q = String(req.query.q ?? "").trim().slice(0, 60); const ex = num(req.query.expert);
+    const extra = bvaOwnerUserIds(u);
     const w: string[] = []; const p: any[] = [];
     if (v === "own") {
-      if (u.salesperson_id != null) {
-        w.push("(b.user_id=? OR (b.user_id=? AND c.customer_id IS NOT NULL AND EXISTS (SELECT 1 FROM customers cu WHERE cu.id=c.customer_id AND cu.salesperson_id=?)))");
-        p.push(u.id, BB_SHARED_BOT_USER_ID, u.salesperson_id);
-      } else { w.push("b.user_id=?"); p.push(u.id); }
+      const allowed = [u.id, ...extra];
+      if (ex && allowed.includes(ex)) { w.push("b.user_id=?"); p.push(ex); }
+      else if (u.salesperson_id != null) {
+        w.push(`(b.user_id IN (${allowed.map(() => "?").join(",")}) OR (b.user_id=? AND c.customer_id IS NOT NULL AND EXISTS (SELECT 1 FROM customers cu WHERE cu.id=c.customer_id AND cu.salesperson_id=?)))`);
+        p.push(...allowed, BB_SHARED_BOT_USER_ID, u.salesperson_id);
+      } else { w.push(`b.user_id IN (${allowed.map(() => "?").join(",")})`); p.push(...allowed); }
     } else if (ex) { w.push("b.user_id=?"); p.push(ex); }
     const base = w.length ? `WHERE ${w.join(" AND ")}` : "";
     const all = queryRows<ChatRow & { owner_id: number }>(`SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id ${base} ORDER BY COALESCE(c.last_at,c.created_at) DESC LIMIT 500`, p);
@@ -176,7 +192,18 @@ export function createBaleBotRouter(): IRouter {
           || (cust?.name ?? "").includes(q) || (c.customer_id != null && String(c.customer_id) === qn);
       });
     }
-    const experts = v === "all" ? queryRows<any>("SELECT b.user_id id, u.full_name, u.username FROM bale_bots b JOIN users u ON u.id=b.user_id ORDER BY b.user_id").map(e => ({ id: e.id, name: nameOf(e) })) : [];
+    const expertIds = v === "all" ? null : extra.length ? [u.id, ...extra] : [];
+    const experts = v === "all" ? queryRows<any>("SELECT b.user_id id, u.full_name, u.username FROM bale_bots b JOIN users u ON u.id=b.user_id ORDER BY b.user_id").map(e => ({ id: e.id, name: nameOf(e) }))
+      : expertIds.length ? queryRows<any>(`SELECT b.user_id id, u.full_name, u.username FROM bale_bots b JOIN users u ON u.id=b.user_id WHERE b.user_id IN (${expertIds.map(() => "?").join(",")}) ORDER BY b.user_id`, expertIds).map(e => ({ id: e.id, name: nameOf(e) })) : [];
+    if (bwsOn()) {
+      // «فضای کار بله» ج: three stars above two above one above none, newest inside a level; filter all / 3 / 2 / 1 / 0 (= no star).
+      const st = String(req.query.star ?? "all"); const sv = /^[0-3]$/.test(st) ? Number(st) : null;
+      const withStars = list.map(c => ({ c, s: starsOf(c.customer_id) }));
+      const starCounts = { 3: 0, 2: 0, 1: 0, 0: 0 } as Record<number, number>; for (const x of withStars) starCounts[x.s]++;
+      const kept = (sv == null ? withStars : withStars.filter(x => x.s === sv))
+        .sort((a, b) => (b.s - a.s) || String(b.c.last_at ?? b.c.created_at).localeCompare(String(a.c.last_at ?? a.c.created_at)));
+      return res.json({ counts: { ...counts, stars: starCounts }, chats: kept.map(x => chatView(x.c, u)), experts });
+    }
     res.json({ counts, chats: list.map(c => chatView(c, u)), experts });
   });
 
@@ -192,15 +219,16 @@ export function createBaleBotRouter(): IRouter {
 
   const writable = (u: BbUser, id: number, res: Response) => {
     const c = chatFor(u, id); if (!c) { fail(res, 404, "not_found"); return null; }
+    if (!bbCanSendAs(u, c)) { fail(res, 403, "view_only"); return null; }
     const bot = botById(c.bot_id)!;
     if (!botSends(bot)) { fail(res, 409, "no_send"); return null; }
     if (!botLive(bot)) { fail(res, 409, "bot_off"); return null; }
     return c;
   };
-  const queueOut = (c: ChatRow, u: BbUser, o: { kind: string; text: string | null; replyTo?: number | null; keyboard?: string | null; file?: { name: string; mime: string; size: number; rel: string; sendAs: string } }) => {
-    const id = execute(`INSERT INTO bale_bot_messages(chat_row,dir,kind,text,reply_to,keyboard,file_name,mime,size,file_path,file_state,send_as,status,author_user_id,created_at)
-      VALUES(?,'out',?,?,?,?,?,?,?,?,?,?,'sending',?,?)`, [c.id, o.kind, o.text, o.replyTo ?? null, o.keyboard ?? null, o.file?.name ?? null, o.file?.mime ?? null, o.file?.size ?? null,
-      o.file?.rel ?? null, o.file ? "stored" : null, o.file?.sendAs ?? null, u.id, t()]);
+  const queueOut = (c: ChatRow, u: BbUser, o: { kind: string; text: string | null; replyTo?: number | null; keyboard?: string | null; holdUntil?: string | null; file?: { name: string; mime: string; size: number; rel: string; sendAs: string } }) => {
+    const id = execute(`INSERT INTO bale_bot_messages(chat_row,dir,kind,text,reply_to,keyboard,file_name,mime,size,file_path,file_state,send_as,status,author_user_id,created_at,retry_at)
+      VALUES(?,'out',?,?,?,?,?,?,?,?,?,?,'sending',?,?,?)`, [c.id, o.kind, o.text, o.replyTo ?? null, o.keyboard ?? null, o.file?.name ?? null, o.file?.mime ?? null, o.file?.size ?? null,
+      o.file?.rel ?? null, o.file ? "stored" : null, o.file?.sendAs ?? null, u.id, t(), o.holdUntil ?? null]);
     executeChanges("UPDATE bale_bot_chats SET last_at=?, last_preview=?, last_out=1 WHERE id=?", [t(), o.text ? o.text.replace(/\s+/g, " ").slice(0, 80) : o.kind === "photo" ? "عکس" : "فایل", c.id]);
     const ownerId = (c as any).owner_id as number;
     bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: c.customer_id, action: "send.queue", outcome: "ok", detail: { kind: o.kind, byOwner: ownerId === u.id } });
@@ -217,15 +245,56 @@ export function createBaleBotRouter(): IRouter {
   });
 
   /* «مدیریت فروش» v1.3 canned messages: one tap sends at once (t358s1326) through the same queue as a typed message. OFF → 404. */
+  /* t978: when flag.bale_sh_messages_v1 is ON, also return social-hub ready messages in `ready` (sab `items` unchanged). */
   r.get("/bale-bot/quick", (_req, res) => {
-    if (!sabOn()) return fail(res, 404, "flag_off");
-    res.json({ items: sabQuickMessages().map((q) => ({ id: q.id, title: q.title })) });
+    if (!sabOn() && !baleShOn()) return fail(res, 404, "flag_off");
+    const body: { items: { id: string; title: string }[]; ready?: ReturnType<typeof baleShReady> } = {
+      items: sabOn() ? sabQuickMessages().map((q) => ({ id: q.id, title: q.title })) : [],
+    };
+    if (baleShOn()) body.ready = baleShReady(null);
+    res.json(body);
   });
   r.post("/bale-bot/chats/:id/quick/:qid", (req, res) => {
     if (!sabOn()) return fail(res, 404, "flag_off");
     const u = U(res); const c = writable(u, num(req.params.id), res); if (!c) return;
     const q = sabQuickMessages().find((x) => x.id === String(req.params.qid)); if (!q) return fail(res, 404, "not_found");
     res.json({ message: queueOut(c, u, { kind: "text", text: q.body.slice(0, BB_LIMITS.textMax), replyTo: null }) });
+  });
+  /* t978: send one social-hub ready message through the same outbox as a typed message. Flag OFF or unknown id → 404.
+     t979 v1.1 (flag.quick_replies_v11): «ارسال» sends directly, but the message is held QR_HOLD_MS (retry_at) so «برگرداندن» can still
+     take it back; the worker sends it right after the hold. With only the older flag the send is immediate, as in t978. */
+  r.post("/bale-bot/chats/:id/ready/:mid", (req, res) => {
+    if (!baleShOn()) return fail(res, 404, "flag_off");
+    const u = U(res); const c = writable(u, num(req.params.id), res); if (!c) return;
+    const item = baleShItemById(num(req.params.mid)); if (!item) return fail(res, 404, "not_found");
+    const cust = c.customer_id ? queryRow<{ name: string }>("SELECT name FROM customers WHERE id=?", [c.customer_id]) : null;
+    const text = shRender(item.body, { customer: cust?.name ?? "", expert: nameOf(u), plan: item.kind === "plan" ? (item.planTitle ?? "") : "" }).slice(0, BB_LIMITS.textMax);
+    if (!text.trim()) return fail(res, 400, "bad_text");
+    if (!qrOn()) return res.json({ message: queueOut(c, u, { kind: "text", text, replyTo: null }) });
+    const message = queueOut(c, u, { kind: "text", text, replyTo: null, holdUntil: new Date(Date.now() + QR_HOLD_MS).toISOString() });
+    setTimeout(() => kick(), QR_HOLD_MS + 400).unref?.();
+    res.json({ message, undoMs: QR_HOLD_MS });
+  });
+  /* t979 v1.1 (design §4): an expert changes a ready message's type from the preview: {tab:"plans"|"general"|"educational", planId?}. One tab only. */
+  r.post("/bale-bot/ready/:mid/type", express.json({ limit: "2kb" }), (req, res) => {
+    if (!qrOn()) return fail(res, 404, "flag_off");
+    const u = U(res);
+    try { res.json({ item: baleShSetType(u, num(req.params.mid), String(req.body?.tab ?? ""), req.body?.planId == null ? null : Number(req.body.planId)) }); }
+    catch (e) { if (e instanceof QrError) return fail(res, e.status, e.code); throw e; }
+  });
+  /* t979 v1.1: «برگرداندن» — only while the held message has not been picked up by the worker (retry_at still in the future, never tried).
+     The row was never sent, so it is removed and the chat preview is restored. Anything already sent → 409 already_sent (no Bale delete here). */
+  r.post("/bale-bot/messages/:id/undo", (req, res) => {
+    if (!qrOn()) return fail(res, 404, "flag_off");
+    const u = U(res); const x = ownOut(u, num(req.params.id)); if (!x) return fail(res, 404, "not_found");
+    if (!writable(u, x.c.id, res)) return;
+    if (Number(x.m.author_user_id) !== Number(u.id)) return fail(res, 403, "forbidden");
+    const n = executeChanges("DELETE FROM bale_bot_messages WHERE id=? AND dir='out' AND status='sending' AND error_code IS NULL AND COALESCE(tries,0)=0 AND retry_at IS NOT NULL AND retry_at>?", [x.m.id, t()]);
+    if (!n) return fail(res, 409, "already_sent");
+    const last = queryRow<any>("SELECT text, kind, dir, created_at FROM bale_bot_messages WHERE chat_row=? ORDER BY id DESC LIMIT 1", [x.c.id]);
+    executeChanges("UPDATE bale_bot_chats SET last_preview=?, last_out=? WHERE id=?", [last ? (last.text ? String(last.text).replace(/\s+/g, " ").slice(0, 80) : last.kind === "photo" ? "عکس" : "فایل") : null, last && last.dir === "out" ? 1 : 0, x.c.id]);
+    bbLog({ userId: u.id, botId: x.c.bot_id, chatRow: x.c.id, action: "send.undo", outcome: "ok" });
+    res.json({ ok: true, id: x.m.id });
   });
   r.post("/bale-bot/chats/:id/request-contact", (req, res) => {
     const u = U(res); const c = writable(u, num(req.params.id), res); if (!c) return;
@@ -329,6 +398,7 @@ export function createBaleBotRouter(): IRouter {
   });
   r.post("/bale-bot/chats/:id/link", express.json(), (req, res) => {
     const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
+    if (!bbCanSendAs(u, c)) return fail(res, 403, "view_only");
     if (c.customer_id) return fail(res, 409, "already_linked");
     const owner = bbUser(c.owner_id); const cid = num(req.body?.customerId);
     // Own refusal (independent of expert_lockdown): only the bot owner's own customers can be linked by hand.
@@ -357,6 +427,7 @@ export function createBaleBotRouter(): IRouter {
   });
   r.post("/bale-bot/chats/:id/lead", express.json(), (req, res) => {
     const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
+    if (!bbCanSendAs(u, c)) return fail(res, 403, "view_only");
     if (c.customer_id) return fail(res, 409, "already_linked");
     const raw = String(req.body?.phone ?? c.verified_phone ?? "").trim(); if (!raw) return fail(res, 400, "no_phone");
     const phone = normPhone(raw); if (!phone) return fail(res, 400, "bad_phone");
@@ -388,10 +459,10 @@ export function createBaleBotRouter(): IRouter {
     const u = U(res); const cid = num(req.params.cid); const v = bbView(u);
     const cust = queryRow<any>("SELECT id,salesperson_id FROM customers WHERE id=?", [cid]); if (!cust) return fail(res, 404, "not_found");
     const chats = queryRows<ChatRow & { owner_id: number }>("SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.customer_id=? ORDER BY c.last_at DESC", [cid])
-      .filter(c => v === "all" || c.owner_id === u.id || (u.salesperson_id != null && cust.salesperson_id === u.salesperson_id));
+      .filter(c => v === "all" || c.owner_id === u.id || (u.salesperson_id != null && cust.salesperson_id === u.salesperson_id) || bvaCanSeeBotOwner(u, c.owner_id) || bvaCanAccessSalesperson(u, cust.salesperson_id));
     res.json({ chats: chats.map(c => {
       const view = chatView(c, u);
-      return { ...view, canOpen: v === "all" || c.owner_id === u.id,
+      return { ...view, canOpen: v === "all" || c.owner_id === u.id || bvaCanSeeBotOwner(u, c.owner_id) || bvaCanAccessSalesperson(u, cust.salesperson_id),
         timeline: queryRows<any>("SELECT * FROM bale_bot_messages WHERE chat_row=? ORDER BY id DESC LIMIT 30", [c.id]).map(m => messageView(m, c.owner_id, { hidePhone: !!view.customer?.restricted && !view.customer?.phone })) };
     }) });
   });
