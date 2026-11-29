@@ -100,7 +100,12 @@
 .qr-tray-in .qr-panel{min-height:0}
 .bbt.bw-on .cz>.qr-tray-in{margin:0 -16px}
 @media (min-width:1024px){
-  .bbt.qr-open .bx:not(.np)>.bws-ctx.pane{display:none !important}
+  /* t995: hide every third-column pane (linked .bws-ctx.pane AND unlinked/waiting-number .pane.cp).
+     Otherwise .qr-side is placed at grid-column:3 / grid-row:1 first, CustPane auto-places into a 2nd row
+     under the list, and the 3 columns shrink to ~40% height (Mohammad t995u). Not caused by missing phone share. */
+  .bbt.qr-open .bx:not(.np)>.bws-ctx.pane,
+  .bbt.qr-open .bx:not(.np)>.pane.cp{display:none !important}
+  .bbt.bw-on .bx:not(.np){grid-template-rows:minmax(0,1fr);grid-auto-rows:0;overflow:hidden}
   .bbt.bw-on .bx>.qr-side{grid-column:3;grid-row:1;position:relative;z-index:4;display:flex;flex-direction:column;min-height:0;min-width:0;background:#fff;overflow:hidden;
     border-inline-end:0;margin-bottom:calc(var(--bws-dock-clear,76px) + var(--bws-arrow-clear,22px))}
 }
