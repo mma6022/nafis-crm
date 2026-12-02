@@ -19,13 +19,13 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 export type DpFlags = { daily_plan: boolean; assistant_full_scope: boolean; daily_plan_discipline: boolean };
 export type DpSettings = { guardPct: number; waitMin: number; firstDayCapacity: number | null };
 export type DpConfig = { flags: DpFlags; settings: DpSettings; ranges: Record<keyof DpSettings, [number, number]>; labels: Record<string, string>; typeLabels: Record<string, string>;
-  moveReasons: Record<string, string>; limits: { moveMax: number; lastMove: string; start: string; close: string; moveTextMax: number; capReasonMax: number; capMax: number };
+  moveReasons: Record<string, string>; limits: { moveMax: number; lastMove: string; start: string; close: string | null; autoClose?: boolean; moveTextMax: number; capReasonMax: number; capMax: number };
   eligible: boolean; manager: boolean; today: string; carousel?: boolean; experts: { userId: number; salespersonId: number; name: string; assistantId: number; scope: string }[] };
 export type DpItem = { id: number; customerId: number; name: string; phone?: string | null; priority: number | null; urgent: boolean; type: string; typeLabel: string; reason: string | null; keyNote: string | null;
   bucket: 'main' | 'extra' | 'outside'; source: string; label: string | null; status: 'pending' | 'current' | 'done' | 'moved' | 'undone' | 'covered' | 'skipped' | 'transferred'; moveCount: number; movesLeft: number;
   movedTo: string | null; outcome: CqOutcome | null; doneAt: string | null };
 export type DpState = 'not_started' | 'working' | 'finished' | 'waiting' | 'auto' | 'closed' | 'holiday' | 'empty' | string;
-export type DpToday = { enabled: true; eligible: false } | { enabled: true; eligible: true; date: string; state: DpState; startsAt: string; closesAt: string; moveMax: number; lastMoveAt: string;
+export type DpToday = { enabled: true; eligible: false } | { enabled: true; eligible: true; date: string; state: DpState; startsAt: string; closesAt: string | null; panelClosedByManager?: boolean; moveMax: number; lastMoveAt: string;
   moveReasons: { code: string; label: string }[]; mode?: 'assistant' | 'auto'; modeLabel?: string | null; assistantNote?: string | null;
   current: (DpItem & { callOpen: boolean; callId: number | null }) | null; upcoming: DpItem[]; moved: DpItem[]; done: DpItem[]; undone?: DpItem[]; transferred?: DpItem[];
   progress: { done: number; total: number; position: number; pct: number | null; extraDone?: number; outOfList?: number }; waitUntil: string | null;

@@ -559,3 +559,16 @@ html.smc-fab.smc-fab .diag-floating{left:var(--smc-fab-x, 18px) !important;right
   .smc-root .smc-delfoot{flex-direction:column-reverse;align-items:stretch}
   .smc-root .smc-delfoot .smc-btn{width:100%}
 }
+
+/* t1000 «کنترل پنل CRM» */
+.smc-root .smc-panelc{display:flex;flex-direction:column;gap:12px}
+.smc-root .smc-panelc .smc-h3{margin:10px 0 0}
+.smc-root .smc-pc-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border-radius:16px;border:1px solid var(--line)}
+.smc-root .smc-pc-top.smc-open{background:var(--ok-50);border-color:#BFE3D0}
+.smc-root .smc-pc-top.smc-closed{background:var(--bad-50);border-color:#F4C7C1}
+.smc-root .smc-pc-badge{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border-radius:var(--pill);font-weight:800;font-size:15px;background:#fff;color:var(--ink)}
+.smc-root .smc-pc-top.smc-open .smc-pc-badge{color:var(--ok)}
+.smc-root .smc-pc-top.smc-closed .smc-pc-badge{color:var(--bad)}
+.smc-root .smc-pc-badge .smc-i{width:16px;height:16px}
+.smc-root .smc-panelc .smc-btn .smc-i{width:16px;height:16px;margin-inline-end:6px}
+@media (max-width:640px){.smc-root .smc-panelc .smc-row1>.smc-btn{flex:1 1 100%}}
