@@ -8,6 +8,7 @@ import {
   downloadExport, fetchMeta, fetchPreview, fetchValues, useSegmentsMe,
   type Condition, type FieldCat, type FieldValues, type MatchMode, type Meta, type Preview, type PublicRow, type SegmentQuery, type ValueOpt,
 } from './api';
+import { ActionModal, BulkBar, RowMenu, selectableIds, useReportManager, type ActionKind } from './Actions';
 import './customer-segments.css';
 
 const STEPS = [
@@ -93,6 +94,10 @@ function Wizard({ ready, scope }: { ready: boolean; scope: 'all' | 'own' }) {
   const [exported, setExported] = useState(false);
   const [valueStats, setValueStats] = useState<FieldValues[] | null>(null);
   const [match, setMatch] = useState<MatchMode>('all');
+  const { isManager, experts } = useReportManager();
+  const [selected, setSelected] = useState<number[]>([]);
+  const [act, setAct] = useState<{ kind: ActionKind; ids: number[] } | null>(null);
+  const [flash, setFlash] = useState('');
 
   useEffect(() => {
     if (!ready) return;
@@ -245,10 +250,32 @@ function Wizard({ ready, scope }: { ready: boolean; scope: 'all' | 'own' }) {
             <>
               <p className="cses-count"><span>{faCount(preview.total)}</span> مورد پیدا شد</p>
               {conditions.length >= 2 ? <p className="cses-hint cses-match-note" data-testid="cses-match-note">ترکیب شرط‌ها: {MATCH_TEXT[match]}</p> : null}
+              {flash ? <div className={`cses-flash${/خطا/.test(flash) ? ' warn' : ''}`} role="status" data-testid="cses-flash">{flash}</div> : null}
+              {isManager ? (
+                <BulkBar
+                  selected={selected}
+                  pageIds={selectableIds(preview.rows)}
+                  onToggleAll={(on) => {
+                    const ids = selectableIds(preview.rows);
+                    setSelected((cur) => on ? Array.from(new Set([...cur, ...ids])) : cur.filter((id) => !ids.includes(id)));
+                  }}
+                  onClear={() => setSelected([])}
+                  onAction={(kind) => setAct({ kind, ids: selected })}
+                />
+              ) : null}
               <SourceLegend rows={preview.rows} />
               <div className="cses-cards" data-testid="cses-preview-cards">
                 {preview.rows.map((row) => (
-                  <CustomerCard key={row.leadKey} row={row} columns={preview.columns} byKey={byKey} />
+                  <CustomerCard
+                    key={row.leadKey}
+                    row={row}
+                    columns={preview.columns}
+                    byKey={byKey}
+                    manager={isManager}
+                    selected={row.customerId != null && selected.includes(row.customerId)}
+                    onToggle={(id, on) => setSelected((cur) => on ? Array.from(new Set([...cur, id])) : cur.filter((x) => x !== id))}
+                    onAction={(kind, id) => setAct({ kind, ids: [id] })}
+                  />
                 ))}
               </div>
               <p className="cses-table-hint">برای دیدن بقیه ستون‌ها از نوار پایین جدول استفاده کنید.</p>
@@ -256,11 +283,46 @@ function Wizard({ ready, scope }: { ready: boolean; scope: 'all' | 'own' }) {
               <div className="cses-tablewrap" data-testid="cses-preview-table">
                 <table className="cses-table">
                   <thead>
-                    <tr>{preview.columns.map((k) => <th key={k} className={k === 'name' ? 'sticky' : undefined}>{byKey.get(k)?.label ?? k}</th>)}</tr>
+                    <tr>
+                      {isManager ? (
+                        <th className="chk">
+                          <input
+                            type="checkbox"
+                            className="cses-check"
+                            aria-label="انتخاب همه این صفحه"
+                            data-testid="cses-select-all-table"
+                            checked={selectableIds(preview.rows).length > 0 && selectableIds(preview.rows).every((id) => selected.includes(id))}
+                            onChange={(e) => {
+                              const ids = selectableIds(preview.rows);
+                              setSelected((cur) => e.target.checked ? Array.from(new Set([...cur, ...ids])) : cur.filter((id) => !ids.includes(id)));
+                            }}
+                          />
+                        </th>
+                      ) : null}
+                      {preview.columns.map((k) => <th key={k} className={k === 'name' ? 'sticky' : undefined}>{byKey.get(k)?.label ?? k}</th>)}
+                      {isManager ? <th>عملیات</th> : null}
+                    </tr>
                   </thead>
                   <tbody>
                     {preview.rows.map((row) => (
                       <tr key={row.leadKey}>
+                        {isManager ? (
+                          <td className="chk">
+                            {row.kind === 'customer' && row.customerId != null ? (
+                              <input
+                                type="checkbox"
+                                className="cses-check"
+                                aria-label={`انتخاب ${row.values.name || row.customerId}`}
+                                data-testid={`cses-check-${row.customerId}`}
+                                checked={selected.includes(row.customerId)}
+                                onChange={(e) => {
+                                  const id = row.customerId!;
+                                  setSelected((cur) => e.target.checked ? Array.from(new Set([...cur, id])) : cur.filter((x) => x !== id));
+                                }}
+                              />
+                            ) : null}
+                          </td>
+                        ) : null}
                         {preview.columns.map((k) => (
                           <td key={k} className={k === 'name' ? 'sticky' : undefined}>
                             {k === 'name' && row.customerId ? <Link href={`/customers/${row.customerId}`}>{uiText(row.values[k] || '—')}</Link> : uiText(row.values[k] || '—')}
@@ -269,12 +331,28 @@ function Wizard({ ready, scope }: { ready: boolean; scope: 'all' | 'own' }) {
                             ) : null}
                           </td>
                         ))}
+                        {isManager ? (
+                          <td className="acts">
+                            {row.kind === 'customer' && row.customerId != null ? (
+                              <RowMenu onAction={(kind) => setAct({ kind, ids: [row.customerId!] })} />
+                            ) : null}
+                          </td>
+                        ) : null}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
               </div>
+              {act ? (
+                <ActionModal
+                  kind={act.kind}
+                  ids={act.ids}
+                  experts={experts.map((e) => ({ id: e.id, name: e.name }))}
+                  onClose={() => setAct(null)}
+                  onDone={(msg) => { setFlash(msg); setAct(null); setSelected([]); void runPreview(preview.page); }}
+                />
+              ) : null}
               <div className="cses-pager">
                 <button type="button" className="cses-btn ghost" disabled={preview.page <= 1 || loading} onClick={() => runPreview(preview.page - 1)}>صفحه قبل</button>
                 <span>صفحه {faDigits(preview.page)} از {faDigits(Math.max(1, Math.ceil(preview.total / preview.pageSize)))}</span>
@@ -331,7 +409,12 @@ function SourceLegend({ rows }: { rows: PublicRow[] }) {
   );
 }
 
-function CustomerCard({ row, columns, byKey }: { row: PublicRow; columns: string[]; byKey: Map<string, FieldCat> }) {
+function CustomerCard({ row, columns, byKey, manager, selected, onToggle, onAction }: {
+  row: PublicRow; columns: string[]; byKey: Map<string, FieldCat>;
+  manager?: boolean; selected?: boolean;
+  onToggle?: (id: number, on: boolean) => void;
+  onAction?: (kind: ActionKind, id: number) => void;
+}) {
   const [open, setOpen] = useState(false);
   const name = uiText(row.values.name || '—');
   const id = row.values.customerId ? uiText(row.values.customerId) : '';
@@ -339,10 +422,23 @@ function CustomerCard({ row, columns, byKey }: { row: PublicRow; columns: string
   const primary = rest.filter((k) => CARD_PRIMARY.includes(k)).slice(0, 2);
   const extra = rest.filter((k) => !primary.includes(k));
   const shown = open ? [...primary, ...extra] : primary;
+  const canAct = Boolean(manager && row.kind === 'customer' && row.customerId != null);
   return (
     <article className="cses-pcard">
       <div className="hd">
-        {row.customerId ? <Link className="nm" href={`/customers/${row.customerId}`}>{name}</Link> : <span className="nm">{name}</span>}
+        <div className="hd-start">
+          {canAct ? (
+            <input
+              type="checkbox"
+              className="cses-check"
+              aria-label={`انتخاب ${name}`}
+              data-testid={`cses-card-check-${row.customerId}`}
+              checked={Boolean(selected)}
+              onChange={(e) => onToggle?.(row.customerId!, e.target.checked)}
+            />
+          ) : null}
+          {row.customerId ? <Link className="nm" href={`/customers/${row.customerId}`}>{name}</Link> : <span className="nm">{name}</span>}
+        </div>
         {id ? <span className="id">شناسه {id}</span> : null}
       </div>
       <dl className="kv">
@@ -361,6 +457,7 @@ function CustomerCard({ row, columns, byKey }: { row: PublicRow; columns: string
           {open ? 'نمایش کمتر' : 'نمایش بیشتر'}
         </button>
       ) : null}
+      {canAct ? <RowMenu onAction={(kind) => onAction?.(kind, row.customerId!)} /> : null}
     </article>
   );
 }
