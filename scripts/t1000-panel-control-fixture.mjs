@@ -179,6 +179,29 @@ await ok("an audit row of this section cannot be «reverted» through the generi
   assert.equal(r.status, 400); assert.equal((await r.json()).error, "not_revertable");
 });
 
+await ok("full app, real session: a regular salesperson (flag.expert_lockdown OFF) gets 403 on every panel-control endpoint", async () => {
+  setFlag("flag.expert_lockdown", "0");
+  Object.assign(process.env, { AI_INTEGRATIONS_OPENAI_BASE_URL: "http://127.0.0.1:9", AI_INTEGRATIONS_OPENAI_API_KEY: "sk-local-unused", SMS_DISABLED: "1", BALE_BOT_WORKER: "0", BALE_WORKER: "0" });
+  const { createHmac, randomBytes } = await import("node:crypto");
+  const full = (await import("../src/app.ts")).default;
+  const srv2 = http.createServer(full); await new Promise((r) => srv2.listen(0, "127.0.0.1", r));
+  const mint = (uid) => { const tok = randomBytes(24).toString("hex"); const th = createHmac("sha256", process.env.SESSION_SECRET).update(tok).digest("hex");
+    execute("INSERT INTO auth_sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)", [th, uid, new Date(Date.now() + 3600e3).toISOString(), new Date().toISOString()]); return tok; };
+  const sp = queryRow("SELECT id FROM users WHERE role='salesperson' AND active=1 AND id<>29 ORDER BY id LIMIT 1").id;
+  const tokSp = mint(sp), tokMgr = mint(5);
+  const b2 = `http://127.0.0.1:${srv2.address().port}/api/sales-admin/panel-control`;
+  const before = pc.pcLoad();
+  try {
+    for (const [m, p, body] of [["GET", ""], ["PUT", "/auto", { autoClose: true }], ["POST", "/close"], ["POST", "/open"]]) {
+      const r = await fetch(b2 + p, { method: m, headers: { cookie: `crm_session=${tokSp}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+      assert.equal(r.status, 403, `salesperson ${sp} ${m} ${p}`);
+      const j = await r.json().catch(() => ({})); assert.notEqual(j.error, "expert_lockdown", "must be refused by the panel-control gate, not lockdown");
+    }
+    const g = await fetch(b2, { headers: { cookie: `crm_session=${tokMgr}` } }); assert.equal(g.status, 200, "sales_manager reads it through the full app");
+    assert.deepEqual(pc.pcLoad(), before, "the refused calls changed nothing");
+  } finally { srv2.close(); }
+});
+
 server.close();
 console.log(failures ? `\n${failures} FAILED` : "\nall passed");
 process.exit(failures ? 1 : 0);
