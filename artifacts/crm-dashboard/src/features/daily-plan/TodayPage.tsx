@@ -133,7 +133,8 @@ export function StateBox({ d }: { d: Working }) {
   const s = d.state;
   if (s === 'holiday') return <div className="dp-box" data-testid="dp-st-holiday">امروز تعطیل است. لیست روز کاری بعد صبح ساعت ۰۸:۰۰ آماده می‌شود.</div>;
   if (s === 'not_started') return <div className="dp-box" data-testid="dp-st-before">لیست امروز ساعت ۰۸:۰۰ باز می‌شود.</div>;
-  if (s === 'closed') return <div className="dp-box" data-testid="dp-st-closed">روز کاری بسته شد (۱۸:۰۰). کارهای انجام‌نشده بالای لیست روز کاری بعد می‌روند.</div>;
+  if (s === 'closed' && d.panelClosedByManager) return <div className="dp-box" data-testid="dp-st-closed-manager">«کارهای امروز» را مدیر فروش بسته است. وقتی باز شود، همین‌جا ادامه می‌دهی؛ چیزی از لیستت پاک نشده.</div>;
+  if (s === 'closed') return <div className="dp-box" data-testid="dp-st-closed">روز کاری بسته شد{d.closesAt ? ` (${faNum(d.closesAt)})` : ''}. کارهای انجام‌نشده بالای لیست روز کاری بعد می‌روند.</div>;
   if (s === 'empty') return <div className="dp-box" data-testid="dp-st-empty">امروز کاری در لیستت نیست.</div>;
   if (s === 'parked') { const n = [...d.moved].sort((a, b) => String(a.movedTo).localeCompare(String(b.movedTo)))[0];
     return <div className="dp-box" data-testid="dp-st-parked">فعلاً کاری نیست. {n?.movedTo ? <>کار جابه‌جاشده ساعت {faClock(n.movedTo)} برمی‌گردد.</> : null}</div>; }
@@ -257,8 +258,8 @@ export function CurrentCard({ d, cur, onDone, onSaved, saveLabel, onFirstCall }:
 }
 
 function MoveSheet({ d, cur, onClose, onMoved }: { d: Working; cur: DpItem; onClose: () => void; onMoved: () => void }) {
-  const now = tehranParts(new Date()); const nowMin = now.h * 60 + now.mi; const last = 17 * 60 + 45;
-  const chips = useMemo(() => { const out: string[] = []; for (let h = 9; h <= 17; h++) if (h * 60 > nowMin + 14) out.push(`${String(h).padStart(2, '0')}:00`); const near = out.slice(0, 5); if (last > nowMin + 14) near.push('17:45'); return near; }, [nowMin]);
+  const now = tehranParts(new Date()); const nowMin = now.h * 60 + now.mi; const [lh = 17, lm = 45] = String(d.lastMoveAt || '17:45').split(':').map(Number); const last = lh * 60 + lm; const lastTxt = String(d.lastMoveAt || '17:45');
+  const chips = useMemo(() => { const out: string[] = []; for (let h = 9; h * 60 <= last; h++) if (h * 60 > nowMin + 14) out.push(`${String(h).padStart(2, '0')}:00`); const near = out.slice(0, 5); if (last > nowMin + 14 && !near.includes(lastTxt)) near.push(lastTxt); return near; }, [nowMin, last, lastTxt]);
   const [at, setAt] = useState(chips[0] ?? ''); const [exact, setExact] = useState(false);
   const [reason, setReason] = useState(d.moveReasons[0]?.code ?? 'customer_asked_later'); const [text, setText] = useState('');
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const ref = useRef<HTMLDivElement>(null);
@@ -275,18 +276,18 @@ function MoveSheet({ d, cur, onClose, onMoved }: { d: Working; cur: DpItem; onCl
       <div className="dp-sheet-h"><div><small><Clock size={13} aria-hidden="true" /> کار {faNum(d.progress.position)} از {faNum(d.progress.total)} · جابه‌جایی {faNum(cur.moveCount + 1)} از {faNum(d.moveMax)}</small>
         <h2 id="dp-mv-h">به ساعت دیگه‌ی امروز</h2><p>{cur.name} <span className="dp-id">#{faNum(cur.customerId)}</span></p></div>
         <button type="button" className="dp-x" onClick={onClose} aria-label="بستن"><X size={18} /></button></div>
-      <div className="field"><label>ساعت <span className="req">*</span> <small>فقط امروز · تا ۱۷:۴۵</small></label>
+      <div className="field"><label>ساعت <span className="req">*</span> <small>فقط امروز · تا {faNum(lastTxt)}</small></label>
         <div className="dp-times">{chips.map((c) => <button key={c} type="button" className={`dp-time${!exact && at === c ? ' on' : ''}`} aria-pressed={!exact && at === c} onClick={() => { setExact(false); setAt(c); }} data-testid={`dp-mv-${c}`}>{faNum(c)}</button>)}
           <button type="button" className={`dp-time${exact ? ' on' : ''}`} aria-pressed={exact} onClick={() => setExact(true)}><Clock size={14} aria-hidden="true" /> ساعت دقیق</button></div>
-        {exact ? <input type="time" step={900} min="09:00" max="17:45" value={at} onChange={(e) => setAt(e.target.value)} aria-label="ساعت دقیق" data-testid="dp-mv-exact" /> : null}
-        {!chips.length ? <p className="dp-hint">دیگر ساعتی تا ۱۷:۴۵ نمانده؛ نتیجه‌ی تماس را ثبت کن.</p> : null}</div>
+        {exact ? <input type="time" step={900} min="09:00" max={lastTxt} value={at} onChange={(e) => setAt(e.target.value)} aria-label="ساعت دقیق" data-testid="dp-mv-exact" /> : null}
+        {!chips.length ? <p className="dp-hint">دیگر ساعتی تا {faNum(lastTxt)} نمانده؛ نتیجه‌ی تماس را ثبت کن.</p> : null}</div>
       <div className="field"><label>دلیل <span className="req">*</span></label>
         <div className="dp-times">{d.moveReasons.map((r) => <button key={r.code} type="button" className={`dp-time${reason === r.code ? ' on' : ''}`} aria-pressed={reason === r.code} onClick={() => setReason(r.code)} data-testid={`dp-mv-r-${r.code}`}>{r.label}</button>)}</div>
         {reason === 'other' ? <input value={text} onChange={(e) => setText(e.target.value)} placeholder="توضیح دلیل" aria-label="توضیح" data-testid="dp-mv-text" /> : null}</div>
       <ul className="dp-rules"><li>کار در ساعت انتخابی برمی‌گردد و درست بعد از کار جاری می‌نشیند، با برچسب «جابه‌جاشده».</li>
         <li>هر جابه‌جایی با ساعت و دلیل در خط زمانی پرونده ثبت می‌شود و در گزارش مدیر شمرده می‌شود.</li>
-        <li>هر کار حداکثر ۲ بار؛ آخرین ساعت ۱۷:۴۵. رد کردن یا حذف کار ممکن نیست.</li>
-        <li>اگر تا ۱۸:۰۰ انجام نشود، «انجام‌نشده» می‌شود و بالای لیست روز کاری بعد می‌رود.</li></ul>
+        <li>هر کار حداکثر ۲ بار؛ آخرین ساعت {faNum(lastTxt)}. رد کردن یا حذف کار ممکن نیست.</li>
+        <li>اگر تا {d.closesAt ? faNum(d.closesAt) : 'پایان امروز'} انجام نشود، «انجام‌نشده» می‌شود و بالای لیست روز کاری بعد می‌رود.</li></ul>
       {err ? <p className="dp-err" role="alert" data-testid="dp-mv-err">{err}</p> : null}
       <div className="dp-sheet-f"><button type="button" className="btn btn-primary" disabled={busy || !at} onClick={() => void go()} data-testid="dp-mv-go"><Clock size={15} aria-hidden="true" /> جابه‌جا کن به {faNum(at || '—')}</button>
         <button type="button" className="btn btn-ghost" onClick={onClose}>انصراف</button></div>

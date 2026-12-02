@@ -176,3 +176,13 @@ export function useSmcBots(enabled: boolean) {
     queryFn: () => smcApi<SmcBotsState>('/bots'),
   });
 }
+
+/** t1000 «کنترل پنل CRM»: GET/PUT/POST /sales-admin/panel-control*. Default auto-close OFF, panel open. */
+export type PanelView = {
+  ok: true; state: 'open' | 'closed_manual' | 'closed_auto'; stateFa: string; open: boolean; manualClosed: boolean; autoClose: boolean; closeTime: string; closeTimeFa: string;
+  autoSkippedToday: boolean; closedPlansToday: number; noteFa: string; last: { at: string; atFa: string | null; who: string | null; summary: string | null } | null;
+};
+export type PanelAct = PanelView & { message?: string; changed?: boolean; auditId?: number | null; view?: PanelView };
+export function usePanelControl() {
+  return useQuery({ queryKey: ['smc-panel'], retry: false, refetchInterval: 30_000, queryFn: () => smcApi<PanelView>('/panel-control') });
+}

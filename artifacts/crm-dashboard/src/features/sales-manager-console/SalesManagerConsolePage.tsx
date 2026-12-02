@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import './smc.css';
-import { smcApi, useSmcMe, useSmcState, useMergeState, useBaleState, useSmcBots, SECTION_IDS, type ApiError, type BaleState, type Docs, type FoldKey, type LiveTeam, type MergeState, type SectionId, type SmcBotsState, type SmcState, type TeamPreview } from './api';
+import { smcApi, usePanelControl, useSmcMe, useSmcState, useMergeState, useBaleState, useSmcBots, SECTION_IDS, type ApiError, type BaleState, type Docs, type FoldKey, type LiveTeam, type MergeState, type SectionId, type SmcBotsState, type SmcState, type TeamPreview } from './api';
 import { MergeContext, type MergeCtx } from './merge-ctx';
 import { MergeBanner, MergeDaily, MergeDiscipline, MergeDist, MergeModel } from './MergeBlocks';
 import { c, fa, I, Chip } from './ui';
@@ -18,8 +18,9 @@ import { AuditSection } from './sections/Audit';
 import { BaleSection } from './sections/Bale';
 import { BotsSection } from './sections/BotsEdit';
 import { VoiceSection, voiceModeFa } from './sections/Voice';
+import { PanelSection, panelSum } from './sections/Panel';
 
-type AnyId = SectionId | 'audit' | 'discipline' | 'bale' | 'voice' | 'bots';
+type AnyId = SectionId | 'audit' | 'discipline' | 'bale' | 'voice' | 'bots' | 'panel';
 const SECS_V11: [AnyId, string][] = [
   ['teams', 'تیم‌ها و کارشناس‌ها'], ['daily', 'لیست روزانه‌ی کارشناس‌ها'], ['access', 'دسترسی کارشناس‌ها'], ['valid', 'مدت اعتبار استعلام‌ها'],
   ['model', 'مدل چیدن لیست روزانه'], ['dist', 'تقسیم مشتری بین تیم‌ها و کارشناس‌ها'], ['steps', 'مراحل پرونده‌ی تسهیلات'], ['audit', 'تاریخچه‌ی تغییرات'],
@@ -31,7 +32,9 @@ const SECS_V12: [AnyId, string][] = [
 ];
 /** v1.3 (bale-voice-v1.3.md §2): eleven sections — Bale bots & messages and call-to-text before the history. */
 const SECS_V13: [AnyId, string][] = [...SECS_V12.slice(0, 8), ['bale', 'ربات‌های بله و پیام‌ها'], ['voice', 'تبدیل تماس به متن'], ['audit', 'تاریخچه‌ی تغییرات']];
-const isDoc = (id: AnyId): id is SectionId => id !== 'audit' && id !== 'discipline' && id !== 'bale' && id !== 'voice' && id !== 'bots';
+const isDoc = (id: AnyId): id is SectionId => id !== 'audit' && id !== 'discipline' && id !== 'bale' && id !== 'voice' && id !== 'bots' && id !== 'panel';
+/** t1000: «کنترل پنل CRM» is the first section of every version (manual close/open + auto-close, live and audited, no draft). */
+const PANEL_SEC: [AnyId, string] = ['panel', 'کنترل پنل CRM'];
 export type SectionProps<K extends SectionId> = {
   st: SmcState; doc: Docs[K]; docs: Docs; set: (next: Docs[K], changes?: number) => void; saveNow: () => Promise<void>;
 };
@@ -57,7 +60,8 @@ export default function SalesManagerConsolePage() {
 
 function Console({ st, m, bs, be, roles }: { st: SmcState; m: MergeState | null; bs: BaleState | null; be: SmcBotsState | null; roles?: string[] }) {
   const BASE_SECS = m && bs ? SECS_V13 : m ? SECS_V12 : SECS_V11;
-  const SECS: [AnyId, string][] = be && !bs ? [...BASE_SECS.slice(0, -1), ['bots', 'ربات‌ها'], BASE_SECS[BASE_SECS.length - 1]!] : BASE_SECS;
+  const SECS: [AnyId, string][] = [PANEL_SEC, ...(be && !bs ? [...BASE_SECS.slice(0, -1), ['bots', 'ربات‌ها'] as [AnyId, string], BASE_SECS[BASE_SECS.length - 1]!] : BASE_SECS)];
+  const pq = usePanelControl();
   const qc = useQueryClient();
   const [work, setWork] = useState<Partial<Docs>>({});
   const [chg, setChg] = useState<Partial<Record<SectionId, number>>>({});
@@ -66,12 +70,12 @@ function Console({ st, m, bs, be, roles }: { st: SmcState; m: MergeState | null;
   const initialOpen = useMemo(() => {
     const fromHash = /^#s-([a-z]+)$/.exec(location.hash)?.[1];
     const q = new URLSearchParams(location.search).get('open');
-    const base = (q ?? fromHash ?? 'teams').split(',').concat(fromHash && q ? [fromHash] : []);
+    const base = (q ?? fromHash ?? 'panel').split(',').concat(fromHash && q ? [fromHash] : []);
     if (bs && base.includes('bots')) base.push('bale');
     return new Set(base);
   }, []);
   const [open, setOpen] = useState<Set<string>>(initialOpen);
-  const [active, setActive] = useState<string>('teams');
+  const [active, setActive] = useState<string>('panel');
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -184,7 +188,7 @@ function Console({ st, m, bs, be, roles }: { st: SmcState; m: MergeState | null;
     const first = /^#s-([a-z]+)$/.exec(location.hash)?.[1] ?? [...initialOpen][0];
     if (!first) return;
     requestAnimationFrame(() => {
-      if (first !== 'teams') document.getElementById(`s-${first}`)?.scrollIntoView({ block: 'start' });
+      if (first !== 'panel') document.getElementById(`s-${first}`)?.scrollIntoView({ block: 'start' });
       scrollTabIntoRow(first);
     });
   }, [initialOpen]);
@@ -193,6 +197,7 @@ function Console({ st, m, bs, be, roles }: { st: SmcState; m: MergeState | null;
   const toggle = (id: string) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const props = <K extends SectionId>(s: K): SectionProps<K> => ({ st, doc: docOf(s), docs, set: (n, a) => set(s, n, a), saveNow: () => flush([s]) });
   const body: Record<AnyId, () => ReactElement> = {
+    panel: () => <PanelSection onToast={(msg, aid) => { setToast(msg); setUndoId(aid ?? null); }} />,
     teams: () => <TeamsSection {...props('teams')} />, daily: () => <DailySection {...props('daily')} />, access: () => <AccessSection {...props('access')} />,
     valid: () => <ValidSection {...props('valid')} />, model: () => <ModelSection {...props('model')} />, dist: () => <DistSection {...props('dist')} />,
     steps: () => <StepsSection {...props('steps')} />, audit: () => <AuditSection st={st} onReverted={() => { void qc.invalidateQueries({ queryKey: ['smc-merge'] }); return reload([]); }} />,
@@ -280,8 +285,8 @@ function Console({ st, m, bs, be, roles }: { st: SmcState; m: MergeState | null;
                 <header className={c('sh')}>
                   <button className={c('sh-tg')} type="button" aria-expanded={o} aria-controls={`b-${id}`} onClick={() => toggle(id)}>
                     <span className={c('sn')}>{fa(i + 1)}</span>
-                    <span className={c('stx')}><h2>{title}</h2><p>{id === 'discipline' ? (m ? disciplineSum(m) : '') : id === 'bale' ? (bs ? baleSum(bs) : '') : id === 'bots' ? (be ? botsSum(be) : '') : id === 'voice' ? (bs ? voiceSum(bs) : '') : st.sums[id as SectionId | 'audit']}</p></span>
-                    {d ? <Chip k="g">{fa(d)} تغییر ذخیره‌نشده</Chip> : !isDoc(id) ? (id === 'discipline' ? (m?.canWriteFolded ? <Chip k="ok">ذخیره‌شده</Chip> : <Chip k="lock">فقط نمایش</Chip>) : id === 'bale' || id === 'voice' || id === 'bots' ? <Chip k="ok">ذخیره‌شده</Chip> : null) : <Chip k="ok">ذخیره‌شده</Chip>}
+                    <span className={c('stx')}><h2>{title}</h2><p>{id === 'panel' ? (pq.data ? panelSum(pq.data.state, pq.data.autoClose, pq.data.closeTime) : '') : id === 'discipline' ? (m ? disciplineSum(m) : '') : id === 'bale' ? (bs ? baleSum(bs) : '') : id === 'bots' ? (be ? botsSum(be) : '') : id === 'voice' ? (bs ? voiceSum(bs) : '') : st.sums[id as SectionId | 'audit']}</p></span>
+                    {d ? <Chip k="g">{fa(d)} تغییر ذخیره‌نشده</Chip> : id === 'panel' ? (pq.data ? <Chip k={pq.data.open ? 'ok' : 'r'}>{pq.data.stateFa}</Chip> : null) : !isDoc(id) ? (id === 'discipline' ? (m?.canWriteFolded ? <Chip k="ok">ذخیره‌شده</Chip> : <Chip k="lock">فقط نمایش</Chip>) : id === 'bale' || id === 'voice' || id === 'bots' ? <Chip k="ok">ذخیره‌شده</Chip> : null) : <Chip k="ok">ذخیره‌شده</Chip>}
                     <I n="chev" cls="chev" />
                   </button>
                   {d ? (
