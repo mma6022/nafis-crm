@@ -1,3 +1,4 @@
+import { pcAfterAutoClose, pcAutoCloseMin, pcHm } from "./panel-control";
 import { noteText } from "./note-text";
 /**
  * FILES-61 «پرونده‌های من» تک‌کارتی (Mohammad 2026-10-28 10:23 Tehran, t113u). Behind flag.files_carousel (call_queue_settings, seeded '0').
@@ -296,7 +297,7 @@ export function fcAssistantPriority(a: Asst, dayIn: unknown, body: any, now = ne
   const today = fcToday(now);
   if (!isYmd(dayIn) || dayIn !== today) return err(422, "date_not_allowed", "فقط امروز.", { today });
   if (!isWorkDay(tParts(noonOf(today)))) return err(409, "holiday", "امروز تعطیل است.");
-  if (minOf(now) >= FC_CLOSE_MIN) return err(409, "after_close", "بعد از ساعت ۱۸ ترتیب امروز بسته است.");
+  if (pcAfterAutoClose(now)) return err(409, "after_close", `بعد از ساعت ${(pcHm(pcAutoCloseMin(now) ?? FC_CLOSE_MIN)).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)])} ترتیب امروز بسته است.`); // t1000: only while the manager turned auto-close ON
   const raw = body?.items;
   if (!Array.isArray(raw) || raw.length === 0) return err(422, "bad_type", "items باید آرایه‌ی غیرخالی باشد.", { field: "items" });
   if (raw.length > FC_ROWS_MAX) return err(422, "too_many_rows", "حداکثر ۲۰۰ ردیف.", { max: FC_ROWS_MAX });

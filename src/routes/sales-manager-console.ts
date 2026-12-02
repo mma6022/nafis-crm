@@ -15,6 +15,7 @@ import {
 } from "../lib/sales-manager-console";
 import { isFoldKey, samCanWriteFolded, samImport, samRevertTeam, samSaveFolded, samUndoFolded, samView, samWriteTeam } from "../lib/sales-admin-merge";
 import { isSabSection, sabCanWrite, sabConnectBot, sabOn, sabRequestTranscripts, sabVoiceView, sabSaveKey, sabSaveQuick, sabSetAi, sabSetMode, sabSetView, sabSetVoiceMode, sabState, sabUndo, startSabVoiceFeeder } from "../lib/sales-admin-bale";
+import { pcManualClose, pcManualOpen, pcSetAuto, pcView, PC_SECTION, type PcResult } from "../lib/panel-control";
 import { smcBotDisconnect, smcBotEditOn, smcBotEditSave, smcBotEditUndo, smcBotsView, smcBotTestSaved, smcBotTestToken } from "../lib/smc-bot-edit";
 
 const me = (res: Response) => res.locals.authUser as AuthUser | undefined;
@@ -70,6 +71,13 @@ router.get("/sales-admin/me", (_req, res) => {
   if (!samMerged()) return void res.json({ enabled: true, canManage: true, roleLabel, ...be });
   res.json({ enabled: true, canManage: true, roleLabel, merged: true, path: "/sales-admin", accessRoles: samAccessRoles(), ...(sabOn() ? { bale: true } : {}), ...be });
 });
+
+/* ---------------- t1000 «کنترل پنل CRM»: manual close/open + auto-close (smc_settings panel_control; default auto-close OFF, panel open) ---------------- */
+const pcSend = (res: Response, r: PcResult) => { if (!r.ok) return void res.status(r.status).json(r); res.json(r); };
+router.get("/sales-admin/panel-control", (_req, res) => { res.json({ ok: true, ...pcView(new Date()) }); });
+router.put("/sales-admin/panel-control/auto", (req, res) => { pcSend(res, pcSetAuto(me(res)!, req.body ?? {})); });
+router.post("/sales-admin/panel-control/close", (_req, res) => { pcSend(res, pcManualClose(me(res)!)); });
+router.post("/sales-admin/panel-control/open", (_req, res) => { pcSend(res, pcManualOpen(me(res)!)); });
 
 /* ---------------- admin bot edit in SMC (flag.smc_bot_edit_v1 + console flag; OFF -> 404) ---------------- */
 const botEditOff = (res: Response) => { if (smcBotEditOn()) return false; res.status(404).json({ error: "not_found" }); return true; };
@@ -283,6 +291,8 @@ router.get("/sales-admin/audit", (req, res) => {
 router.post("/sales-admin/audit/:id/revert", (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) return void res.status(400).json({ error: "bad_id" });
+  if (queryRow<{ section: string }>("SELECT section FROM smc_audit WHERE id=?", [id])?.section === PC_SECTION)
+    return void res.status(400).json({ error: "not_revertable", message: "این تغییر برگشت ندارد؛ از همان بخش «کنترل پنل CRM» دوباره تنظیم کن." });
   if (samMerged() && queryRow<{ section: string }>("SELECT section FROM smc_audit WHERE id=?", [id])?.section === "teams_live") {
     const t = samRevertTeam(me(res)!, id);
     if (!t.ok) return void res.status(t.status).json(t);
