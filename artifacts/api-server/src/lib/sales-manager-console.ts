@@ -125,7 +125,38 @@ export type TeamsDoc = { teams: Team[]; experts: Expert[]; moves?: Move[] };
 export type DailyOp = { op: "add" | "remove" | "move" | "restore"; expertId: string; date: string; customerId: number; blockIdx?: number; sort?: number; atTime?: string | null; toDate?: string | null; ref?: number };
 export type DailyDoc = { blocks: { global: Block[] | null; team: Record<string, Block[]>; expert: Record<string, Block[]> }; ops?: DailyOp[] };
 export type Level = "locked" | "own" | "team" | "all";
-export type AccessDoc = { policies: Record<string, { customers: Level; loan_files: Level }> };
+export type WriteLevel = "none" | "own" | "team" | "all";
+export type AccessPolicy = { customers: Level; loan_files: Level; customers_write?: WriteLevel; loan_files_write?: WriteLevel };
+export type AccessDoc = { policies: Record<string, AccessPolicy> };
+export const WRITE_LEVELS: WriteLevel[] = ["none", "own", "team", "all"];
+/** Missing write key defaults to "own" (today's behaviour). Write never exceeds view (locked view still allows own). */
+export function capWriteLevel(view: Level | string | undefined, write: WriteLevel | string | null | undefined): WriteLevel {
+  const v: Level = view === "locked" || view === "own" || view === "team" || view === "all" ? view : "own";
+  const requested: WriteLevel = write === "none" || write === "own" || write === "team" || write === "all" ? write : "own";
+  const rank: Record<string, number> = { none: 0, own: 1, team: 2, all: 3 };
+  const max: WriteLevel = v === "locked" ? "own" : v;
+  if (requested === "none") return "none";
+  return rank[requested] <= rank[max] ? requested : max;
+}
+export function allowedWriteLevels(view: Level): WriteLevel[] {
+  if (view === "all") return ["none", "own", "team", "all"];
+  if (view === "team") return ["none", "own", "team"];
+  return ["none", "own"]; // own or locked
+}
+export function normalizeAccessDoc(d: AccessDoc): AccessDoc {
+  const policies: AccessDoc["policies"] = {};
+  for (const [id, v] of Object.entries(d?.policies ?? {})) {
+    const customers = v?.customers;
+    const loan_files = v?.loan_files;
+    if (!customers || !loan_files) { policies[id] = v; continue; }
+    policies[id] = {
+      customers, loan_files,
+      customers_write: capWriteLevel(customers, v.customers_write),
+      loan_files_write: capWriteLevel(loan_files, v.loan_files_write),
+    };
+  }
+  return { policies };
+}
 export type Validity = { mode: "forever" | "hours"; hours: number };
 export type ValidDoc = { identity: Validity; credit: Validity; appliedAt?: { identity: string | null; credit: string | null } };
 export type Rule = { id: string; subject: string; op: string; value: unknown; outcome: string; outcomeValue?: unknown };
@@ -367,8 +398,12 @@ export function validateDaily(d: DailyDoc): VErr[] {
 export function validateAccess(d: AccessDoc): VErr[] {
   if (!d?.policies) return [{ section: "access", field: "doc", message: "داده‌ی دسترسی کامل نیست." }];
   const e: VErr[] = [];
-  for (const [k, v] of Object.entries(d.policies))
+  for (const [k, v] of Object.entries(d.policies)) {
     if (!LEVELS.includes(v?.customers) || !LEVELS.includes(v?.loan_files)) e.push({ section: "access", field: k, message: "سطح دسترسی معتبر نیست." });
+    for (const key of ["customers_write", "loan_files_write"] as const) {
+      if (v[key] != null && !WRITE_LEVELS.includes(v[key]!)) e.push({ section: "access", field: k, message: "سطح ویرایش معتبر نیست." });
+    }
+  }
   return e;
 }
 export function validateValid(d: ValidDoc): VErr[] {
@@ -489,6 +524,7 @@ export function planChips(): { key: string; name: string }[] {
 
 /* ---------------- summaries (full Persian sentences for the history) ---------------- */
 export const LEVEL_FA: Record<Level, string> = { locked: "قفل", own: "فقط خودش", team: "تیمش", all: "همه" };
+export const WRITE_LEVEL_FA: Record<WriteLevel, string> = { none: "فقط مشاهده", own: "فقط خودش", team: "تیمش", all: "همه" };
 export const validFa = (v: Validity) => v.mode === "forever" ? "همیشه معتبر"
   : v.hours === 24 * 7 ? "یک هفته" : v.hours === 24 * 30 ? "یک ماه" : v.hours === 24 * 365 ? "یک سال"
   : v.hours % 24 === 0 && v.hours > 24 ? `${fa(v.hours / 24)} روز` : `${fa(v.hours)} ساعت`;
@@ -523,8 +559,12 @@ export function summarize(section: Section, before: any, after: any): string[] {
     const b = before as AccessDoc, a = after as AccessDoc;
     for (const [id, v] of Object.entries(a.policies)) {
       const p = b.policies[id];
-      if (!p || p.customers !== v.customers) out.push(`${expertName(t, id)}، لیست مشتریان: ${LEVEL_FA[v.customers]}`);
-      if (!p || p.loan_files !== v.loan_files) out.push(`${expertName(t, id)}، پرونده‌ها: ${LEVEL_FA[v.loan_files]}`);
+      if (!p || p.customers !== v.customers) out.push(`${expertName(t, id)}، مشاهده مشتریان: ${LEVEL_FA[v.customers]}`);
+      if (!p || p.loan_files !== v.loan_files) out.push(`${expertName(t, id)}، مشاهده پرونده‌ها: ${LEVEL_FA[v.loan_files]}`);
+      const cw = capWriteLevel(v.customers, v.customers_write), pw = capWriteLevel(p?.customers, p?.customers_write);
+      if (!p || pw !== cw) out.push(`${expertName(t, id)}، ویرایش و یادداشت مشتریان: ${WRITE_LEVEL_FA[cw]}`);
+      const lw = capWriteLevel(v.loan_files, v.loan_files_write), plw = capWriteLevel(p?.loan_files, p?.loan_files_write);
+      if (!p || plw !== lw) out.push(`${expertName(t, id)}، ویرایش و یادداشت پرونده‌ها: ${WRITE_LEVEL_FA[lw]}`);
     }
   } else if (section === "valid") {
     const b = before as ValidDoc, a = after as ValidDoc;
@@ -636,6 +676,10 @@ function writeSection(section: Section, before: any, after: any, user: AuthUser,
     if (JSON.stringify(a.identity) !== JSON.stringify(b.identity)) appliedAt.identity = at;
     if (JSON.stringify(a.credit) !== JSON.stringify(b.credit)) appliedAt.credit = at;
     saveDoc("valid", { identity: a.identity, credit: a.credit, appliedAt }, user.id, at);
+    return;
+  }
+  if (section === "access") {
+    saveDoc("access", normalizeAccessDoc(after as AccessDoc), user.id, at);
     return;
   }
   if (section === "teams") {

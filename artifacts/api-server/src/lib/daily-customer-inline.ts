@@ -18,7 +18,7 @@
  *   WHERE key = 'flag.daily_customer_inline_v1' OR key LIKE 'flag.daily_customer_inline_v1.user.%';
  */
 import type { AuthUser } from "./auth";
-import { smcCanViewCustomer } from "./smc-access-scope";
+import { smcCanViewCustomer, smcCanEditCustomer } from "./smc-access-scope";
 import { crmDb, execute, queryRow, queryRows } from "./crm-db";
 import { dpToday } from "./daily-plan";
 import { callHistory, currentFileAnswers } from "./history-a";
@@ -133,14 +133,19 @@ export function dciDeniedBody(customerId: number): DciDenied {
   };
 }
 
-/** Experts with assigned scope (or any salesperson): own customers, or read-only "view" when granted by «مدیریت فروش». Managers/admins: any. */
-export function dciAccess(user: AuthUser, customerId: number): "own" | "manager" | "view" | "denied" | "missing" {
+/** Experts with assigned scope (or any salesperson): own customers, "edit" when write is granted on a teammate/all, or read-only "view" (including write=none on own). Managers/admins: any. */
+export function dciAccess(user: AuthUser, customerId: number): "own" | "manager" | "view" | "edit" | "denied" | "missing" {
   const meta = dciCustomerMeta(customerId);
   if (!meta) return "missing";
   if (dciIsManager(user)) return "manager";
-  if (dciOwnsCustomer(user, customerId)) return "own";
+  const edit = smcCanEditCustomer(user, customerId, "customers");
+  if (dciOwnsCustomer(user, customerId)) return edit === false ? "view" : "own";
+  if (edit === true) return "edit";
   if (smcCanViewCustomer(user, customerId, "customers")) return "view";
   return "denied";
+}
+export function dciCanEdit(access: string): boolean {
+  return access === "own" || access === "manager" || access === "edit";
 }
 
 const FA = "۰۱۲۳۴۵۶۷۸۹";
@@ -605,6 +610,7 @@ export function dciBoard(user: AuthUser, customerId: number, task?: string | nul
   let file: ReturnType<typeof currentFileAnswers> = { answers: null, source: null, at: null, by: null, firstCall: null };
   try { file = currentFileAnswers(customerId); } catch { /* no file answers */ }
   const first = !file.answers || file.firstCall == null;
+  const canEdit = dciCanEdit(access);
   const canPromote = access === "own" || dciIsManager(user);
   const canEditPriorityStatus = psFlagOn(user.id) && canPromote;
   const cases = dciCases(customerId, { includeCancelled: canEditPriorityStatus });
@@ -614,6 +620,7 @@ export function dciBoard(user: AuthUser, customerId: number, task?: string | nul
   const guar = guarantorOf(customerId);
   return {
     access,
+    canEdit,
     hasExtension: dciHasExtension(user.id),
     canPromote,
     canEditPriorityStatus,

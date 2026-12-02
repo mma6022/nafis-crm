@@ -5019,6 +5019,12 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/CallLog"
+            canEdit:
+              type: boolean
+              description: "t997: server-computed write right for this viewer (manager-set «ویرایش و یادداشت» scope). Missing = today's behaviour."
+            access:
+              type: string
+              enum: [own, view, edit]
     CustomerVerificationCheck:
       type: object
       required: [ok]

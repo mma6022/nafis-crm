@@ -16,6 +16,7 @@
  * (el_incoming_log — the query is stored only as an HMAC hash, never raw). SEARCH-C: another expert's customer (full number only) → customer name +
  * owner name; the owner gets a CRM bell + a top Today item «تماس با مشتری ارجاعی» only when the caller presses «ارجاع» (no SMS, no Bale, nothing to the customer).
  */
+import type { AuthUser } from "./auth";
 import { cpOn } from "./credit-panel";
 import { paOn } from "./plan-advisor";
 import { vcFlagOn } from "./voip-call";
@@ -37,7 +38,7 @@ import { csOn } from "./call-summary-fields-core";
 import { sf480OpenLists } from "./sales-fixes-480000";
 import { psFlagOn, psIsStatusPriorityOnlyBody } from "./sales-experts-priority-status";
 import { bvaCanAccessSalesperson } from "./bale-view-as";
-import { smcAccessScope, smcCanViewCustomer } from "./smc-access-scope";
+import { smcAccessScope, smcCanViewCustomer, smcCanEditCustomer, smcCanEditLoanFile } from "./smc-access-scope";
 const csOnSafe = (id: number) => { try { return csOn(id); } catch { return false; } };
 
 export const EL_FLAG_KEY = "flag.expert_lockdown";
@@ -235,6 +236,19 @@ const idsOf = (req: Request): number[] => {
 };
 const deny = (res: Response, error: string, message: string) => void res.status(403).json({ error, message });
 
+function smcWriteAllowed(user: U, customerId: number, path: string): boolean | null {
+  const u = user as unknown as AuthUser;
+  const viaCust = smcCanEditCustomer(u, customerId, "customers");
+  if (viaCust === false) return false;
+  if (viaCust === true) return true;
+  const mid = path.match(/\/loan-applications\/(\d+)/);
+  if (mid) {
+    const viaLoan = smcCanEditLoanFile(u, Number(mid[1]));
+    if (viaLoan === false) return false;
+    if (viaLoan === true) return true;
+  }
+  return viaCust;
+}
 export function expertLockdownGuard(req: Request, res: Response, next: NextFunction): void {
   const u = res.locals.authUser as U | undefined;
   if (!elTarget(u)) { next(); return; }            // everybody else: no DB read, no change
@@ -255,7 +269,10 @@ export function expertLockdownGuard(req: Request, res: Response, next: NextFunct
   if (ctIds) {
     for (const id of ctIds) {
       const smcView = isRead && (smcCanViewCustomer(u!, id, "customers") || (isMcCaseRead && smcCanViewCustomer(u!, id, "loan_files")));
-      if (!elCustomerAccess(u!, id) && !elOwnCustomer(u!, id) && !smcView)
+      const smcWrite = isRead ? null : smcWriteAllowed(u!, id, path);
+      if (!isRead && smcWrite === false)
+        return deny(res, "expert_lockdown_customer", "این پرونده برای شما فقط مشاهده است.");
+      if (!elCustomerAccess(u!, id) && !elOwnCustomer(u!, id) && !smcView && smcWrite !== true)
         return deny(res, "expert_lockdown_customer", "این مشتری فعلاً برای شما باز نیست (فقط مشتری‌های «کارهای امروز»، پرونده‌های خودت یا «تماس ورودی»).");
     }
     next(); return;
@@ -312,7 +329,12 @@ export function expertLockdownGuard(req: Request, res: Response, next: NextFunct
   if ((customerRoute || customerWrite) && !ids.length) return deny(res, "expert_lockdown", "این بخش فعلاً برای شما بسته است.");
   for (const id of ids) {
     const smcView = isRead && (smcCanViewCustomer(u!, id, "customers") || (/^\/customers\/\d+\/identity-documents/.test(path) && smcCanViewCustomer(u!, id, "loan_files")));
-    if (!elCustomerAccess(u!, id) && !(ownLevel && elOwnCustomer(u!, id)) && !smcView && !(req.method === "POST" && path === "/calls" && elMustReminderCustomer(u!, id))) {
+    const smcWrite = isRead ? null : smcWriteAllowed(u!, id, path);
+    if (!isRead && smcWrite === false) {
+      if (process.env.EL_TRACE === "1") console.warn(`[expert-lockdown] deny-write ${req.method} ${path}`);
+      return deny(res, "expert_lockdown_customer", "این پرونده برای شما فقط مشاهده است.");
+    }
+    if (!elCustomerAccess(u!, id) && !(ownLevel && elOwnCustomer(u!, id)) && !smcView && smcWrite !== true && !(req.method === "POST" && path === "/calls" && elMustReminderCustomer(u!, id))) {
       if (process.env.EL_TRACE === "1") console.warn(`[expert-lockdown] deny-customer ${req.method} ${path}`);
       return deny(res, "expert_lockdown_customer", "این مشتری فعلاً برای شما باز نیست (فقط مشتری‌های «کارهای امروز»، پرونده‌های خودت یا «تماس ورودی»).");
     }

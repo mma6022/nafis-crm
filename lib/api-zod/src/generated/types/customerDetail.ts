@@ -10,4 +10,6 @@ import type { Customer } from './customer';
 
 export type CustomerDetail = Customer & {
   activity: CallLog[];
+  canEdit?: boolean;
+  access?: 'own' | 'view' | 'edit';
 };

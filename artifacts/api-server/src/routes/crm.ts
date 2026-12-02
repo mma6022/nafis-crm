@@ -1,6 +1,6 @@
 import { registrarCanTag } from "../lib/registrar-view";
 import { bvaAssignedOwnerClause, bvaSalespersonIds } from "../lib/bale-view-as";
-import { smcAccessScope, smcAssignedOwnerClause, smcCanViewSalesperson } from "../lib/smc-access-scope";
+import { smcAccessScope, smcAssignedOwnerClause, smcCanViewSalesperson, smcCanEditCustomer, customerFileAccess } from "../lib/smc-access-scope";
 import { cpkOn, cpkNextReminderAt } from "../lib/customers-priority-kanban";
 import { perfCacheGetOrSet, perfCacheInvalidate } from "../lib/perf-poll-cache";
 import { caseChoiceErrorBody, mcFlagOn, resolveCaseLink } from "../lib/multi-case";
@@ -402,6 +402,11 @@ function customerOwnerOrAdmin(customerId: number, user: AuthUser): boolean {
       "SELECT id FROM customers WHERE id=? AND merged_into_customer_id IS NULL",
       [customerId],
     ));
+  }
+  const smcEdit = smcCanEditCustomer(user, customerId, "customers");
+  if (smcEdit === false) return false;
+  if (smcEdit === true) {
+    return Boolean(queryRow("SELECT id FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [customerId]));
   }
   if (user.customerScope === "assigned") {
     if (user.salespersonId == null) return false;
@@ -1529,6 +1534,28 @@ export function getCustomer(id: number, user?: AuthUser, includeArchivedReadOnly
   return row ? customerFromRow(row) : undefined;
 }
 
+/** Writes the manager may grant (edit, notes, calls, reminders, credit). Honours write=none even on own customers; widens to team/all when granted. */
+export function getCustomerWrite(id: number, user?: AuthUser, includeArchivedReadOnly = false) {
+  if (user) {
+    const edit = smcCanEditCustomer(user, id, "customers");
+    if (edit === false) return undefined;
+    if (edit === true) return getCustomer(id, user, includeArchivedReadOnly, true);
+  }
+  return getCustomer(id, user, includeArchivedReadOnly, false);
+}
+
+/** Transfer / delete / owner-change: do not widen to team/all, but still block explicit write "none". */
+export function getCustomerOwnWrite(id: number, user?: AuthUser, includeArchivedReadOnly = false) {
+  if (user && smcCanEditCustomer(user, id, "customers") === false) return undefined;
+  return getCustomer(id, user, includeArchivedReadOnly, false);
+}
+
+export function customerAccessFields(user: AuthUser | undefined, customerId: number) {
+  if (!user) return { canEdit: false, access: "view" as const };
+  const a = customerFileAccess(user, customerId, "customers");
+  return { canEdit: a.canEdit, access: a.access ?? "view" as const };
+}
+
 type AllocationProgramItemRow = {
   salesperson_id: number;
   salesperson_name: string;
@@ -2254,6 +2281,7 @@ router.get(
       siteLead: activeSiteLeads([parsed.data.id]).get(parsed.data.id) ?? null,
       topOfList: (() => { const t = topOfList().find((x) => x.customerId === parsed.data.id); return t ? { kind: t.kind, startedAt: t.startedAt, dueAt: t.dueAt, windowNow: t.windowNow } : null; })(),
       siteLeadRequests: siteLeadHistory(parsed.data.id),
+      ...customerAccessFields(res.locals.authUser as AuthUser, parsed.data.id),
     });
   },
 );
@@ -2458,11 +2486,11 @@ router.post(
     const params = CreateManualVerificationRequestParams.safeParse(req.params);
     if (!params.success) { res.status(400).json({ error: params.error.message }); return; }
     const user = res.locals.authUser as AuthUser;
-    if (!getCustomer(params.data.id, user)) { res.status(404).json({ error: "Customer not found" }); return; }
+    if (!getCustomerWrite(params.data.id, user)) { res.status(404).json({ error: "Customer not found" }); return; }
     const now = new Date().toISOString();
     try {
       const result = runTransaction((): { kind: "created" | "existing" | "verified" | "ineligible" | "not_found"; id?: number } => {
-        if (!getCustomer(params.data.id, user)) return { kind: "not_found" };
+        if (!getCustomerWrite(params.data.id, user)) return { kind: "not_found" };
         const customer = manualCustomer(params.data.id);
         if (!customer) return { kind: "not_found" };
         const event = latestVerificationEvent(customer.id);
@@ -2838,7 +2866,7 @@ router.post(
     const params = GetCustomerParams.safeParse(req.params);
     if (!params.success) { res.status(400).json({ error: params.error.message }); return; }
     const user = res.locals.authUser as AuthUser;
-    const customer = getCustomer(params.data.id, user);
+    const customer = getCustomerWrite(params.data.id, user);
     if (!customer) { res.status(404).json({ error: "Customer not found" }); return; }
     const attemptCustomer = manualCustomer(params.data.id);
     if (!attemptCustomer) { res.status(404).json({ error: "Customer not found" }); return; }
@@ -3106,7 +3134,7 @@ const customerPatchHandler = (req: express.Request, res: express.Response): void
       res.status(400).json({ error: "Salesperson does not exist" });
       return;
     }
-    const existingCustomer = getCustomer(params.data.id, user);
+    const existingCustomer = getCustomerWrite(params.data.id, user);
     if (!existingCustomer) {
       res.status(404).json({ error: "Customer not found" });
       return;
@@ -3403,7 +3431,7 @@ const customerPatchHandler = (req: express.Request, res: express.Response): void
       }
     }
     // After an auto-transfer an assigned-scope expert no longer sees the customer; answer with the saved record once.
-    const customer = nonP1Moved ? getCustomer(params.data.id) : getCustomer(params.data.id, user);
+    const customer = nonP1Moved ? getCustomer(params.data.id) : (getCustomer(params.data.id, user, false, true) ?? getCustomer(params.data.id));
     if (!customer) {
       res.status(404).json({ error: "Customer not found" });
       return;
@@ -3588,7 +3616,7 @@ router.delete(
       return;
     }
     const user = res.locals.authUser as AuthUser;
-    const customer = getCustomer(parsed.data.id, user);
+    const customer = getCustomerOwnWrite(parsed.data.id, user);
     if (!customer) {
       res.status(404).json({ error: "Customer not found" });
       return;
@@ -3789,11 +3817,11 @@ router.post(
   (req, res): void => {
     const id = Number(req.params.id);
     const user = res.locals.authUser as AuthUser;
-    if (!Number.isInteger(id) || id <= 0 || !getCustomer(id, user)) { res.status(404).json({ error: "Customer not found" }); return; }
+    if (!Number.isInteger(id) || id <= 0 || !getCustomerWrite(id, user)) { res.status(404).json({ error: "Customer not found" }); return; }
     const current = queryRow<{ phone: string; national_code: string | null; postal_code: string | null; birth_date_jalali: string | null; salesperson_id: number | null }>(
       "SELECT phone,national_code,postal_code,birth_date_jalali,salesperson_id FROM customers WHERE id=?", [id]);
     if (!current) { res.status(404).json({ error: "Customer not found" }); return; }
-    if (!canActOnCustomerProfile(user, current.salesperson_id, isAdminRole)) {
+    if (!canActOnCustomerProfile(user, current.salesperson_id, isAdminRole, id)) {
       res.status(403).json({ error: "اعتبارسنجی سریع فقط برای کارشناس همین مشتری، ثبت‌نام‌کننده و مدیر فعال است." }); return;
     }
     const body = (req.body ?? {}) as { nationalCode?: unknown; confirmReplace?: unknown };
@@ -3878,7 +3906,7 @@ router.get("/credit-panel/customers/:id", cpGate, requirePermission("customers.c
 router.post("/credit-panel/customers/:id/inquiry", cpGate, requirePermission("customers.credit_check"), async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   const user = res.locals.authUser as AuthUser;
-  if (!Number.isInteger(id) || id <= 0 || !getCustomer(id, user)) { res.status(404).json({ error: "Customer not found" }); return; }
+  if (!Number.isInteger(id) || id <= 0 || !getCustomerWrite(id, user)) { res.status(404).json({ error: "Customer not found" }); return; }
   const body = (req.body ?? {}) as { confirmFresh?: unknown; only?: unknown };
   const only = Array.isArray(body.only) ? body.only.filter((x): x is CpPart => (CP_PARTS as readonly string[]).includes(String(x))) : undefined;
   const facts = cpCustomerFacts(id);
@@ -3894,11 +3922,11 @@ router.post("/credit-panel/customers/:id/inquiry", cpGate, requirePermission("cu
 router.post("/credit-panel/customers/:id/birth-date", cpGate, requirePermission("calls.create"), (req, res): void => {
   const id = Number(req.params.id);
   const user = res.locals.authUser as AuthUser;
-  if (!Number.isInteger(id) || id <= 0 || !getCustomer(id, user)) { res.status(404).json({ error: "Customer not found" }); return; }
+  if (!Number.isInteger(id) || id <= 0 || !getCustomerWrite(id, user)) { res.status(404).json({ error: "Customer not found" }); return; }
   const current = queryRow<{ phone: string; national_code: string | null; postal_code: string | null; birth_date_jalali: string | null; salesperson_id: number | null }>(
     "SELECT phone,national_code,postal_code,birth_date_jalali,salesperson_id FROM customers WHERE id=?", [id]);
   if (!current) { res.status(404).json({ error: "Customer not found" }); return; }
-  if (!canActOnCustomerProfile(user, current.salesperson_id, isAdminRole)) {
+  if (!canActOnCustomerProfile(user, current.salesperson_id, isAdminRole, id)) {
     res.status(403).json({ error: "اعتبارسنجی سریع فقط برای کارشناس همین مشتری، ثبت‌نام‌کننده و مدیر فعال است." }); return;
   }
   const body = (req.body ?? {}) as { birthDateJalali?: unknown; confirmReplace?: unknown };
@@ -3951,11 +3979,11 @@ router.post(
       res.status(400).json({ error: "اطلاعات استعلام معتبر نیست." });
       return;
     }
-    if (!getCustomer(params.data.id, user)) {
+    if (!getCustomerWrite(params.data.id, user)) {
       res.status(404).json({ error: "Customer not found" });
       return;
     }
-    const customer = getCustomer(params.data.id, user)!;
+    const customer = getCustomerWrite(params.data.id, user)!;
     const mobile = ics24.normalizeMobile(
       body.data.mobileNumber || customer.phone,
     );
@@ -4115,7 +4143,7 @@ router.post(
       res.status(400).json({ error: "رمز یک‌بارمصرف معتبر نیست." });
       return;
     }
-    if (!getCustomer(params.data.id, user)) {
+    if (!getCustomerWrite(params.data.id, user)) {
       res.status(404).json({ error: "Customer not found" });
       return;
     }
@@ -4181,7 +4209,7 @@ router.post(
   async (req, res): Promise<void> => {
     const params = RenewCustomerCreditCheckOtpParams.safeParse(req.params);
     const user = res.locals.authUser as AuthUser;
-    if (!params.success || !getCustomer(params.data.id, user)) {
+    if (!params.success || !getCustomerWrite(params.data.id, user)) {
       res.status(404).json({ error: "Customer not found" });
       return;
     }
@@ -4242,7 +4270,7 @@ router.post(
   async (req, res): Promise<void> => {
     const params = RefreshCustomerCreditCheckStatusParams.safeParse(req.params);
     const user = res.locals.authUser as AuthUser;
-    if (!params.success || !getCustomer(params.data.id, user)) {
+    if (!params.success || !getCustomerWrite(params.data.id, user)) {
       res.status(404).json({ error: "Customer not found" });
       return;
     }
@@ -4309,11 +4337,11 @@ router.post(
       res.status(400).json({ error: "اطلاعات استعلام معتبر نیست." });
       return;
     }
-    if (!getCustomer(params.data.id, user)) {
+    if (!getCustomerWrite(params.data.id, user)) {
       res.status(404).json({ error: "Customer not found" });
       return;
     }
-    const customer = getCustomer(params.data.id, user)!;
+    const customer = getCustomerWrite(params.data.id, user)!;
     // instant-credit-check v1: the call form sends source + consent; the tick is required there (Armita v1.0.3 §4د).
     const rawBody = (req.body ?? {}) as { source?: unknown; consent?: unknown };
     const creditSource = "call_form" as const;
@@ -4480,7 +4508,7 @@ router.post(
       res.status(400).json({ error: "رمز یک‌بارمصرف معتبر نیست." });
       return;
     }
-    if (!getCustomer(params.data.id, user)) {
+    if (!getCustomerWrite(params.data.id, user)) {
       res.status(404).json({ error: "Customer not found" });
       return;
     }
@@ -4550,7 +4578,7 @@ router.post(
   async (req, res): Promise<void> => {
     const params = RenewCustomerCreditCheckOtpParams.safeParse(req.params);
     const user = res.locals.authUser as AuthUser;
-    if (!params.success || !getCustomer(params.data.id, user)) {
+    if (!params.success || !getCustomerWrite(params.data.id, user)) {
       res.status(404).json({ error: "Customer not found" });
       return;
     }
@@ -4623,7 +4651,7 @@ router.post(
   async (req, res): Promise<void> => {
     const params = RefreshCustomerCreditCheckStatusParams.safeParse(req.params);
     const user = res.locals.authUser as AuthUser;
-    if (!params.success || !getCustomer(params.data.id, user)) {
+    if (!params.success || !getCustomerWrite(params.data.id, user)) {
       res.status(404).json({ error: "Customer not found" });
       return;
     }
@@ -4951,7 +4979,7 @@ router.post(
       return;
     }
     if (parsed.data.customerId != null) {
-      const customer = getCustomer(parsed.data.customerId, user);
+      const customer = getCustomerWrite(parsed.data.customerId, user);
       if (!customer) {
         res.status(404).json({ error: "Customer not found" });
         return;
@@ -5230,7 +5258,7 @@ router.post("/calls", requirePermission("calls.create"), (req, res): void => {
   }
   body.expertNotes = String(body.expertNotes).trim();
   const user = res.locals.authUser as AuthUser;
-  if (!getCustomer(body.customerId, user)) {
+  if (!getCustomerWrite(body.customerId, user)) {
     res.status(404).json({ error: "Customer not found" });
     return;
   }
@@ -5612,7 +5640,7 @@ router.post(
     }
     const body = parsed.data as Record<string, unknown>;
     if (
-      !getCustomer(Number(body.customerId), res.locals.authUser as AuthUser)
+      !getCustomerWrite(Number(body.customerId), res.locals.authUser as AuthUser)
     ) {
       res.status(404).json({ error: "Customer not found" });
       return;
@@ -5723,7 +5751,7 @@ router.patch(
     }
     if (
       parsed.data.customerId !== undefined &&
-      !getCustomer(parsed.data.customerId, user)
+      !getCustomerWrite(parsed.data.customerId, user)
     ) {
       res.status(404).json({ error: "Customer not found" });
       return;

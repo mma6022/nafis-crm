@@ -5,7 +5,7 @@
 import { Router, type IRouter, type Response } from "express";
 import { requirePermission } from "../lib/access-control";
 import type { AuthUser } from "../lib/auth";
-import { getCustomer } from "./crm";
+import { getCustomer, getCustomerWrite, getCustomerOwnWrite } from "./crm";
 import { queryRow, runImmediateTransaction } from "../lib/crm-db";
 import { dpAfterCommit, dpAfterFirstCallForm } from "../lib/daily-plan";
 import {
@@ -101,6 +101,7 @@ function upgrade(req: { params: { id?: string }; body?: { note?: unknown; reason
   if (!id) { res.status(400).json({ error: "Invalid customer id" }); return; }
   if (req.body?.level != null && Number(req.body.level) !== 1) { res.status(400).json({ error: "فقط ارتقا به اولویت ۱ پشتیبانی می‌شود." }); return; }
   const actor = actorOf(res);
+  if (!getCustomerOwnWrite(id, res.locals.authUser as AuthUser)) { res.status(404).json({ error: "Customer not found" }); return; }
   // HISTORY-A: short reason (≤80) is mandatory for everybody but an admin; recorded in the timeline + customer_priority_history.
   const r = upgradeReasonOf(req.body, actor);
   if ("error" in r) { res.status(400).json({ error: r.error, reasonMax: HX_REASON_MAX }); return; }
@@ -141,7 +142,9 @@ router.get("/customers/:id/file-card", requirePermission("customers.view"), (req
 });
 /** HISTORY-A v1.2: «ذخیره‌ی پرونده» — answers only; never priority/owner/status, no call row, no message. */
 router.post("/customers/:id/file-card", requirePermission("customers.update"), (req, res): void => {
-  const id = hxScope(req, res); if (id == null) return;
+  const id = customerId(req.params.id);
+  if (!id || !getCustomerWrite(id, res.locals.authUser as AuthUser)) { res.status(404).json({ error: "Customer not found" }); return; }
+  if (!hxCanSee(actorOf(res))) { res.status(403).json({ error: "history_a_scope" }); return; }
   try {
     if (req.body?.formVersion === 20 || req.body?.dossier) {
       saveDossier(id, actorOf(res), req.body?.dossier ?? req.body?.answers, new Date(), { final: req.body?.final === true });
@@ -178,7 +181,7 @@ router.post("/customers/:id/team-sales/qualify/preview", requirePermission("cust
   const answers = answersOf(req.body);
   if (!id || !answers) { res.status(400).json({ error: "Invalid request" }); return; }
   if (!getTeamSalesConfig().enabled) { res.status(404).json({ error: "Team sales is not enabled" }); return; }
-  if (!getCustomer(id, res.locals.authUser as AuthUser)) { res.status(404).json({ error: "Customer not found" }); return; }
+  if (!getCustomerWrite(id, res.locals.authUser as AuthUser)) { res.status(404).json({ error: "Customer not found" }); return; }
   try { res.json(previewQualification(id, answers, new Date(), (res.locals.authUser as AuthUser).id)); } catch (e) { fail(res, e); }
 });
 
@@ -188,7 +191,7 @@ router.post("/customers/:id/team-sales/qualify/plans", requirePermission("custom
   const answers = answersOf(req.body);
   if (!id || !answers) { res.status(400).json({ error: "Invalid request" }); return; }
   if (!getTeamSalesConfig().enabled) { res.status(404).json({ error: "Team sales is not enabled" }); return; }
-  if (!getCustomer(id, res.locals.authUser as AuthUser)) { res.status(404).json({ error: "Customer not found" }); return; }
+  if (!getCustomerWrite(id, res.locals.authUser as AuthUser)) { res.status(404).json({ error: "Customer not found" }); return; }
   try { res.json(planOptions(id, answers, new Date(), (res.locals.authUser as AuthUser).id)); } catch (e) { fail(res, e); }
 });
 
@@ -196,6 +199,7 @@ router.post("/customers/:id/team-sales/qualify", requirePermission("calls.create
   const id = customerId(req.params.id);
   const answers = answersOf(req.body);
   if (!id || !answers) { res.status(400).json({ error: "Invalid request" }); return; }
+  if (!getCustomerWrite(id, res.locals.authUser as AuthUser)) { res.status(404).json({ error: "Customer not found" }); return; }
   const note = typeof req.body?.note === "string" ? req.body.note : "";
   const selectedPlans = req.body?.selectedPlans ?? null;
   const noPlanNote = req.body?.noPlanNote ?? null;
@@ -229,7 +233,7 @@ router.post("/customers/:id/team-sales/first-call/edit", requirePermission("cust
   const id = customerId(req.params.id);
   const answers = answersOf(req.body);
   if (!id || !answers) { res.status(400).json({ error: "Invalid request" }); return; }
-  if (!getCustomer(id, res.locals.authUser as AuthUser)) { res.status(404).json({ error: "Customer not found" }); return; }
+  if (!getCustomerWrite(id, res.locals.authUser as AuthUser)) { res.status(404).json({ error: "Customer not found" }); return; }
   const note = typeof req.body?.note === "string" ? req.body.note : "";
   try {
     const out = withTransferOverride(req.body?.transferOverrideReason, () => editFirstCall(id, actorOf(res), answers, note, { selectedPlans: req.body?.selectedPlans ?? null,
@@ -254,19 +258,21 @@ router.get("/team-sales/cities", requirePermission("customers.view"), (req, res)
  * View: anyone who can see the customer (existing scoping). Edit: admin / registrar / the customer's own salesperson;
  * an edit is a new version (the old one stays) with the editor and the changed fields.
  */
-function consultAccess(res: Response, raw: unknown, allowSmcView = false) {
+function consultAccess(res: Response, raw: unknown, allowSmcView = false, forWrite = false) {
   const id = customerId(raw);
   const user = res.locals.authUser as AuthUser;
-  if (!id || !getCustomer(id, user, false, allowSmcView)) { res.status(404).json({ error: "Customer not found" }); return null; }
+  if (!id) { res.status(404).json({ error: "Customer not found" }); return null; }
+  const ok = forWrite ? getCustomerWrite(id, user) : getCustomer(id, user, false, allowSmcView);
+  if (!ok) { res.status(404).json({ error: "Customer not found" }); return null; }
   const sp = queryRow<{ salesperson_id: number | null }>("SELECT salesperson_id FROM customers WHERE id=?", [id])?.salesperson_id ?? null;
-  return { id, user, canEdit: canActOnCustomerProfile(user, sp, isAdminRole) };
+  return { id, user, canEdit: canActOnCustomerProfile(user, sp, isAdminRole, id) };
 }
 router.get("/customers/:id/consult-profile", requirePermission("customers.view"), (req, res): void => {
   const a = consultAccess(res, req.params.id, true); if (!a) return;
   res.json({ ...consultProfile(a.id), canEdit: a.canEdit });
 });
 router.patch("/customers/:id/consult-profile", requirePermission("customers.view"), (req, res): void => {
-  const a = consultAccess(res, req.params.id); if (!a) return;
+  const a = consultAccess(res, req.params.id, false, true); if (!a) return;
   if (!a.canEdit) { res.status(403).json({ error: "ویرایش اطلاعات مشاوره فقط برای کارشناس همین مشتری، ثبت‌نام‌کننده و مدیر است." }); return; }
   const patch = (req.body as { changes?: unknown } | null)?.changes;
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) { res.status(400).json({ error: "تغییرات معتبر نیست." }); return; }

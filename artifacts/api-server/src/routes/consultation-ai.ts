@@ -18,7 +18,7 @@ import { execute, executeChanges, queryRow, queryRows } from "../lib/crm-db";
 import { invokeConsultationModel } from "../lib/consultation-engine";
 import { type AuthUser } from "../lib/auth";
 import { requirePermission } from "../lib/access-control";
-import { getCustomer } from "./crm";
+import { getCustomer, getCustomerWrite } from "./crm";
 import { customerAdviceLeakReasons } from "../lib/customer-advice-filter";
 
 const router: IRouter = Router();
@@ -66,7 +66,7 @@ function ownedConversation(id: number, user: AuthUser) {
 }
 
 function contextFor(customerId: number, user: AuthUser, customerFacing = false) {
-  const customer = getCustomer(customerId, user);
+  const customer = getCustomerWrite(customerId, user);
   if (!customer) throw new Error("CUSTOMER_NOT_FOUND");
   const consultation = queryRow<Record<string, unknown>>("SELECT * FROM consultation_forms WHERE customer_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1", [customerId]);
   const consultationContext = consultation
@@ -146,7 +146,7 @@ router.get("/consultation-ai/conversations", requirePermission("consultation_ai.
   const parsed = ListConsultationAiConversationsQueryParams.safeParse(req.query);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
   const user = res.locals.authUser as AuthUser;
-  if (!getCustomer(parsed.data.customerId, user)) { res.status(404).json({ error: "Customer not found" }); return; }
+  if (!getCustomer(parsed.data.customerId, user, false, true)) { res.status(404).json({ error: "Customer not found" }); return; }
   const rows = queryRows<Conversation>("SELECT id, customer_id, title, created_at, updated_at FROM consultation_ai_conversations WHERE customer_id = ? AND user_id = ? ORDER BY updated_at DESC LIMIT 50", [parsed.data.customerId, user.id]);
   res.json(ListConsultationAiConversationsResponse.parse(rows.map(conversationResponse)));
 });
@@ -155,7 +155,7 @@ router.post("/consultation-ai/conversations", requirePermission("consultation_ai
   const parsed = CreateConsultationAiConversationBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
   const user = res.locals.authUser as AuthUser;
-  if (!getCustomer(parsed.data.customerId, user)) { res.status(404).json({ error: "Customer not found" }); return; }
+  if (!getCustomerWrite(parsed.data.customerId, user)) { res.status(404).json({ error: "Customer not found" }); return; }
   const now = new Date().toISOString();
   const id = execute("INSERT INTO consultation_ai_conversations (customer_id, user_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", [parsed.data.customerId, user.id, parsed.data.title ?? "مشاوره هوشمند", now, now]);
   const row = queryRow<Conversation>("SELECT id, customer_id, title, created_at, updated_at FROM consultation_ai_conversations WHERE id = ?", [id]);
@@ -167,7 +167,7 @@ router.get("/consultation-ai/conversations/:id/messages", requirePermission("con
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
   const user = res.locals.authUser as AuthUser;
   const conversation = ownedConversation(parsed.data.id, user);
-  if (!conversation || !getCustomer(conversation.customer_id, user)) { res.status(404).json({ error: "Conversation not found" }); return; }
+  if (!conversation || !getCustomer(conversation.customer_id, user, false, true)) { res.status(404).json({ error: "Conversation not found" }); return; }
   const rows = queryRows<Message>("SELECT id, conversation_id, role, content, created_at FROM consultation_ai_messages WHERE conversation_id = ? ORDER BY created_at, id LIMIT 100", [parsed.data.id]);
   res.json(ListConsultationAiMessagesResponse.parse(rows.map(messageResponse)));
 });
@@ -178,7 +178,7 @@ router.post("/consultation-ai/conversations/:id/messages", requirePermission("co
   if (!params.success || !parsed.success) { res.status(400).json({ error: !params.success ? params.error?.message : parsed.error?.message }); return; }
   const user = res.locals.authUser as AuthUser;
   const conversation = ownedConversation(params.data.id, user);
-  if (!conversation || !getCustomer(conversation.customer_id, user)) { res.status(404).json({ error: "Conversation not found" }); return; }
+  if (!conversation || !getCustomerWrite(conversation.customer_id, user)) { res.status(404).json({ error: "Conversation not found" }); return; }
   const text = parsed.data.content.trim();
   const history = queryRows<Message>("SELECT id, conversation_id, role, content, created_at FROM consultation_ai_messages WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT 20", [params.data.id]).reverse();
   const now = new Date().toISOString();
@@ -224,7 +224,7 @@ router.post("/consultation-ai/messages/:id/feedback", requirePermission("consult
   const message = queryRow<{ id: number; conversation_id: number; customer_id: number; role: string }>(
     "SELECT m.id, m.conversation_id, c.customer_id, m.role FROM consultation_ai_messages m JOIN consultation_ai_conversations c ON c.id = m.conversation_id WHERE m.id = ? AND c.user_id = ?", [params.data.id, user.id],
   );
-  if (!message || message.role !== "assistant" || !getCustomer(message.customer_id, user)) { res.status(404).json({ error: "AI message not found" }); return; }
+  if (!message || message.role !== "assistant" || !getCustomerWrite(message.customer_id, user)) { res.status(404).json({ error: "AI message not found" }); return; }
   const corrected = parsed.data.correctedAnswer?.trim() || null;
   const approved = parsed.data.rating === "up" || Boolean(corrected);
   const now = new Date().toISOString();

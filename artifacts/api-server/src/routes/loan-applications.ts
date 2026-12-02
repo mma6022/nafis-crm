@@ -20,7 +20,7 @@ import { isCustomerLevelDocumentKey, sf816CustomerDocReuse } from "../lib/sf816-
 import { requirePermission } from "../lib/access-control";
 import type { AuthUser } from "../lib/auth";
 import { bvaAssignedOwnerClause, bvaOwnsOrDelegated } from "../lib/bale-view-as";
-import { smcAssignedOwnerClause, smcCanViewCustomer } from "../lib/smc-access-scope";
+import { smcAssignedOwnerClause, smcCanViewCustomer, smcCanEditLoanFile, smcCanEditCustomer, customerFileAccess } from "../lib/smc-access-scope";
 import { canCancelLoanCase, registerLoanCaseCancellation } from "../lib/loan-case-cancellation";
 import { loanCaseFinancialTermsLocked, registerLoanCaseAdminControls } from "../lib/loan-case-admin-controls";
 import { registerLoanCaseNotes } from "../lib/loan-case-notes";
@@ -117,6 +117,12 @@ function scoped(id: number, u: AuthUser, allowSmcView = false): any {
     LEFT JOIN salespersons cs ON cs.id=current_customer.salesperson_id
     LEFT JOIN loan_plans p ON p.id=COALESCE(a.plan_id, CASE WHEN json_valid(a.plan_ids) THEN CAST(json_extract(a.plan_ids,'$[0]') AS INTEGER) ELSE CAST(a.plan_ids AS INTEGER) END)
     WHERE a.id=? AND a.deleted_at IS NULL${assigned.sql}`, params);
+}
+function scopedWrite(id: number, u: AuthUser): any {
+  const edit = smcCanEditLoanFile(u, id);
+  if (edit === false) return undefined;
+  if (edit === true) return scoped(id, u, true);
+  return scoped(id, u, false);
 }
 // Persian explanation sent with every loan-case refusal so the dialog can show
 // the real reason. Sub-reasons explain current_primary_terms_not_verified.
@@ -278,6 +284,7 @@ function shape(r: any, actor: AuthUser): any {
       registrarReview,
       canCancel: canCancelLoanCase(r, actor),
       cancellationReason: cancellation?.reason ?? null,
+      ...(() => { const a = customerFileAccess(actor, Number(r.customer_id), "loan_files"); return { canEdit: a.canEdit, access: a.access ?? (a.canEdit ? "edit" : "view") }; })(),
       actionRequired: !["primary_contract_pending_signature", "approved_contract_pending_signature"].includes(r.stage) && canAct(r.stage, actor, Number(r.customer_id), r.status), actionRole: actionRoles[r.stage] ?? "customer", businessStatus, createdAt: r.created_at, updatedAt: r.updated_at ?? r.created_at };
 }
 function parseJson(value: any) { try { return value ? JSON.parse(value) : null; } catch { return null; } }
@@ -447,8 +454,13 @@ function canAct(stage: string, actor: AuthUser, customerId?: number, status?: st
   if (status === "rejected") return false;
   if (actor.role === "admin") return Boolean(actionPolicy[stage]?.length);
   if (!actionPolicy[stage]?.includes(actor.role)) return false;
-  return actor.role !== "salesperson" || actor.customerScope !== "assigned" || customerId == null ||
-    queryRow("SELECT 1 FROM customers WHERE id=? AND salesperson_id=?", [customerId, actor.salespersonId]) != null;
+  if (actor.role === "salesperson" && actor.customerScope === "assigned" && customerId != null) {
+    const edit = smcCanEditCustomer(actor, customerId, "loan_files");
+    if (edit === false) return false;
+    if (edit === true) return true;
+    return queryRow("SELECT 1 FROM customers WHERE id=? AND salesperson_id=?", [customerId, actor.salespersonId]) != null;
+  }
+  return true;
 }
 type CollateralSlot = { key: string; party: "customer" | "guarantor"; type: string; side: "front" | "back" | "single"; label: string };
 function requiredCollateralSlots(condition: any): CollateralSlot[] {
@@ -611,7 +623,7 @@ router.get("/loan-applications/:id/identity-documents/:documentId/download", req
   return res.download(p, normalizedUploadName(d.original_name));
 });
 router.post("/loan-applications/:id/identity-documents/:documentId/review", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); const decision = String(req.body?.decision || ""); const reason = String(req.body?.reason || "").trim();
+  const r = scopedWrite(Number(req.params.id), user(res)); const decision = String(req.body?.decision || ""); const reason = String(req.body?.reason || "").trim();
   if (!r || r.stage !== "customer_documents_review" || !canAct(r.stage, user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
   if (!["approved", "rejected"].includes(decision) || (decision === "rejected" && !reason)) return error(res, 400, "invalid_document_review");
   const d = queryRow<any>("SELECT id,storage_path FROM customer_identity_documents WHERE id=? AND customer_id=? AND is_latest=1", [Number(req.params.documentId), r.customer_id]);
@@ -628,6 +640,12 @@ function getScopedCustomer(id: number, u: AuthUser, allowSmcView = false) {
     return queryRow<any>("SELECT id,salesperson_id FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [id]);
   }
   return queryRow<any>(`SELECT id,salesperson_id FROM customers WHERE id=? AND merged_into_customer_id IS NULL${u.customerScope === "assigned" ? " AND salesperson_id=?" : ""}`, u.customerScope === "assigned" ? [id, u.salespersonId] : [id]);
+}
+function getScopedCustomerWrite(id: number, u: AuthUser) {
+  const edit = smcCanEditCustomer(u, id, "loan_files");
+  if (edit === false) return undefined;
+  if (edit === true) return getScopedCustomer(id, u, true);
+  return getScopedCustomer(id, u, false);
 }
 function netLoanAmount(app: any): string {
   // T664: an empty frozen deduct_percents uses the plan's CURRENT installment_terms
@@ -1624,7 +1642,7 @@ router.post("/customers/:customerId/credit-rank-override", requirePermission("lo
   const actor = user(res);
   const overrideError = loanCreditRankOverrideError(true, actor.role, false, req.body?.reason);
   if (overrideError) return error(res, overrideError.status, overrideError.code);
-  const customer = getScopedCustomer(Number(req.params.customerId), actor);
+  const customer = getScopedCustomerWrite(Number(req.params.customerId), actor);
   if (!customer) return error(res, 404, "customer_not_found");
   const id = logCreditRankOverride({ action: "preview_enabled", actor, customerId: customer.id, reason: loanCreditRankOverrideReason(req.body?.reason) });
   res.status(201).json({ id });
@@ -1685,7 +1703,7 @@ router.post("/loan-applications/filing-fee-charges", requirePermission("loan_app
   if (!Number.isSafeInteger(customerId) || customerId <= 0 || !Number.isSafeInteger(planId) || planId <= 0
     || !/^[\x20-\x7e]{8,200}$/.test(key)) return error(res, 400, "invalid_filing_fee_request");
   const actor = user(res);
-  const customer = getScopedCustomer(customerId, actor);
+  const customer = getScopedCustomerWrite(customerId, actor);
   if (!customer) return error(res, 404, "customer_not_found");
   try {
     const result = runImmediateTransaction(() => {
@@ -1829,7 +1847,7 @@ router.post("/loan-applications/:id/authorize-toman-replacement", requirePermiss
     return error(res, 400, "invalid_toman_replacement_consent");
 
   const applicationId = Number(req.params.id);
-  const initial = scoped(applicationId, actor);
+  const initial = scopedWrite(applicationId, actor);
   if (!initial) return error(res, 404, "loan_application_not_found");
   const result = (() => {
     try {
@@ -1895,7 +1913,7 @@ router.post("/loan-applications/:id/authorize-toman-replacement", requirePermiss
         : 409;
     return error(res, status, result.error);
   }
-  const updated = scoped(applicationId, actor);
+  const updated = scopedWrite(applicationId, actor);
   if (!updated) return error(res, 404, "loan_application_not_found");
   const replacementEligibility = tomanReplacementEligibility(updated);
   updated.tomanReplacementEligibility = replacementEligibility.sourceGenerationId == null ? null : replacementEligibility;
@@ -1914,7 +1932,12 @@ router.post("/loan-applications", requirePermission("loan_applications.create"),
   const conditionId = Number(b.conditionId);
   if (!customerId || !plan || !conditionId || !/^[1-9]\d*$/.test(amount) || !Number.isInteger(duration) || duration < 1) return error(res, 400, "invalid_application_input");
    const u = user(res), customer = queryRow<any>("SELECT * FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [customerId]);
-   if (!customer || (u.customerScope === "assigned" && !bvaOwnsOrDelegated(u, customer.salesperson_id))) return error(res, 404, "loan_application_not_found");
+   if (!customer) return error(res, 404, "loan_application_not_found");
+   {
+     const edit = smcCanEditCustomer(u, customerId, "loan_files");
+     if (edit === false) return error(res, 404, "loan_application_not_found");
+     if (edit !== true && u.customerScope === "assigned" && !bvaOwnsOrDelegated(u, customer.salesperson_id)) return error(res, 404, "loan_application_not_found");
+   }
   if (mcFlagOn(u.id)) {
     const templateId = Number(plan.contract_template_id ?? plan.primary_contract_template_id) || null;
     const block = newCasePlanBlock(primaryTemplateReady(templateId));
@@ -1929,7 +1952,7 @@ router.post("/loan-applications", requirePermission("loan_applications.create"),
   try { draft = draftForSubmit(b.draftId, customerId, charge ? Number(charge.id) : null, u); }
   catch (e) { const code = e instanceof Error ? e.message : "invalid_draft"; if (!(charge?.application_id && code === "draft_closed")) return error(res, code === "draft_not_found" ? 404 : code === "invalid_draft" ? 400 : 409, code); }
   if (charge?.application_id) {
-    const existing = scoped(charge.application_id, u);
+    const existing = scopedWrite(charge.application_id, u);
     return existing ? res.status(200).json(existing) : error(res, 409, "filing_fee_already_used");
   }
   if (customer.verification_status !== "verified") return error(res, 422, "customer_identity_not_verified");
@@ -2003,13 +2026,13 @@ router.post("/loan-applications", requirePermission("loan_applications.create"),
     if (samePlan) return res.status(409).json(samePlan);
     throw e;
   }
-  res.status(201).json(scoped(id, u));
+  res.status(201).json(scopedWrite(id, u));
 });
 registerLoanCaseAdminControls(router, { scoped, stages, workflowStatus, effectivePlanTerms, validatedPrimaryManualValues, loanRankOverrideSnapshot, documentLabel });
 registerLoanCaseNotes(router, scoped);
 
 router.patch("/loan-applications/:id", requirePermission("loan_applications.update"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
   const actor = user(res);
   if (actor.role === "salesperson" && (actor.salespersonId == null ||
       !bvaOwnsOrDelegated(actor, r.customer_salesperson_id))) return error(res, 403, "action_forbidden");
@@ -2076,26 +2099,26 @@ router.patch("/loan-applications/:id", requirePermission("loan_applications.upda
     if (e instanceof Error && e.message === "application_not_editable") return error(res, 409, "application_not_editable");
     throw e;
   }
-  res.json(scoped(r.id, actor));
+  res.json(scopedWrite(r.id, actor));
 });
 router.delete("/loan-applications/:id", requirePermission("loan_applications.delete"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
   executeChanges("UPDATE loan_applications SET deleted_at=?,updated_at=? WHERE id=?", [now(), now(), r.id]); res.status(204).end();
 });
 
 router.post("/loan-applications/:id/manual-requirements", requirePermission("loan_applications.update"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
   if (r.stage !== "customer_documents_upload") return error(res, 409, "document_upload_stage_required");
   const label = String(req.body?.label || "").trim(); if (!label || !/[\u0600-\u06FF]/.test(label)) return error(res, 400, "invalid_document_requirement");
   const id = execute("INSERT INTO loan_application_documents(application_id,requirement_key,label,source,created_at) VALUES(?,?,?,?,?)", [r.id, crypto.randomUUID(), label, "manual", now()]);
   res.status(201).json(queryRow("SELECT * FROM loan_application_documents WHERE id=?", [id]));
 });
 router.delete("/loan-applications/:id/manual-requirements/:documentId", requirePermission("loan_applications.update"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
   executeChanges("DELETE FROM loan_application_documents WHERE id=? AND application_id=? AND source='manual'", [Number(req.params.documentId), r.id]); res.status(204).end();
 });
 router.post("/loan-applications/:id/documents", requirePermission("loan_applications.update"), docUpload, (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
   if (!req.file) return error(res, 400, "file_required");
   const requirementKey = String(req.body?.requirementKey || "").trim();
   const existing = requirementKey && queryRow<any>("SELECT * FROM loan_application_documents WHERE application_id=? AND requirement_key=? AND source IN ('plan','manual') ORDER BY id LIMIT 1", [r.id, requirementKey]);
@@ -2124,7 +2147,7 @@ router.post("/loan-applications/:id/documents", requirePermission("loan_applicat
   res.status(201).json(queryRow("SELECT * FROM loan_application_documents WHERE id=?", [id]));
 });
 router.post("/loan-applications/:id/guarantor/documents", requirePermission("loan_applications.update"), docUpload, (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); const g = r && queryRow<any>("SELECT id FROM loan_application_guarantors WHERE application_id=?", [r.id]);
+  const r = scopedWrite(Number(req.params.id), user(res)); const g = r && queryRow<any>("SELECT id FROM loan_application_guarantors WHERE application_id=?", [r.id]);
   if (!r || !g || !req.file) return error(res, 400, "guarantor_or_file_required");
   if (loanCaseFinancialTermsLocked(r)) return error(res, 409, "admin_case_financial_terms_locked");
   if (!["guarantor_documents_upload", "guarantor_documents_review", "funder_documents_correction"].includes(r.stage) ||
@@ -2167,12 +2190,12 @@ router.get("/loan-applications/:id/guarantor/documents/:documentId/download", re
   return res.download(p, d.original_name || "document");
 });
 router.delete("/loan-applications/:id/guarantor/documents/:documentId", requirePermission("loan_applications.update"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); const d = r && queryRow<any>("SELECT d.* FROM loan_application_guarantor_documents d JOIN loan_application_guarantors g ON g.id=d.guarantor_id WHERE d.id=? AND g.application_id=?", [Number(req.params.documentId), r.id]);
+  const r = scopedWrite(Number(req.params.id), user(res)); const d = r && queryRow<any>("SELECT d.* FROM loan_application_guarantor_documents d JOIN loan_application_guarantors g ON g.id=d.guarantor_id WHERE d.id=? AND g.application_id=?", [Number(req.params.documentId), r.id]);
   if (r && (r.stage !== "guarantor_documents_upload" || !canAct(r.stage, user(res), r.customer_id, r.status))) return error(res, 403, "action_forbidden");
   if (!d) return error(res, 404, "document_not_found"); if (d.storage_path) try { fs.unlinkSync(d.storage_path); } catch {} executeChanges("DELETE FROM loan_application_guarantor_documents WHERE id=?", [d.id]); res.status(204).end();
 });
 router.post("/loan-applications/:id/guarantor/documents/:documentId/review", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); const decision = String(req.body?.decision || "");
+  const r = scopedWrite(Number(req.params.id), user(res)); const decision = String(req.body?.decision || "");
   if (!r || !["approved", "incomplete", "rejected"].includes(decision) || (decision !== "approved" && !String(req.body?.reason || "").trim())) return error(res, 400, "invalid_document_review");
   if (r.stage !== "guarantor_documents_review" || !canAct("guarantor_documents_review", user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
   const doc = queryRow<any>("SELECT d.id,d.storage_path FROM loan_application_guarantor_documents d JOIN loan_application_guarantors g ON g.id=d.guarantor_id WHERE d.id=? AND g.application_id=?", [Number(req.params.documentId), r.id]);
@@ -2184,7 +2207,7 @@ router.post("/loan-applications/:id/guarantor/documents/:documentId/review", req
   res.json({ ok: true, status: decision, rejectionReason: decision === "approved" ? null : String(req.body.reason).trim() });
 });
 router.post("/loan-applications/:id/collateral", requirePermission("loan_applications.update"), upload.single("file"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); if (!r || !req.file) return error(res, 400, "invalid_collateral");
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r || !req.file) return error(res, 400, "invalid_collateral");
   if (!["collateral_upload", "funder_documents_correction"].includes(r.stage) || !canAct("collateral_upload", user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
   const slots = requiredCollateralSlots(parseJson(r.condition_snapshot_json));
   const requirementKey = String(req.body?.requirementKey || "");
@@ -2220,12 +2243,12 @@ router.get("/loan-applications/:id/collateral/:collateralId/download", requirePe
   return res.download(p, metadata.originalName || `collateral-${d.id}.${safeExtension(p)}`);
 });
 router.delete("/loan-applications/:id/collateral/:collateralId", requirePermission("loan_applications.update"), (req, res) => {
-  const app = scoped(Number(req.params.id), user(res));
+  const app = scopedWrite(Number(req.params.id), user(res));
   if (app && (app.stage !== "collateral_upload" || !canAct(app.stage, user(res), app.customer_id, app.status))) return error(res, 403, "action_forbidden");
-  const r = scoped(Number(req.params.id), user(res)); const d = r && queryRow<any>("SELECT * FROM loan_application_collateral WHERE id=? AND application_id=?", [Number(req.params.collateralId), r.id]); if (!d) return error(res, 404, "collateral_not_found"); if (d.storage_path) try { fs.unlinkSync(d.storage_path); } catch {} executeChanges("DELETE FROM loan_application_collateral WHERE id=?", [d.id]); res.status(204).end();
+  const r = scopedWrite(Number(req.params.id), user(res)); const d = r && queryRow<any>("SELECT * FROM loan_application_collateral WHERE id=? AND application_id=?", [Number(req.params.collateralId), r.id]); if (!d) return error(res, 404, "collateral_not_found"); if (d.storage_path) try { fs.unlinkSync(d.storage_path); } catch {} executeChanges("DELETE FROM loan_application_collateral WHERE id=?", [d.id]); res.status(204).end();
 });
 router.post("/loan-applications/:id/collateral/:collateralId/review", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); const decision = String(req.body?.decision || ""); if (!r || !["approved", "incomplete", "rejected"].includes(decision) || (decision !== "approved" && !String(req.body?.reason || "").trim())) return error(res, 400, "invalid_collateral_review");
+  const r = scopedWrite(Number(req.params.id), user(res)); const decision = String(req.body?.decision || ""); if (!r || !["approved", "incomplete", "rejected"].includes(decision) || (decision !== "approved" && !String(req.body?.reason || "").trim())) return error(res, 400, "invalid_collateral_review");
   if (r.stage !== "collateral_review" || !canAct("collateral_review", user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
   const item = queryRow<any>("SELECT id,storage_path FROM loan_application_collateral WHERE id=? AND application_id=?", [Number(req.params.collateralId), r.id]);
   if (!item || !fileExists(item.storage_path)) return error(res, 404, "collateral_not_found");
@@ -2248,7 +2271,7 @@ router.get("/loan-applications/:id/documents/:documentId/download", requirePermi
   return res.download(real, normalizedUploadName(d.original_name) || "document");
 });
 router.delete("/loan-applications/:id/documents/:documentId", requirePermission("loan_applications.update"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
   if (r.stage !== "customer_documents_upload" || !canAct(r.stage, user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
   const d = queryRow<any>("SELECT id,storage_path,source FROM loan_application_documents WHERE id=? AND application_id=?", [Number(req.params.documentId), r.id]);
   if (!d) return error(res, 404, "document_not_found");
@@ -2262,7 +2285,7 @@ router.delete("/loan-applications/:id/documents/:documentId", requirePermission(
   res.status(204).end();
 });
 router.post("/loan-applications/:id/documents/:documentId/review", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); const decision = String(req.body?.decision || "");
+  const r = scopedWrite(Number(req.params.id), user(res)); const decision = String(req.body?.decision || "");
   if (!r || !["approved", "incomplete", "rejected"].includes(decision)) return error(res, 400, "invalid_document_review");
   if (r.stage !== "customer_documents_review" || !canAct("customer_documents_review", user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
   if (["incomplete", "rejected"].includes(decision) && !String(req.body?.reason || "").trim()) return error(res, 400, "review_reason_required");
@@ -2288,8 +2311,8 @@ router.post("/loan-applications/:id/documents/:documentId/review", requirePermis
 
 function action(pathSuffix: string, permission: any, to: Stage) {
   router.post(`/loan-applications/:id/${pathSuffix}`, requirePermission(permission), (req, res) => {
-    const r = scoped(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
-    try { transition(r.id, to, pathSuffix, user(res), req.body?.reason); res.json(scoped(r.id, user(res))); } catch (e) {
+    const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+    try { transition(r.id, to, pathSuffix, user(res), req.body?.reason); res.json(scopedWrite(r.id, user(res))); } catch (e) {
       const code = e instanceof Error ? e.message : "";
       // Pass the real code through (sanitized in error()) so the dialog can
       // explain why the step was refused instead of a generic retry message.
@@ -2299,7 +2322,7 @@ function action(pathSuffix: string, permission: any, to: Stage) {
 }
 action("submit-primary-contract", "loan_applications.update", "primary_contract_pending_signature");
 router.post("/loan-applications/:id/confirm-signed-primary", requirePermission("loan_applications.update"), async (req, res): Promise<void> => {
-  const r = scoped(Number(req.params.id), user(res));
+  const r = scopedWrite(Number(req.params.id), user(res));
   if (!r) { error(res, 404, "loan_application_not_found"); return; }
   if (!["draft", "primary_contract_pending_signature"].includes(r.stage) ||
       !canAct(r.stage, user(res), r.customer_id, r.status)) {
@@ -2322,7 +2345,7 @@ router.post("/loan-applications/:id/confirm-signed-primary", requirePermission("
       allowDraftStageConfirmation: r.stage === "draft",
     });
     if (!observation.signed) { error(res, 409, "primary_contract_not_signed"); return; }
-    res.json({ ...scoped(r.id, user(res)), workflowAdvanced: observation.workflowAdvanced, nextStage: observation.nextStage });
+    res.json({ ...scopedWrite(r.id, user(res)), workflowAdvanced: observation.workflowAdvanced, nextStage: observation.nextStage });
   } catch (err) {
     req.log.warn({ err, applicationId: r.id, documentId: d.id }, "confirmed primary signature refresh failed");
     error(res, 502, "provider_status_failed");
@@ -2335,7 +2358,7 @@ action("review-guarantor-documents", "loan_applications.review", "collateral_upl
 action("submit-collateral", "loan_applications.update", "collateral_review");
 action("review-collateral", "loan_applications.review", "expert_approval");
 router.post("/loan-applications/:id/funder-initial-approve", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res));
+  const r = scopedWrite(Number(req.params.id), user(res));
   const amount = req.body?.approvedAmount;
   const approvedDuration = req.body?.approvedDurationMonths;
   const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
@@ -2419,7 +2442,7 @@ router.post("/loan-applications/:id/funder-initial-approve", requirePermission("
                 reason: r.initial_approval_reason,
               } } : {}) }), actor.id, ts]);
       });
-      return res.json(shape(scoped(r.id, actor), actor));
+      return res.json(shape(scopedWrite(r.id, actor), actor));
     }
     const priorStage = String(r.legacy_reopen_prior_stage ?? "");
     const formerPrimary = priorStage ? latestPrimaryDocument(r.id) : null;
@@ -2463,14 +2486,14 @@ router.post("/loan-applications/:id/funder-initial-approve", requirePermission("
           JSON.stringify({ approvedAmount: amount, requestedDurationMonths: requestedDuration, approvedDurationMonths: duration, netAmount: net,
             reusedPrimaryGenerationId: reusedGenerationId, reason: reason || null }), actor.id, ts]);
     });
-    return res.json(shape(scoped(r.id, actor), actor));
+    return res.json(shape(scopedWrite(r.id, actor), actor));
   } catch (e) {
     const code = e instanceof Error ? e.message : "workflow_error";
     return error(res, code === "invalid_deduction_percent" ? 409 : 409, code);
   }
 });
 router.post("/loan-applications/:id/funder-initial-reject", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res));
+  const r = scopedWrite(Number(req.params.id), user(res));
   const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
   if (!r) return error(res, 404, "loan_application_not_found");
   if (r.stage !== "funder_initial_approval" || !canAct(r.stage, user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
@@ -2480,10 +2503,10 @@ router.post("/loan-applications/:id/funder-initial-reject", requirePermission("l
     returnRejectedLoanCase(r, actor, reason, "funder-initial-reject",
       { queryRow, executeChanges, execute, transaction: runTransaction, now });
   } catch (e) { return error(res, 409, e instanceof Error ? e.message : "initial_funder_decision_already_recorded"); }
-  return res.json(shape(scoped(r.id, actor), actor));
+  return res.json(shape(scopedWrite(r.id, actor), actor));
 });
 router.post("/loan-applications/:id/expert-approve", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res));
+  const r = scopedWrite(Number(req.params.id), user(res));
   if (!r) return error(res, 404, "loan_application_not_found");
   const actor = user(res);
   if (Object.keys(req.body ?? {}).length) return error(res, 400, "final_funder_approval_has_no_term_inputs");
@@ -2552,7 +2575,7 @@ router.post("/loan-applications/:id/expert-approve", requirePermission("loan_app
       execute("INSERT INTO loan_application_stage_history(application_id,from_stage,to_stage,action,reason,actor_id,created_at) VALUES(?,?,?,?,?,?,?)",
         [r.id, "expert_approval", to, "expert-approve", null, actor.id, ts]);
     });
-    res.json(shape(scoped(r.id, actor), actor));
+    res.json(shape(scopedWrite(r.id, actor), actor));
   } catch (e) {
     return error(res, 409, e instanceof Error ? e.message : "workflow_error", (e as { reason?: string })?.reason,
       (e as { persianMessage?: string })?.persianMessage);
@@ -2561,10 +2584,10 @@ router.post("/loan-applications/:id/expert-approve", requirePermission("loan_app
 action("complete", "loan_applications.update", "completed");
 function workflowEndpoint(name: string, permission: "loan_applications.review" | "loan_applications.update" | "loan_applications.approve", from: Stage, to: Stage) {
   router.post(`/loan-applications/:id/${name}`, requirePermission(permission), (req, res) => {
-    const r = scoped(Number(req.params.id), user(res));
+    const r = scopedWrite(Number(req.params.id), user(res));
     if (!r) return error(res, 404, "loan_application_not_found");
     if (r.stage !== from) return error(res, 409, "invalid_stage_transition");
-    try { transition(r.id, to, name, user(res), String(req.body?.reason ?? "").trim()); res.json(shape(scoped(r.id, user(res)), user(res))); }
+    try { transition(r.id, to, name, user(res), String(req.body?.reason ?? "").trim()); res.json(shape(scopedWrite(r.id, user(res)), user(res))); }
     catch (e) { return error(res, 409, e instanceof Error ? e.message : "workflow_error"); }
   });
 }
@@ -2574,7 +2597,7 @@ workflowEndpoint("resubmit-physical-documents", "loan_applications.update", "phy
 workflowEndpoint("approve-physical-documents", "loan_applications.review", "physical_documents_review", "wallet_charge_pending");
 workflowEndpoint("approve-wallet-charge", "loan_applications.review", "wallet_charge_pending", "admin_approval");
 router.post("/loan-applications/:id/physical-documents", requirePermission("loan_applications.update"), upload.single("file"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res));
+  const r = scopedWrite(Number(req.params.id), user(res));
   if (!r) return error(res, 404, "loan_application_not_found");
   if (r.stage !== "physical_documents_submission" || !canAct(r.stage, user(res), r.customer_id, r.status))
     return error(res, 403, "action_forbidden");
@@ -2611,7 +2634,7 @@ router.get("/loan-applications/:id/physical-documents/:documentId/download", req
   return res.download(real, document.original_name);
 });
 router.delete("/loan-applications/:id/physical-documents/:documentId", requirePermission("loan_applications.update"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res));
+  const r = scopedWrite(Number(req.params.id), user(res));
   if (!r) return error(res, 404, "loan_application_not_found");
   if (r.stage !== "physical_documents_submission" || !canAct(r.stage, user(res), r.customer_id, r.status))
     return error(res, 403, "action_forbidden");
@@ -2625,7 +2648,7 @@ router.delete("/loan-applications/:id/physical-documents/:documentId", requirePe
   res.status(204).end();
 });
 router.post("/loan-applications/:id/submit-physical-documents", requirePermission("loan_applications.update"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res));
+  const r = scopedWrite(Number(req.params.id), user(res));
   if (!r) return error(res, 404, "loan_application_not_found");
   if (r.stage !== "physical_documents_submission" || !canAct(r.stage, user(res), r.customer_id, r.status))
     return error(res, 403, "action_forbidden");
@@ -2650,11 +2673,11 @@ router.post("/loan-applications/:id/submit-physical-documents", requirePermissio
     } else {
       transition(r.id, "physical_documents_review", "submit-physical-documents", user(res));
     }
-    res.json(shape(scoped(r.id, user(res)), user(res)));
+    res.json(shape(scopedWrite(r.id, user(res)), user(res)));
   } catch (e) { return error(res, 409, e instanceof Error ? e.message : "workflow_error"); }
 });
 router.post("/loan-applications/:id/prepare-physical-checks", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res));
+  const r = scopedWrite(Number(req.params.id), user(res));
   if (!r) return error(res, 404, "loan_application_not_found");
   if (user(res).role !== "registrar") return error(res, 403, "action_forbidden");
   if (r.stage !== "physical_documents_review" || !canAct(r.stage, user(res), r.customer_id, r.status)) return error(res, 409, "physical_review_stage_required");
@@ -2665,11 +2688,11 @@ router.post("/loan-applications/:id/prepare-physical-checks", requirePermission(
   } catch (e) { return error(res, 409, e instanceof Error ? e.message : "physical_documents_missing"); }
 });
 router.post("/loan-applications/:id/admin-approve", requirePermission("loan_applications.approve"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res));
+  const r = scopedWrite(Number(req.params.id), user(res));
   if (!r) return error(res, 404, "loan_application_not_found");
   if (user(res).role !== "admin") return error(res, 403, "action_forbidden");
   if (r.stage === "completed" && queryRow("SELECT 1 FROM wallet_ledger_v2 WHERE application_id=? AND idempotency_key=?", [r.id, `loan-application:${r.id}:credit`])) {
-    return res.json(shape(scoped(r.id, user(res)), user(res)));
+    return res.json(shape(scopedWrite(r.id, user(res)), user(res)));
   }
   if (loanCaseFinancialTermsLocked(r) && !queryRow("SELECT 1 FROM wallet_ledger_v2 WHERE application_id=? AND idempotency_key=?", [r.id, `loan-application:${r.id}:credit`]))
     return error(res, 409, "financial_posting_history_unverified");
@@ -2677,11 +2700,11 @@ router.post("/loan-applications/:id/admin-approve", requirePermission("loan_appl
   try {
     transition(r.id, "completed", "admin-approve", user(res), String(req.body?.reason ?? "").trim(),
       () => executeChanges("UPDATE loan_applications SET admin_approved_at=? WHERE id=?", [now(), r.id]));
-    res.json(shape(scoped(r.id, user(res)), user(res)));
+    res.json(shape(scopedWrite(r.id, user(res)), user(res)));
   } catch (e) { return error(res, 409, e instanceof Error ? e.message : "workflow_error"); }
 });
 router.post("/loan-applications/:id/return-funder-documents", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)), defects = req.body?.defects;
+  const r = scopedWrite(Number(req.params.id), user(res)), defects = req.body?.defects;
   if (!r) return error(res, 404, "loan_application_not_found");
   if (r.stage !== "funder_result_review" || !canAct(r.stage, user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
   if (r.funder_decision !== "rejected" || !Array.isArray(defects) || !defects.length) return error(res, 400, "funder_defects_required");
@@ -2697,10 +2720,10 @@ router.post("/loan-applications/:id/return-funder-documents", requirePermission(
     executeChanges("UPDATE loan_applications SET stage='funder_documents_correction',status='reviewing',updated_at=? WHERE id=?", [now(), r.id]);
     recordReview(r.id, "funder_result_review", "return-funder-documents", String(req.body?.reason ?? r.funder_reason).trim(), user(res).id);
   });
-  res.json(shape(scoped(r.id, user(res)), user(res)));
+  res.json(shape(scopedWrite(r.id, user(res)), user(res)));
 });
 router.post("/loan-applications/:id/physical-checks/general/review", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)), reason = String(req.body?.reason ?? "").trim();
+  const r = scopedWrite(Number(req.params.id), user(res)), reason = String(req.body?.reason ?? "").trim();
   if (!r) return error(res, 404, "loan_application_not_found");
   if (r.stage !== "physical_documents_review" || !canAct(r.stage, user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
   if (!reason) return error(res, 400, "review_reason_required");
@@ -2716,7 +2739,7 @@ router.post("/loan-applications/:id/physical-checks/general/review", requirePerm
   res.json({ ok: true, id, status: "incomplete", reason });
 });
 router.post("/loan-applications/:id/physical-checks/:checkId/review", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)), decision = String(req.body?.decision ?? ""), reason = String(req.body?.reason ?? "").trim();
+  const r = scopedWrite(Number(req.params.id), user(res)), decision = String(req.body?.decision ?? ""), reason = String(req.body?.reason ?? "").trim();
   if (!r) return error(res, 404, "loan_application_not_found");
   if (r.stage !== "physical_documents_review" || !canAct(r.stage, user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
   if (!["approved", "incomplete"].includes(decision) || (decision === "incomplete" && !reason)) return error(res, 400, "invalid_physical_review");
@@ -2726,7 +2749,7 @@ router.post("/loan-applications/:id/physical-checks/:checkId/review", requirePer
   res.json({ ok: true });
 });
 router.post("/loan-applications/:id/return-physical-documents", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)), reason = String(req.body?.reason ?? "").trim();
+  const r = scopedWrite(Number(req.params.id), user(res)), reason = String(req.body?.reason ?? "").trim();
   if (!r) return error(res, 404, "loan_application_not_found");
   if (r.stage !== "physical_documents_review" || !canAct(r.stage, user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
   if (!reason) return error(res, 400, "physical_defects_required");
@@ -2738,10 +2761,10 @@ router.post("/loan-applications/:id/return-physical-documents", requirePermissio
     if (uploadedHere) executeChanges("DELETE FROM loan_physical_checks WHERE application_id=?", [r.id]);
     execute("INSERT INTO loan_application_stage_history(application_id,from_stage,to_stage,action,reason,actor_id,created_at) VALUES(?,?,?,?,?,?,?)", [r.id, r.stage, correctionStage, "return-physical-documents", reason, user(res).id, now()]);
   });
-  res.json(shape(scoped(r.id, user(res)), user(res)));
+  res.json(shape(scopedWrite(r.id, user(res)), user(res)));
 });
 router.post("/loan-applications/:id/physical-checks/:checkId/correct", requirePermission("loan_applications.update"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)), note = String(req.body?.note ?? "").trim();
+  const r = scopedWrite(Number(req.params.id), user(res)), note = String(req.body?.note ?? "").trim();
   if (!r) return error(res, 404, "loan_application_not_found");
   if (r.stage !== "physical_documents_correction" || !canAct(r.stage, user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
   if (!note) return error(res, 400, "correction_note_required");
@@ -2751,16 +2774,16 @@ router.post("/loan-applications/:id/physical-checks/:checkId/correct", requirePe
   res.json({ ok: true });
 });
 router.post("/loan-applications/:id/review-customer-documents", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
   const condition = parseJson(r.condition_snapshot_json);
   const to: Stage = condition?.needs_guarantor || condition?.needsGuarantor
     ? "guarantor_registration" : r.new_case_workflow || r.legacy_reopen_prior_stage ? "funder_initial_approval" : "collateral_upload";
-  try { transition(r.id, to, "review-customer-documents", user(res), req.body?.reason); res.json(shape(scoped(r.id, user(res)), user(res))); }
+  try { transition(r.id, to, "review-customer-documents", user(res), req.body?.reason); res.json(shape(scopedWrite(r.id, user(res)), user(res))); }
   catch (e) { return error(res, 409, e instanceof Error ? e.message : "workflow_error"); }
 });
 function returnForCorrection(pathSuffix: string, from: Stage, to: Stage) {
   router.post(`/loan-applications/:id/${pathSuffix}`, requirePermission("loan_applications.review"), (req, res) => {
-    const r = scoped(Number(req.params.id), user(res)); const reason = String(req.body?.reason || "").trim();
+    const r = scopedWrite(Number(req.params.id), user(res)); const reason = String(req.body?.reason || "").trim();
     if (!r) return error(res, 404, "loan_application_not_found");
     if (!reason) return error(res, 400, "review_reason_required");
     if (r.stage !== from || !canAct(from, user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
@@ -2769,7 +2792,7 @@ function returnForCorrection(pathSuffix: string, from: Stage, to: Stage) {
       executeChanges("UPDATE loan_applications SET stage=?,status='reviewing',updated_at=? WHERE id=?", [to, now(), r.id]);
       execute("INSERT INTO loan_application_stage_history(application_id,from_stage,to_stage,action,reason,actor_id,created_at) VALUES(?,?,?,?,?,?,?)", [r.id, from, to, pathSuffix, reason, user(res).id, now()]);
     });
-    res.json(shape(scoped(r.id, user(res)), user(res)));
+    res.json(shape(scopedWrite(r.id, user(res)), user(res)));
   });
 }
 returnForCorrection("return-customer-documents", "customer_documents_review", "customer_documents_upload");
@@ -2780,18 +2803,18 @@ for (const [name, permission, requiredStage] of [
   ["admin-reject", "loan_applications.approve", "admin_approval"],
 ] as const) {
   router.post(`/loan-applications/:id/${name}`, requirePermission(permission), (req, res) => {
-    const r = scoped(Number(req.params.id), user(res)); const reason = String(req.body?.reason || "").trim();
+    const r = scopedWrite(Number(req.params.id), user(res)); const reason = String(req.body?.reason || "").trim();
     if (!r) return error(res, 404, "loan_application_not_found"); if (!reason) return error(res, 400, "review_reason_required");
     if (r.stage !== requiredStage || !canAct(requiredStage, user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
     try {
       returnRejectedLoanCase(r, user(res), reason, name,
         { queryRow, executeChanges, execute, transaction: runTransaction, now });
     } catch (e) { return error(res, 409, e instanceof Error ? e.message : "workflow_error"); }
-    return res.json(shape(scoped(r.id, user(res)), user(res)));
+    return res.json(shape(scopedWrite(r.id, user(res)), user(res)));
   });
 }
 router.post("/loan-applications/:id/expert-reject", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res));
+  const r = scopedWrite(Number(req.params.id), user(res));
   const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
   if (!r) return error(res, 404, "loan_application_not_found");
   if (r.stage !== "expert_approval" || !canAct(r.stage, user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");
@@ -2801,11 +2824,11 @@ router.post("/loan-applications/:id/expert-reject", requirePermission("loan_appl
     returnRejectedLoanCase(r, actor, reason, "expert-reject",
       { queryRow, executeChanges, execute, transaction: runTransaction, now });
   } catch (e) { return error(res, 409, e instanceof Error ? e.message : "final_funder_decision_already_recorded"); }
-  return res.json(shape(scoped(r.id, actor), actor));
+  return res.json(shape(scopedWrite(r.id, actor), actor));
 });
 
 router.post("/loan-applications/:id/generated-documents", requirePermission("loan_applications.update"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); const kind = String(req.body?.kind || "");
+  const r = scopedWrite(Number(req.params.id), user(res)); const kind = String(req.body?.kind || "");
   if (!r || !["primary", "invoice", "acknowledgement", "amendment"].includes(kind) ||
       !Number(req.body?.contractGenerationId)) return error(res, 400, "invalid_generated_document");
   if (!["admin", "salesperson"].includes(user(res).role)) return error(res, 403, "action_forbidden");
@@ -3219,7 +3242,7 @@ router.get("/loan-applications/:id/generated-documents/:documentId/signature-sta
 
 router.post("/loan-applications/:id/generated-documents/:documentId/verify-signature", requirePermission("loan_applications.view"), async (req, res): Promise<void> => {
   const applicationId = Number(req.params.id);
-  const r = scoped(applicationId, user(res));
+  const r = scopedWrite(applicationId, user(res));
   const d = r && queryRow<any>(`SELECT d.*,g.provider_status,g.provider_contract_id,g.generation_purpose
     FROM loan_application_generated_documents d
     JOIN contract_generations g ON g.id=d.contract_generation_id
@@ -3303,7 +3326,7 @@ const signatureSyncInterval = setInterval(() => void syncPendingCustomerSignatur
 signatureSyncStartup.unref();
 signatureSyncInterval.unref();
 router.post("/loan-applications/:id/generated-documents/:documentId/review", requirePermission("loan_applications.review"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res));
+  const r = scopedWrite(Number(req.params.id), user(res));
   const decision = String(req.body?.decision || "");
   const reason = String(req.body?.reason || "").trim();
   if (!r) return error(res, 404, "loan_application_not_found");
@@ -3358,7 +3381,7 @@ router.post("/loan-applications/:id/generated-documents/:documentId/review", req
 });
 
 router.post("/loan-applications/:id/guarantor", requirePermission("loan_applications.update"), (req, res) => {
-  const r = scoped(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
   if (loanCaseFinancialTermsLocked(r)) return error(res, 409, "admin_case_financial_terms_locked");
   if (!["guarantor_registration", "guarantor_documents_upload", "guarantor_documents_review"].includes(r.stage) ||
       !canAct(r.stage === "guarantor_documents_review" ? "guarantor_documents_upload" : r.stage, user(res), r.customer_id, r.status)) return error(res, 403, "action_forbidden");

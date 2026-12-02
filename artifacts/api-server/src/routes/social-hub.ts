@@ -11,7 +11,7 @@ import {
 import { queryRow } from "../lib/crm-db";
 import { requireAuth, getAuthenticatedUser, type AuthUser } from "../lib/auth";
 import { elCustomerAccess, elFlagOn, elTarget } from "../lib/expert-lockdown";
-import { smcCanViewCustomer } from "../lib/smc-access-scope";
+import { smcCanViewCustomer, smcCanEditCustomer } from "../lib/smc-access-scope";
 import { addCustomerPhone } from "../lib/customer-phones";
 import { s132bLinkToCustomer } from "../lib/simotel132b";
 import {
@@ -108,14 +108,21 @@ router.get("/social-hub/customers/:id/today", requireAuth, user, hubOn, staff, (
   if (!cid || (!shCanSeeCustomer(u, cid, lockdown(u, cid)) && !smcCanViewCustomer(u, cid, "customers"))) { fail(res, 404, "not_found"); return; }
   run(res, () => shTodayBox(u, cid));
 });
+
+function shCanSend(u: any, cid: number): boolean {
+  const edit = smcCanEditCustomer(u, cid, "customers");
+  if (edit === false) return false;
+  if (edit === true) return true;
+  return shCanSeeCustomer(u, cid, lockdown(u, cid));
+}
 router.post("/social-hub/customers/:id/send", requireAuth, user, hubOn, staff, express.json({ limit: "4kb" }), (req, res) => {
   const cid = id(req.params.id); const u = me(res);
-  if (!cid || !shCanSeeCustomer(u, cid, lockdown(u, cid))) { fail(res, 404, "not_found"); return; }
+  if (!cid || !shCanSend(u, cid)) { fail(res, 404, "not_found"); return; }
   run(res, () => shSend(u, cid, req.body), 201);
 });
 router.post("/social-hub/customers/:id/sends/:sendId/retry", requireAuth, user, hubOn, staff, (req, res) => {
   const cid = id(req.params.id); const u = me(res);
-  if (!cid || !shCanSeeCustomer(u, cid, lockdown(u, cid))) { fail(res, 404, "not_found"); return; }
+  if (!cid || !shCanSend(u, cid)) { fail(res, 404, "not_found"); return; }
   run(res, () => shRetrySend(u, id(req.params.sendId)));
 });
 

@@ -14,6 +14,7 @@ import { crmDb, execute, queryRow, queryRows } from "./crm-db";
 import { creditRankForScore } from "./credit-rank";
 import { CREDIT_SUBGRADES } from "./credit-subgrades";
 import { JOB_CODES, MILITARY_STATUSES, cleanProfile, type ApplicantProfile } from "./plan-profile-match";
+import { smcCanEditCustomer, type ScopeActor } from "./smc-access-scope";
 
 export const CONSULT_PROFILE_TABLE = "customer_consult_profile_versions";
 export const CONSULT_PROFILE_FIELDS = [
@@ -213,9 +214,16 @@ export function editConsultProfile(customerId: number, actor: { id: number; full
  * 14:51 role rule shared by the «اطلاعات مشاوره» edit and the quick-credit national-code save:
  * admin, registrar, or the customer's own salesperson. (Visibility is checked separately with the existing getCustomer scoping.)
  */
-export function canActOnCustomerProfile(user: { role: string; salespersonId: number | null }, customerSalespersonId: number | null,
-  isAdmin: (role: string) => boolean): boolean {
-  if (isAdmin(user.role) || user.role === "registrar") return true;
+export function canActOnCustomerProfile(user: { role: string; salespersonId: number | null; id?: number; customerScope?: string | null },
+  customerSalespersonId: number | null,
+  isAdmin: (role: string) => boolean, customerId?: number): boolean {
+  if (isAdmin(user.role)) return true;
+  if (customerId != null) {
+    const edit = smcCanEditCustomer(user as ScopeActor, customerId, "customers");
+    if (edit === false) return false;
+    if (edit === true) return true;
+  }
+  if (user.role === "registrar") return true;
   return user.salespersonId != null && customerSalespersonId != null && Number(user.salespersonId) === Number(customerSalespersonId);
 }
 

@@ -1018,6 +1018,8 @@ export interface CallLog {
 
 export type CustomerDetail = Customer & {
   activity: CallLog[];
+  canEdit?: boolean;
+  access?: 'own' | 'view' | 'edit';
 };
 
 export interface CustomerVerificationCanonical {

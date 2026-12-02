@@ -13,7 +13,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { getNotificationSettings, normalizeIranianMobile, sendWalletShareSms } from "../lib/customer-notifications";
 import { verifyProvider, updatePaymentAttempt, verifyAndCreditWalletPayment, createWalletPaymentReceipt, readWalletPaymentReceipt, walletPaymentReceiptData } from "../lib/wallet-payment-recovery";
 import { conditionDurations as planConditionDurations } from "../lib/plan-condition-durations";
-import { smcCanViewCustomer } from "../lib/smc-access-scope";
+import { smcCanViewCustomer, smcCanEditCustomer } from "../lib/smc-access-scope";
 
 ensureWalletSchema();
 const router = Router();
@@ -98,7 +98,14 @@ const scopedCustomer: RequestHandler = (req, res, next): void => {
   if (!staffRoles.has(u.role) || !u.permissions.includes("customers.view")) { res.status(403).json({ error: "Forbidden" }); return; }
   const customer = queryRow<{ id: number; salesperson_id: number | null }>("SELECT id,salesperson_id FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [id]);
   if (!customer) { res.status(404).json({ error: "Customer not found" }); return; }
-  if (u.customerScope === "assigned" && customer.salesperson_id !== u.salespersonId && !(req.method === "GET" && smcCanViewCustomer(u, id, "customers"))) { res.status(403).json({ error: "Forbidden" }); return; }
+  const isOwner = customer.salesperson_id === u.salespersonId;
+  const edit = smcCanEditCustomer(u, id, "customers");
+  if (req.method === "GET") {
+    if (u.customerScope === "assigned" && !isOwner && !smcCanViewCustomer(u, id, "customers")) { res.status(403).json({ error: "Forbidden" }); return; }
+  } else {
+    if (edit === false) { res.status(403).json({ error: "Forbidden" }); return; }
+    if (edit !== true && u.customerScope === "assigned" && !isOwner) { res.status(403).json({ error: "Forbidden" }); return; }
+  }
   next();
 };
 

@@ -6,7 +6,7 @@ import { Router } from "express";
 import { getAuthenticatedUser, type AuthUser } from "../lib/auth";
 import type { RequestHandler } from "express";
 import {
-  DCI_OFF, DCI_OFF_MESSAGE, dciAccess, dciAddNote, dciBoard, dciDeniedBody, dciFlagOn,
+  DCI_OFF, DCI_OFF_MESSAGE, dciAccess, dciAddNote, dciBoard, dciCanEdit, dciDeniedBody, dciFlagOn,
   dciTodayTimeline, dciInboundCustomerId, dciSaveInboundNote, ensureDciSchema, dciHasExtension,
 } from "../lib/daily-customer-inline";
 import { DQ_OFF, dqFlagOn, dqManualOutgoing, dqMarkDone, dqNameUnknown, dqQueue } from "../lib/dci-queue";
@@ -69,7 +69,7 @@ router.post("/daily-customer-inline/customers/:id/notes", dciAuth, (req, res) =>
   }
   const access = dciAccess(user, customerId);
   if (access === "missing") { res.status(404).json({ error: "customer_not_found" }); return; }
-  if (access === "denied" || access === "view") { res.status(403).json(dciDeniedBody(customerId)); return; }
+  if (!dciCanEdit(access)) { res.status(403).json(dciDeniedBody(customerId)); return; }
   ensureDciSchema();
   try {
     const notes = dciAddNote(customerId, user.id, String(req.body?.body ?? req.body?.note ?? ""));
@@ -92,7 +92,7 @@ router.post("/daily-customer-inline/inbounds/:id/note", dciAuth, (req, res) => {
   if (customerId == null) { res.status(404).json({ error: "not_found" }); return; }
   const access = dciAccess(user, customerId);
   if (access === "missing") { res.status(404).json({ error: "not_found" }); return; }
-  if (access === "denied") { res.status(403).json(dciDeniedBody(customerId)); return; }
+  if (!dciCanEdit(access)) { res.status(403).json(dciDeniedBody(customerId)); return; }
   try {
     dciSaveInboundNote(eventId, user.id, String(req.body?.body ?? req.body?.note ?? ""));
   } catch (e: any) {

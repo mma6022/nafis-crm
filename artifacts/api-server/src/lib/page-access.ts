@@ -190,7 +190,7 @@ function setRow(key: string, kind: string, id: string, to: Snapshot, actor: numb
   if (cur) execute("UPDATE page_access_grants SET revoked_at=?, revoked_by=? WHERE id=?", [at, actor, cur.id]);
   if (to) execute("INSERT INTO page_access_grants(page_key,subject_kind,subject_id,effect,level,created_by,created_at) VALUES(?,?,?,?,?,?,?)", [key, kind, id, to.effect, to.level, actor, at]);
 }
-export type PaChange = { kind: "role" | "user"; id: string; to: Snapshot; scope?: { resource: string; before: string | null; after: string | null } };
+export type PaChange = { kind: "role" | "user"; id: string; to: Snapshot; scope?: { resource: string; before: string | null; after: string | null; writeBefore?: string | null; writeAfter?: string | null } };
 /** Applies a batch of subject changes for one page in one transaction and writes one log row per subject (same batch id). */
 export function paWrite(key: string, actor: number, action: "grant" | "revoke" | "block" | "unblock", changes: PaChange[], now = new Date(), extraTx?: () => void): string {
   const at = now.toISOString(); const batch = `${at}#${actor}#${Math.random().toString(36).slice(2, 8)}`;
@@ -200,8 +200,8 @@ export function paWrite(key: string, actor: number, action: "grant" | "revoke" |
       const act = action === "grant" && before && before.effect === "allow" ? "update" : action;
       setRow(key, c.kind, c.id, c.to, actor, at);
       execute("INSERT INTO page_access_log(at,actor_user_id,batch,action,page_key,subject_kind,subject_id,before_json,after_json) VALUES(?,?,?,?,?,?,?,?,?)",
-        [at, actor, batch, act, key, c.kind, c.id, JSON.stringify({ row: snap(before), scope: c.scope ? { resource: c.scope.resource, level: c.scope.before } : null }),
-          JSON.stringify({ row: c.to, scope: c.scope ? { resource: c.scope.resource, level: c.scope.after } : null })]);
+        [at, actor, batch, act, key, c.kind, c.id, JSON.stringify({ row: snap(before), scope: c.scope ? { resource: c.scope.resource, level: c.scope.before, writeLevel: c.scope.writeBefore ?? null } : null }),
+          JSON.stringify({ row: c.to, scope: c.scope ? { resource: c.scope.resource, level: c.scope.after, writeLevel: c.scope.writeAfter ?? null } : null })]);
     }
     extraTx?.();
   });
@@ -216,18 +216,18 @@ export function paRevertable(key: string): LogRow[] | null {
   return queryRows<LogRow>("SELECT * FROM page_access_log WHERE page_key=? AND batch=? ORDER BY id", [key, last.batch]);
 }
 /** Reverts the newest batch: every subject goes back to its «before» row; scope changes are returned for the caller to restore. */
-export function paRevert(key: string, batch: string, actor: number, now = new Date(), extraTx?: (scopes: { userId: number; resource: string; level: string | null }[]) => void): string | null {
+export function paRevert(key: string, batch: string, actor: number, now = new Date(), extraTx?: (scopes: { userId: number; resource: string; level: string | null; writeLevel?: string | null }[]) => void): string | null {
   const rows = paRevertable(key);
   if (!rows || rows[0]!.batch !== batch) return null;
   const at = now.toISOString(); const nb = `${at}#${actor}#r${Math.random().toString(36).slice(2, 8)}`;
-  const scopes: { userId: number; resource: string; level: string | null }[] = [];
+  const scopes: { userId: number; resource: string; level: string | null; writeLevel?: string | null }[] = [];
   runTransaction(() => {
     for (const r of [...rows].reverse()) {
-      const before = JSON.parse(r.before_json) as { row: Snapshot; scope: { resource: string; level: string | null } | null };
-      const after = JSON.parse(r.after_json) as { row: Snapshot; scope: { resource: string; level: string | null } | null };
+      const before = JSON.parse(r.before_json) as { row: Snapshot; scope: { resource: string; level: string | null; writeLevel?: string | null } | null };
+      const after = JSON.parse(r.after_json) as { row: Snapshot; scope: { resource: string; level: string | null; writeLevel?: string | null } | null };
       const cur = activeRow(key, r.subject_kind, r.subject_id);
       setRow(key, r.subject_kind, r.subject_id, before.row, actor, at);
-      if (before.scope && before.scope.level !== after.scope?.level) scopes.push({ userId: Number(r.subject_id), resource: before.scope.resource, level: before.scope.level });
+      if (before.scope && (before.scope.level !== after.scope?.level || (before.scope.writeLevel ?? null) !== (after.scope?.writeLevel ?? null))) scopes.push({ userId: Number(r.subject_id), resource: before.scope.resource, level: before.scope.level, writeLevel: before.scope.writeLevel ?? null });
       execute("INSERT INTO page_access_log(at,actor_user_id,batch,action,page_key,subject_kind,subject_id,before_json,after_json,revert_of) VALUES(?,?,?,?,?,?,?,?,?,?)",
         [at, actor, nb, "revert", key, r.subject_kind, r.subject_id, JSON.stringify({ row: snap(cur), scope: after.scope }), JSON.stringify({ row: before.row, scope: before.scope }), batch]);
     }
