@@ -9,7 +9,7 @@ import { cqManager } from "../lib/call-queue";
 import { tcLogEvent, tcOn } from "../lib/today-carousel";
 import {
   dpAdminCapacity, dpAssistantCapacity, dpAssistantGet, dpBoard, dpBoost, dpCapacityView, dpCheckExpertId, dpConfig, dpDecisionData, dpExpertView, dpIdem, dpIsErr, dpIsExpert,
-  dpMarkReturned, dpMove, dpOn, dpRejectedEvent, dpReport, dpSaveSettings, dpScopeCustomers, dpSettings, dpStartCall, dpSkipItem, dpSupplementary, dpValidateSettings, dpWritePlan,
+  dpMarkReturned, dpMove, dpOn, dpRejectedEvent, dpReport, dpSaveSettings, dpScopeCustomers, dpSettings, dpStartCall, dpSkipItem, dpStaffBoost, dpSupplementary, dpValidateSettings, dpWritePlan,
   dpExperts, dpToday, ensureDailyPlanSchema, type Asst, type DpErr,
 } from "../lib/daily-plan";
 import { fcAssistantFollowups, fcAssistantOpen, fcAssistantPriority } from "../lib/files-carousel";
@@ -46,6 +46,13 @@ router.post("/daily-plans/items/:id/move", requirePermission("calls.create"), (r
   send(res, dpMove(me(res) as any, id, req.body ?? {}));
 });
 /* -------- managers -------- */
+/* t998: admin / sales_manager (effective role admin) puts customers on the assigned expert's Today / tomorrow plan. */
+router.post("/daily-plans/staff-boost", requirePermission("customers.update"), (req, res) => {
+  if (off(res)) return;
+  const u = me(res);
+  if (u.role !== "admin") return void sendErr(res, { status: 403, error: "forbidden", message: "فقط مدیر یا مدیر فروش می‌تواند مشتری را در کارهای امروز بگذارد." });
+  send(res, dpStaffBoost(u, req.body ?? {}));
+});
 router.get("/daily-plans/board", (req, res) => { if (off(res) || !admin(res)) return; res.json(dpBoard(req.query.date)); });
 router.get("/daily-plans/report", (req, res) => { if (off(res) || !admin(res)) return; res.json(dpReport(req.query.from, req.query.to)); });
 router.get("/daily-plans/:spId/:date", (req, res) => {
