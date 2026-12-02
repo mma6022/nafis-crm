@@ -24,7 +24,7 @@ export const SECTIONS = ["teams", "daily", "access", "valid", "model", "dist", "
 export type Section = (typeof SECTIONS)[number];
 export const SECTION_FA: Record<Section | "audit", string> & Record<string, string> = {
   teams: "تیم‌ها", daily: "لیست روزانه", access: "دسترسی", valid: "مدت اعتبار", model: "مدل", dist: "تقسیم", steps: "مراحل", audit: "تاریخچه",
-  merge: "انتقال از صفحه‌های قدیم", teams_live: "تیم‌ها (جدول زنده)",
+  panel_control: "کنترل پنل CRM", merge: "انتقال از صفحه‌های قدیم", teams_live: "تیم‌ها (جدول زنده)",
   merge_daily: "لیست روزانه (جدول زنده)", merge_capacity: "ظرفیت کارشناس (جدول زنده)", merge_model: "مدل لیست و صف تماس (جدول زنده)",
   merge_discipline: "نظم پیگیری و تحویل (جدول زنده)", merge_owner: "مالک پیش‌فرض مشتری (جدول زنده)",
   bale_bots: "ربات‌های بله", bale_view: "دیدن پیام‌های بله", bale_quick: "پیام‌های پیش‌فرض بله", voice_mode: "ضبط و تبدیل تماس", voice_batch: "تبدیل تماس به متن",

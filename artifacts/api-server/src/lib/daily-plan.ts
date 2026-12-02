@@ -1,4 +1,5 @@
 import { noteText } from "./note-text";
+import { pcAfterAutoClose, pcAutoCloseMin, pcHm, pcLoad, pcManualClosed } from "./panel-control";
 /**
  * crm-daily-plan «کارهای امروز» (Armita v1.2, PM decisions 1–14). Everything is behind flag.daily_plan (seeded OFF);
  * flag.assistant_full_scope and flag.daily_plan_discipline are separate and OFF too. While flag.daily_plan is OFF every
@@ -60,6 +61,14 @@ export function dpWorkDays(from: string, to: string, max = 62): string[] {
 const atTehran = (ymd: string, min: number) => { const [y, m, d] = ymd.split("-").map(Number); return fromTehran(y, m, d, Math.floor(min / 60), min % 60); };
 const hhmm = (iso: string) => { const p = tParts(new Date(iso)); return `${String(p.h).padStart(2, "0")}:${String(p.mi).padStart(2, "0")}`; };
 const faDigits = (s: string) => s.replace(/\d/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+/* t1000 «کنترل پنل CRM»: the clock closes the day only while the manager's «بستن خودکار» is ON (default OFF); the hour is the manager's (default 18:00). */
+const dpAfterClose = (now: Date) => pcAfterAutoClose(now);
+/** The moment the clock closes `day`, or null when auto-close is off (or skipped for that day). Only today's plans are ever asked. */
+const dpCloseAt = (day: string, now: Date): Date | null => { const m = pcAutoCloseMin(now); return m == null ? null : atTehran(day, m); };
+/** Last minute an expert may park the current card to: 15 min before the auto-close hour, or 23:45 while auto-close is off. */
+const dpLastMoveMin = (now: Date) => { const m = pcAutoCloseMin(now); return m == null ? 23 * 60 + 45 : Math.max(DP_START_MIN, m - 15); };
+const PANEL_CLOSED_MSG = "پنل «کارهای امروز» را مدیر فروش بسته است.";
+const dpPanelClosedErr = (now: Date) => (pcManualClosed(now) ? err(409, "panel_closed", PANEL_CLOSED_MSG) : null);
 function dpPrevWorkN(ymd: string, n: number) { let d = ymd; for (let i = 0; i < n; i++) d = dpPrevWork(d); return d; }
 const dpNextOpenDay = (now: Date) => { const t = dpToday(now); return dpIsWork(t) && minOf(now) < DP_START_MIN ? t : dpNextWork(t); };
 
@@ -502,7 +511,8 @@ export function dpSupplementary(a: Asst, dayIn: unknown, body: any, now = new Da
   ensureDailyPlanSchema();
   const ex = expertOf(a); if (isErr(ex)) return ex;
   if (!isYmd(dayIn) || dayIn !== dpToday(now)) return err(422, "date_not_allowed", "تکمیلی فقط برای امروز.");
-  if (minOf(now) >= DP_CLOSE_MIN) return err(409, "after_cutoff", "بعد از ساعت ۱۸ تکمیلی پذیرفته نمی‌شود.");
+  { const pc = dpPanelClosedErr(now); if (pc) return pc; }
+  if (dpAfterClose(now)) return err(409, "after_cutoff", `بعد از ساعت ${faDigits(pcHm(pcAutoCloseMin(now) ?? 18 * 60))} تکمیلی پذیرفته نمی‌شود.`);
   const p = planRow(Number(ex.salespersonId), dayIn); if (!p || p.closed_at) return err(404, "no_plan", "امروز لیستی برای این کارشناس نیست.");
   const taken = new Set(items(p.id, ACTIVE).map(i => Number(i.customer_id)));
   const parsed = parseRows(body?.items, Number(ex.salespersonId), dpScopeRestricted(a), taken, false); if (isErr(parsed)) return parsed;
@@ -562,7 +572,8 @@ export function dpBoost(a: Asst, dayIn: unknown, body: any, now = new Date()) {
   ensureDailyPlanSchema();
   const ex = expertOf(a); if (isErr(ex)) return ex;
   if (!isYmd(dayIn) || dayIn !== dpToday(now)) return err(422, "date_not_allowed", "اولویت‌دهی فقط برای امروز.");
-  if (minOf(now) >= DP_CLOSE_MIN) return err(409, "after_cutoff", "بعد از ساعت ۱۸ اولویت‌دهی پذیرفته نمی‌شود.");
+  { const pc = dpPanelClosedErr(now); if (pc) return pc; }
+  if (dpAfterClose(now)) return err(409, "after_cutoff", `بعد از ساعت ${faDigits(pcHm(pcAutoCloseMin(now) ?? 18 * 60))} اولویت‌دهی پذیرفته نمی‌شود.`);
   const sp = Number(ex.salespersonId);
   const p = planRow(sp, dayIn); if (!p || p.closed_at) return err(404, "no_plan", "امروز لیستی برای این کارشناس نیست.");
   const parsed = parseBoost(body?.items, sp); if (isErr(parsed)) return parsed;
@@ -610,7 +621,9 @@ export function dpAddCalendarDays(ymd: string, n: number): string {
   return tYmd(tParts(new Date(noonOf(ymd).getTime() + n * 86_400_000)));
 }
 /** After 18:00 Tehran → tomorrow (calendar +1). If that day is a holiday, fall forward to the next work day so the card is not stranded. */
-/** t998 staff-boost cutoff — the ONLY place it is read. FSD-38 can swap this for the configurable daily-plan close. */
+/** t998 staff-boost cutoff — the ONLY place it is read. FSD-38 (t1000) decision: stays fixed at 18:00 Tehran and is NOT tied to
+ *  panel_control, matching the unchanged rule that tomorrow's list opens after 18:00. A manager-closed panel (virtual, day-scoped)
+ *  still accepts boosts onto today's plan; experts see them when the panel is reopened. */
 export const dpStaffBoostCloseMin = (): number => DP_CLOSE_MIN;
 export function dpStaffTargetDay(now = new Date(), closeMin: number = dpStaffBoostCloseMin()): { day: string; afterClose: boolean; today: string } {
   const today = dpToday(now);
@@ -988,7 +1001,7 @@ function dpCoverAndRefill(p: Plan, now: Date) {
 }
 /** Replacement cards: main up to capacity, quota extras from reserve then the queue (never a covered customer). Returns new item ids. */
 function dpRefill(p: Plan, main: number, extra: number, now: Date): number[] {
-  if ((!main && !extra) || now.getTime() >= atTehran(p.day, DP_CLOSE_MIN).getTime()) return [];
+  if ((!main && !extra) || dpAfterClose(now) || pcManualClosed(now)) return [];
   const before = Math.max(0, ...items(p.id).map(i => i.id));
   const pr = planRow(p.salesperson_id, p.day)!;
   const u: CqUser = { id: pr.user_id, role: "salesperson", salespersonId: pr.salesperson_id, active: true };
@@ -1021,7 +1034,8 @@ export function dpSkipItem(a: Asst, dayIn: unknown, idIn: unknown, body: any, no
   if ([...reason].length > DP_KEYNOTE_MAX) return err(400, "field_too_long", "دلیل بلند است.", { field: "reason", max: DP_KEYNOTE_MAX });
   const id = Number(idIn); if (!Number.isSafeInteger(id) || id <= 0) return err(400, "bad_type", "شناسه‌ی کار معتبر نیست.", { field: "id" });
   if (!isYmd(dayIn) || dayIn !== dpToday(now)) return err(422, "date_not_allowed", "فقط برای امروز.");
-  if (minOf(now) >= DP_CLOSE_MIN) return err(409, "after_cutoff", "بعد از ساعت ۱۸ پذیرفته نمی‌شود.");
+  { const pc = dpPanelClosedErr(now); if (pc) return pc; }
+  if (dpAfterClose(now)) return err(409, "after_cutoff", `بعد از ساعت ${faDigits(pcHm(pcAutoCloseMin(now) ?? 18 * 60))} پذیرفته نمی‌شود.`);
   const sp = Number(ex.salespersonId);
   const it = queryRow<Item & { p_sp: number; p_day: string }>("SELECT i.*, p.salesperson_id p_sp, p.day p_day FROM dp_items i JOIN dp_plans p ON p.id=i.plan_id WHERE i.id=?", [id]);
   if (!it) return err(404, "not_found", "این کار پیدا نشد.");
@@ -1121,7 +1135,7 @@ export function dpRefresh(p0: Plan, now = new Date()): Plan {
       pr = planRow(sp, p.day)!;
     }
     const waitUntil = Date.parse(pr.finished_at!) + dpSettings().waitMin * 60_000;
-    if (now.getTime() < atTehran(p.day, DP_CLOSE_MIN).getTime() && (pr.auto_at || now.getTime() >= waitUntil)) {
+    if (!dpAfterClose(now) && (pr.auto_at || now.getTime() >= waitUntil)) {
       const u: CqUser = { id: pr.user_id, role: "salesperson", salespersonId: sp, active: true };
       const fromReserve = releaseReserve(pr, DP_AUTO_BATCH, now);
       fillFromQueue(pr, u, DP_AUTO_BATCH - fromReserve, "extra", now, 9000 + items(p.id).length);
@@ -1205,7 +1219,9 @@ export function dpTick(now = new Date()) {
     if (!dpIsWork(today) || m < DP_START_MIN) return;
     for (const e of dpExperts()) {
       const sp = Number(e.salespersonId);
-      if (m < DP_CLOSE_MIN) { const p = startPlan(e, today, now); if (p) dpRefresh(p, now); }
+      // t1000: the clock closes the day only while the manager's auto-close is ON (default OFF → this branch never runs); a manual close
+      // is virtual (todayPlanFor), so while it applies the plan is neither started nor refilled but also never carried.
+      if (!dpAfterClose(now)) { if (!pcManualClosed(now)) { const p = startPlan(e, today, now); if (p) dpRefresh(p, now); } }
       else { const p = planRow(sp, today); if (p?.started_at && !p.closed_at) closePlan(p, now, true); }
     }
   } finally { ticking = false; }
@@ -1223,8 +1239,12 @@ function todayPlanFor(user: CqUser, now: Date): Plan | null {
   ensureDailyPlanSchema();
   const today = dpToday(now); const m = minOf(now); const sp = Number(user.salespersonId);
   let p = planRow(sp, today);
-  if (dpIsWork(today) && m >= DP_START_MIN && m < DP_CLOSE_MIN) { const e = expertBySp(sp); if (e) p = startPlan(e, today, now) ?? p; }
-  return p ? dpRefresh(p, now) : null;
+  const manual = pcManualClosed(now);
+  if (dpIsWork(today) && m >= DP_START_MIN && !dpAfterClose(now) && !manual) { const e = expertBySp(sp); if (e) p = startPlan(e, today, now) ?? p; }
+  if (!p) return null;
+  // t1000 manual close: the same «closed» the clock gives (state closed, dpActiveFor null, no refresh) but nothing is stored or carried.
+  if (manual) return p.closed_at ? p : { ...p, closed_at: pcLoad().changedAt ?? now.toISOString() };
+  return dpRefresh(p, now);
 }
 /** The plan is "active" for the expert: started today, not closed (POST /calls and GET /customers?search rules apply). */
 export function dpActiveFor(user: CqUser, now = new Date()): Plan | null {
@@ -1252,7 +1272,7 @@ export function dpExpertView(user: CqUser, now = new Date()) {
   if (!dpOn()) return { enabled: false as const };
   if (!dpIsExpert(user)) return { enabled: true as const, eligible: false as const };
   const p = todayPlanFor(user, now); const state = dpState(p, now);
-  const base = { enabled: true as const, eligible: true as const, date: dpToday(now), state, startsAt: "08:00", closesAt: "18:00", moveMax: DP_MOVE_MAX, lastMoveAt: "17:45",
+  const base = { enabled: true as const, eligible: true as const, date: dpToday(now), state, startsAt: "08:00", closesAt: ((m) => (m == null ? null : pcHm(m)))(pcAutoCloseMin(now)), lastMoveAt: pcHm(dpLastMoveMin(now)), panelClosedByManager: pcManualClosed(now), moveMax: DP_MOVE_MAX,
     moveReasons: Object.entries(DP_MOVE_REASONS).map(([code, label]) => ({ code, label })), outcomes: CQ_OUTCOMES };
   if (!p) return { ...base, current: null, upcoming: [], moved: [], done: [], progress: { done: 0, total: 0, position: 0, pct: null }, waitUntil: null };
   const st = dpStats(p); const ord = ordered(p.id); const cur = ord.find(i => i.status === "current") ?? null;
@@ -1303,11 +1323,11 @@ export function dpMove(user: CqUser & { fullName?: string | null; username?: str
   const reason = String(body?.reason ?? ""); if (!DP_MOVE_REASONS[reason]) return err(422, "reason_required", "دلیل جابه‌جایی را انتخاب کن.", { allowed: Object.keys(DP_MOVE_REASONS) });
   const text = String(body?.text ?? "").replace(/\s+/g, " ").trim();
   if (reason === "other" && !text) return err(422, "reason_text_required", "دلیل را کوتاه بنویس.");
-  const today = dpToday(now); const last = atTehran(today, DP_MOVE_LAST_MIN);
+  const today = dpToday(now); const last = atTehran(today, dpLastMoveMin(now));
   let to: Date | null = null; const raw = String(body?.to ?? body?.at ?? "");
   if (/^\d{1,2}:\d{2}$/.test(raw)) { const [h, mi] = raw.split(":").map(Number); to = atTehran(today, h * 60 + mi); } else if (raw) to = new Date(raw);
   if (now.getTime() >= last.getTime() || !to || Number.isNaN(to.getTime()) || to.getTime() <= now.getTime() || to.getTime() > last.getTime() || dpToday(to) !== today)
-    return err(422, "move_out_of_day", "جابه‌جایی فقط به ساعتی دیرتر از الان و تا ۱۷:۴۵ امروز.", { lastMoveAt: last.toISOString() });
+    return err(422, "move_out_of_day", `جابه‌جایی فقط به ساعتی دیرتر از الان و تا ${faDigits(pcHm(dpLastMoveMin(now)))} امروز.`, { lastMoveAt: last.toISOString() });
   const at = now.toISOString(); const label = DP_MOVE_REASONS[reason]; const note = `${label}${text ? ` · ${text}` : ""} · ساعت ${faDigits(hhmm(to.toISOString()))}`;
   const b = maxBellId();
   const sp = queryRow<{ name: string }>("SELECT name FROM salespersons WHERE id=?", [user.salespersonId ?? -1]);
@@ -1511,11 +1531,11 @@ export function dpReport(fromIn: unknown, toIn: unknown, now = new Date()) {
   return { enabled: true as const, from, to, experts: dpExperts().map(e => { const rows = dayRows(Number(e.salespersonId), days); return { userId: e.id, salespersonId: e.salespersonId, name: e.name, days: rows, ...average(rows) }; }),
     note: "میانگین فقط روزهایی را می‌شمارد که دستیار لیست نوشته؛ روزهای «خودکار» نشان داده می‌شوند ولی در میانگین نیستند." };
 }
-export function dpConfig() {
+export function dpConfig(now = new Date()) {
   const f = cqFlags();
   return { flags: { daily_plan: f.daily_plan, assistant_full_scope: f.assistant_full_scope, daily_plan_discipline: f.daily_plan_discipline, dp_team_no_assistant: dpTeamNoAssistantOn() }, settings: dpSettings(), ranges: DP_RANGES,
     labels: DP_LABELS, typeLabels: DP_TYPE_LABELS, events: DP_EVENTS, moveReasons: DP_MOVE_REASONS,
-    limits: { moveMax: DP_MOVE_MAX, lastMove: "17:45", start: "08:00", close: "18:00", reasonMax: DP_REASON_MAX, keyNoteMax: DP_KEYNOTE_MAX, moveTextMax: DP_MOVE_TEXT_MAX, capReasonMax: DP_CAP_REASON_MAX, rowsMax: DP_ROWS_MAX, capMax: DP_CAP_MAX, autoBatch: DP_AUTO_BATCH },
+    limits: { moveMax: DP_MOVE_MAX, lastMove: pcHm(dpLastMoveMin(now)), start: "08:00", close: ((m) => (m == null ? null : pcHm(m)))(pcAutoCloseMin(now)), autoClose: pcLoad().autoClose, reasonMax: DP_REASON_MAX, keyNoteMax: DP_KEYNOTE_MAX, moveTextMax: DP_MOVE_TEXT_MAX, capReasonMax: DP_CAP_REASON_MAX, rowsMax: DP_ROWS_MAX, capMax: DP_CAP_MAX, autoBatch: DP_AUTO_BATCH },
     experts: f.daily_plan ? dpExperts().map(e => ({ userId: e.id, salespersonId: e.salespersonId, name: e.name, assistantId: e.assistant?.id ?? null, scope: e.assistant ? (dpScopeRestricted(e.assistant) ? "p1" : e.assistant.scope_rule) : null })) : [] };
 }
 /** Assistant GET /daily-plans/{date}. */
