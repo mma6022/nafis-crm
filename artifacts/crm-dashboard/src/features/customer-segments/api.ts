@@ -77,3 +77,54 @@ export async function fetchValues(q: Pick<SegmentQuery, 'source' | 'includeUnlin
   if (!r.ok) throw new Error(r.status === 404 ? 'این گزارش فعلاً فعال نیست.' : r.status === 403 ? 'این گزارش فقط برای مدیر، مدیر فروش و کارشناس است.' : 'خواندن مقدارهای فیلتر ممکن نشد.');
   return r.json() as Promise<ValuesResponse>;
 }
+
+export type StaffBoostItem = { customerId: number; reason?: string; transferToSalespersonId?: number };
+export type StaffBoostItemResult = {
+  customerId: number; ok: boolean; result?: string; error?: string; message: string;
+  day?: string; salespersonId?: number | null; salespersonName?: string; transferred?: boolean;
+};
+export type StaffBoostResponse = {
+  ok: true; beforeCutoff: boolean; afterClose: boolean; day: string; today: string;
+  done: number; failed: number; message: string; results: StaffBoostItemResult[];
+};
+
+export async function staffBoost(items: StaffBoostItem[]): Promise<StaffBoostResponse> {
+  const r = await fetch(`${base()}/api/daily-plans/staff-boost`, {
+    method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ items }),
+  });
+  const data = await r.json().catch(() => null) as { message?: string; error?: string } & Partial<StaffBoostResponse> | null;
+  if (r.status === 403) throw new Error((data && data.message) || 'فقط مدیر یا مدیر فروش می‌تواند این کار را انجام دهد.');
+  if (r.status === 404) throw new Error((data && data.message) || '«کارهای امروز» فعال نیست.');
+  if (!r.ok) throw new Error((data && (data.message || data.error)) || 'گذاشتن در کارهای امروز ممکن نشد.');
+  return data as StaffBoostResponse;
+}
+
+export type CustomerPatchBody = { priority?: number | null; status?: 'in_progress' | 'cancelled' | 'completed'; salespersonId?: number | null };
+export type CustomerPatchOutcome =
+  | { ok: true; transferred?: boolean; salespersonName?: string | null; status?: string; priority?: number | null }
+  | { ok: false; message: string; code?: string; needsReason?: boolean };
+
+export async function patchCustomer(id: number, body: CustomerPatchBody): Promise<CustomerPatchOutcome> {
+  const r = await fetch(`${base()}/api/customers/${id}`, {
+    method: 'PATCH', credentials: 'include', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await r.json().catch(() => null) as { message?: string; error?: string; code?: string; salespersonName?: string | null; status?: string; priority?: number | null } | null;
+  if (r.status === 409 && data?.code === 'reactivation_required') {
+    return { ok: false, message: data.message || data.error || 'برای فعال‌سازی دوباره باید دلیل بنویسید.', code: 'reactivation_required', needsReason: true };
+  }
+  if (!r.ok) return { ok: false, message: data?.message || data?.error || 'تغییر ذخیره نشد.', code: data?.code };
+  const transferred = Boolean(r.headers.get('x-nafis-customer-transferred') || r.headers.get('x-nafis-customer-transferred-to'));
+  return { ok: true, transferred, salespersonName: data?.salespersonName ?? null, status: data?.status, priority: data?.priority ?? null };
+}
+
+export async function reactivateCustomer(id: number, reason: string): Promise<CustomerPatchOutcome> {
+  const r = await fetch(`${base()}/api/customers/${id}/reactivate`, {
+    method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ reason, source: 'admin_page' }),
+  });
+  const data = await r.json().catch(() => null) as { message?: string; error?: string; code?: string; status?: string } | null;
+  if (!r.ok) return { ok: false, message: data?.message || data?.error || 'فعال‌سازی دوباره ذخیره نشد.', code: data?.code };
+  return { ok: true, status: data?.status };
+}
