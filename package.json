@@ -109,6 +109,7 @@
     "test:t979-quick-replies": "node scripts/run-t979-quick-replies-fixture.mjs",
     "test:t991-step2-repeat": "node scripts/run-bundled-fixture.mjs scripts/t991-step2-repeat-fixture.mjs",
     "test:t1000-panel-control": "node scripts/run-bundled-fixture.mjs scripts/t1000-panel-control-fixture.mjs",
+    "test:t998-customer-report-actions": "node scripts/run-bundled-fixture.mjs scripts/t998-customer-report-actions-fixture.mjs",
     "test:t984-bale-fullheight": "node scripts/run-t984-bale-fullheight-fixture.mjs",
     "test:customer-patch-name-guard": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/customer-patch-name-guard-fixture.mjs",
     "test:customers-priority-kanban": "node scripts/run-bundled-fixture.mjs scripts/customers-priority-kanban-fixture.mjs",

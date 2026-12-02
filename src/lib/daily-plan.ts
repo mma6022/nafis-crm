@@ -16,7 +16,8 @@ import {
 } from "./call-queue";
 import { cqEligibleUsers } from "./call-queue-r2";
 import { realCallSql } from "./real-call";
-import { getTeamSalesConfig, teamConfigFor } from "./team-sales";
+import { getTeamSalesConfig, logPriorityChange, teamConfigFor } from "./team-sales";
+import { rfTagHandoff } from "./reminder-follow";
 import { salesAssistScope, suggestionsFor } from "./sales-assist";
 import { tsOnSp } from "./today-split";
 import { dpSearchPurposeAllowed } from "./dp-search-purpose";
@@ -27,10 +28,11 @@ export const DP_TYPES = ["urgent", "due", "first", "followup", "loan_followup"] 
 export type DpType = typeof DP_TYPES[number];
 export const DP_TYPE_LABELS: Record<DpType, string> = { urgent: "فوری", due: "یادآور سررسیده", first: "تماس اول", followup: "پیگیری", loan_followup: "پیگیری وام" };
 const RANK: Record<DpType, number> = { urgent: 0, due: 1, first: 2, followup: 3, loan_followup: 3 };
-export const DP_EVENTS = { finished: "daily_plan_finished", rejected: "daily_plan_rejected", capacityOverride: "daily_plan_capacity_override", backlog: "daily_plan_backlog", boost: "daily_plan_boost", skip: "daily_plan_skip" } as const;
+export const DP_EVENTS = { finished: "daily_plan_finished", rejected: "daily_plan_rejected", capacityOverride: "daily_plan_capacity_override", backlog: "daily_plan_backlog", boost: "daily_plan_boost", staffBoost: "daily_plan_staff_boost", skip: "daily_plan_skip" } as const;
 export const DP_LABELS = { baleNoReply: "بی‌پاسخ در بله", auto: "لیست خودکار", added: "تازه اضافه شد", urgent: "فوری", due: "سررسید", carried: "مانده از دیروز", supplementary: "تکمیلی",
-  transferred: "منتقل شد", coveredReminder: "یادآور امروز دارد", coveredCalled: "امروز تماس ثبت شد", coveredFile: "پرونده‌ی وام باز دارد", replacement: "جایگزین خودکار", skipped: "کنار گذاشته شد (دستیار)", outOfList: "خارج از لیست", outOfGuard: "خارج از حد", autoDay: "خودکار", boost: "اولویت دستیار", referral: "تماس با مشتری ارجاعی" } as const;
+  transferred: "منتقل شد", coveredReminder: "یادآور امروز دارد", coveredCalled: "امروز تماس ثبت شد", coveredFile: "پرونده‌ی وام باز دارد", replacement: "جایگزین خودکار", skipped: "کنار گذاشته شد (دستیار)", outOfList: "خارج از لیست", outOfGuard: "خارج از حد", autoDay: "خودکار", boost: "اولویت دستیار", staffBoost: "اولویت مدیر", referral: "تماس با مشتری ارجاعی" } as const;
 export const DP_BOOST_MAX = 20;
+export const DP_STAFF_BOOST_MAX = 100;
 export const DP_MOVE_MAX = 2;
 export const DP_MOVE_LAST_MIN = 17 * 60 + 45;
 export const DP_START_MIN = 8 * 60, DP_CLOSE_MIN = 18 * 60;
@@ -90,6 +92,12 @@ export function ensureDailyPlanSchema(): void {
     `CREATE TABLE IF NOT EXISTS dp_idempotency(assistant_id INTEGER NOT NULL, key TEXT NOT NULL, route TEXT NOT NULL, body_hash TEXT NOT NULL, status INTEGER NOT NULL,
       response_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(assistant_id, key))`,
     "CREATE TABLE IF NOT EXISTS dp_seen(plan_id INTEGER NOT NULL, ref TEXT NOT NULL, PRIMARY KEY(plan_id, ref))",
+    `CREATE TABLE IF NOT EXISTS dp_staff_boost_log(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, actor_user_id INTEGER NOT NULL, actor_name TEXT,
+      customer_id INTEGER NOT NULL, salesperson_id INTEGER, day TEXT, result TEXT NOT NULL,
+      error TEXT, message TEXT, item_id INTEGER, transferred INTEGER NOT NULL DEFAULT 0,
+      detail_json TEXT, created_at TEXT NOT NULL)`,
+    "CREATE INDEX IF NOT EXISTS idx_dp_staff_boost_at ON dp_staff_boost_log(created_at)",
   ]) execute(sql);
   // DP-FIRSTCAP-51: additive column recording which one-time exemption (if any) a capacity row used.
   if (!queryRows<{ name: string }>("PRAGMA table_info(dp_capacity_log)").some(c => c.name === "exemption")) execute("ALTER TABLE dp_capacity_log ADD COLUMN exemption TEXT");
@@ -365,7 +373,7 @@ function queueCards(u: CqUser, now: Date) {
   return cqQueue(u, sug, now).cards;
 }
 const typeOfGroup = (g: string): DpType => g === "urgent" ? "urgent" : g === "due" ? "due" : g === "new" ? "first" : "followup";
-/** Fills up to n items from the call queue (skipping customers already on the plan). */
+/** Fills up to n items from the call queue (skipping customers already on the plan, including manager_boost extras). */
 function fillFromQueue(p: Plan, u: CqUser, n: number, bucket: "main" | "extra", now: Date, startPos: number, label: string = DP_LABELS.auto): number {
   if (n <= 0) return 0;
   const taken = new Set(items(p.id, "status<>'transferred'").map(i => Number(i.customer_id)));
@@ -479,10 +487,17 @@ export function dpWritePlan(a: Asst, dayIn: unknown, body: any, now = new Date()
   executeChanges("DELETE FROM dp_items WHERE plan_id=? AND source IN ('plan','auto') AND bucket='main' AND status='pending'", [p.id]);
   // a customer the assistant writes in replaces its carried-extra copy.
   for (const r of rows) executeChanges("DELETE FROM dp_items WHERE plan_id=? AND source='carried_extra' AND customer_id=? AND status IN ('pending','reserve')", [p.id, r.customerId]);
+  // t998: a manager_boost extra for a customer the assistant now writes into the main list folds into that main row (no duplicate card; boost kept).
+  const mgrBoost = new Map<number, { boost_rank: number | null; boost_at: string | null; label: string | null }>();
+  for (const r of rows) {
+    const mb = items(p.id, "source='manager_boost' AND customer_id=? AND status IN ('pending','reserve')", [r.customerId])[0];
+    if (mb) { mgrBoost.set(r.customerId, { boost_rank: mb.boost_rank, boost_at: mb.boost_at, label: mb.label }); executeChanges("DELETE FROM dp_items WHERE id=?", [mb.id]); }
+  }
   let pos = 1; const urg = rows.filter(r => r.type === "urgent"), rest = rows.filter(r => r.type !== "urgent");
   for (const r of urg) addItem(p.id, { ...r, source: "plan", bucket: "main", position: pos++ }, at);
   for (const c of [...carried].sort((x, y) => x.position - y.position)) executeChanges("UPDATE dp_items SET position=? WHERE id=?", [pos++, c.id]);
   for (const r of rest) addItem(p.id, { ...r, source: "plan", bucket: "main", position: pos++ }, at);
+  for (const [cid, b] of mgrBoost) executeChanges("UPDATE dp_items SET boost_rank=?, boost_at=?, label=? WHERE plan_id=? AND customer_id=? AND source='plan' AND status='pending'", [b.boost_rank, b.boost_at, b.label, p.id, cid]);
   const carriedExtra = fitCarriedExtras(p, cap);
   let autoFilled = 0;
   if (restricted && !backlog) autoFilled = fillFromQueue(p, ex, cap - carried.length - rows.length - carriedExtra, "main", now, 1000);
@@ -601,6 +616,207 @@ export function dpBoost(a: Asst, dayIn: unknown, body: any, now = new Date()) {
   return { ok: true, date: dayIn, boosted: results.filter(x => x.result.startsWith("boosted")).length, inserted, skipped: results.filter(x => x.result === "current_untouched" || x.result === "moved").length,
     results, order, plan: dpAssistantView(np) };
 }
+
+export function dpAddCalendarDays(ymd: string, n: number): string {
+  return tYmd(tParts(new Date(noonOf(ymd).getTime() + n * 86_400_000)));
+}
+/** After 18:00 Tehran → tomorrow (calendar +1). If that day is a holiday, fall forward to the next work day so the card is not stranded. */
+/** t998 staff-boost cutoff — the ONLY place it is read. FSD-38 (t1000) decision: stays fixed at 18:00 Tehran and is NOT tied to
+ *  panel_control, matching the unchanged rule that tomorrow's list opens after 18:00. A manager-closed panel (virtual, day-scoped)
+ *  still accepts boosts onto today's plan; experts see them when the panel is reopened. */
+export const dpStaffBoostCloseMin = (): number => DP_CLOSE_MIN;
+export function dpStaffTargetDay(now = new Date(), closeMin: number = dpStaffBoostCloseMin()): { day: string; afterClose: boolean; today: string } {
+  const today = dpToday(now);
+  const afterClose = minOf(now) >= closeMin;
+  if (!afterClose) return { day: dpIsWork(today) ? today : dpNextWork(today), afterClose, today };
+  const next = dpAddCalendarDays(today, 1);
+  return { day: dpIsWork(next) ? next : dpNextWork(next), afterClose, today };
+}
+const staffBoostLabel = (reason: string | null) => (reason ? `${DP_LABELS.staffBoost} · ${reason}` : DP_LABELS.staffBoost);
+function staffPlanOwner(sp: number): { id: number; salespersonId: number; name: string } | null {
+  const ex = expertBySp(sp);
+  if (ex && ex.salespersonId != null) return { id: Number(ex.id), salespersonId: Number(ex.salespersonId), name: ex.name };
+  const u = queryRow<{ id: number; name: string | null }>(
+    `SELECT u.id, COALESCE(NULLIF(TRIM(u.full_name),''), NULLIF(TRIM(u.username),''), s.name) AS name
+     FROM users u JOIN salespersons s ON s.id=u.salesperson_id
+     WHERE u.salesperson_id=? AND u.role='salesperson' AND u.active=1 AND u.id<>29
+     ORDER BY u.id LIMIT 1`, [sp]);
+  return u ? { id: Number(u.id), salespersonId: sp, name: u.name || "" } : null;
+}
+function staffSpName(sp: number): string {
+  return queryRow<{ name: string | null }>(
+    `SELECT COALESCE(NULLIF(TRIM(u.full_name),''), NULLIF(TRIM(u.username),''), s.name) AS name
+     FROM salespersons s LEFT JOIN users u ON u.salesperson_id=s.id AND u.role='salesperson' AND u.active=1
+     WHERE s.id=? ORDER BY u.id LIMIT 1`, [sp])?.name
+    || staffPlanOwner(sp)?.name
+    || "";
+}
+export type StaffBoostActor = { id: number; role: string; fullName?: string | null; username?: string | null; salespersonId?: number | null };
+export type StaffBoostItemIn = { customerId?: unknown; reason?: unknown; transferToSalespersonId?: unknown; salespersonId?: unknown };
+export type StaffBoostItemOut = {
+  customerId: number; ok: boolean; result?: string; error?: string; message: string;
+  day?: string; salespersonId?: number | null; salespersonName?: string; itemId?: number | null;
+  transferred?: boolean;
+};
+function logStaffBoost(row: {
+  actor: StaffBoostActor; customerId: number; salespersonId: number | null; day: string | null;
+  result: string; error?: string | null; message: string; itemId?: number | null; transferred?: boolean; at: string; extra?: unknown;
+}) {
+  try {
+    execute(
+      `INSERT INTO dp_staff_boost_log(actor_user_id,actor_name,customer_id,salesperson_id,day,result,error,message,item_id,transferred,detail_json,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [row.actor.id, row.actor.fullName || row.actor.username || "", row.customerId, row.salespersonId, row.day, row.result,
+        row.error ?? null, row.message, row.itemId ?? null, row.transferred ? 1 : 0,
+        row.extra != null ? JSON.stringify(row.extra) : null, row.at]);
+  } catch { /* audit must never break the write */ }
+}
+
+/**
+ * t998 (Mohammad): POST /daily-plans/staff-boost — admin / sales_manager only.
+ * Before 18:00 Tehran: boost/insert on the (optionally new) owner's today plan.
+ * After 18:00: tomorrow (Tehran +1; next work day if that is a holiday).
+ * If the plan does not exist yet, it is created without written_at so morning auto-fill can still build the main list
+ * and will preserve these source='manager_boost' extras. Capacity-exempt bucket 'extra'. Label «اولویت مدیر».
+ * Per-item results; never all-or-nothing. Does not touch contracts / loan_plans / team_sales_config.
+ */
+export function dpStaffBoost(actor: StaffBoostActor, body: any, now = new Date()): DpErr | {
+  ok: true; beforeCutoff: boolean; afterClose: boolean; day: string; today: string;
+  done: number; failed: number; message: string; results: StaffBoostItemOut[];
+} {
+  ensureDailyPlanSchema();
+  if (!dpOn()) return err(404, "daily_plan_off", "«کارهای امروز» فعال نیست.");
+  if (!actor || actor.role !== "admin") return err(403, "forbidden", "فقط مدیر یا مدیر فروش می‌تواند مشتری را در کارهای امروز بگذارد.");
+  const rawItems = Array.isArray(body?.items) ? body.items : (Array.isArray(body?.customerIds) ? (body.customerIds as unknown[]).map((id) => ({ customerId: id })) : null);
+  if (!rawItems) return err(422, "bad_type", "items باید آرایه باشد.", { field: "items" });
+  if (!rawItems.length) return err(422, "items_required", "حداقل یک مشتری بفرست.", { field: "items" });
+  if (rawItems.length > DP_STAFF_BOOST_MAX) return err(422, "too_many_rows", `حداکثر ${faDigits(String(DP_STAFF_BOOST_MAX))} ردیف.`, { max: DP_STAFF_BOOST_MAX });
+  const target = dpStaffTargetDay(now);
+  const at = now.toISOString();
+  const results: StaffBoostItemOut[] = [];
+
+  const fail = (customerId: number, error: string, message: string, extra?: Partial<StaffBoostItemOut>) => {
+    const row: StaffBoostItemOut = { customerId, ok: false, error, message, ...extra };
+    results.push(row);
+    logStaffBoost({ actor, customerId, salespersonId: extra?.salespersonId ?? null, day: extra?.day ?? target.day, result: error, error, message, at });
+  };
+
+  for (let i = 0; i < rawItems.length; i++) {
+    const r = rawItems[i] as StaffBoostItemIn;
+    const cid = Number(r?.customerId);
+    if (!r || typeof r !== "object" || !Number.isSafeInteger(cid) || cid <= 0) {
+      fail(Number.isFinite(cid) ? cid : 0, "bad_type", "شناسه مشتری معتبر نیست.");
+      continue;
+    }
+    let reason: string | null = null;
+    if (r.reason != null && r.reason !== "") {
+      if (typeof r.reason !== "string") { fail(cid, "bad_type", "دلیل باید متن باشد."); continue; }
+      reason = r.reason.replace(/\s+/g, " ").trim() || null;
+      if (reason && [...reason].length > DP_REASON_MAX) { fail(cid, "field_too_long", `دلیل حداکثر ${faDigits(String(DP_REASON_MAX))} حرف است.`); continue; }
+    }
+    const transferRaw = r.transferToSalespersonId !== undefined ? r.transferToSalespersonId : r.salespersonId;
+    let transferTo: number | null | undefined = undefined;
+    if (transferRaw !== undefined) {
+      if (transferRaw === null || transferRaw === "") { fail(cid, "no_owner", "برای گذاشتن در کارهای امروز باید کارشناس مقصد مشخص باشد."); continue; }
+      const n = Number(transferRaw);
+      if (!Number.isSafeInteger(n) || n <= 0) { fail(cid, "bad_type", "کارشناس مقصد معتبر نیست."); continue; }
+      transferTo = n;
+    }
+    const c = queryRow<{ salesperson_id: number | null; merged: number | null; priority: number | null; urgent: number; name: string | null; status: string | null }>(
+      "SELECT salesperson_id, merged_into_customer_id merged, priority, COALESCE(is_urgent,0) urgent, name, status FROM customers WHERE id=?", [cid]);
+    if (!c) { fail(cid, "unknown_customer", "این مشتری پیدا نشد."); continue; }
+    if (c.merged != null) { fail(cid, "merged", "این مشتری در پرونده دیگری ادغام شده است."); continue; }
+    let sp = c.salesperson_id == null ? null : Number(c.salesperson_id);
+    let transferred = false;
+    if (transferTo != null) {
+      const dest = queryRow<{ id: number; active: number; name: string | null }>("SELECT id, active, name FROM salespersons WHERE id=?", [transferTo]);
+      if (!dest) { fail(cid, "unknown_expert", "کارشناس مقصد پیدا نشد."); continue; }
+      if (!Number(dest.active)) { fail(cid, "inactive_expert", "این کارشناس غیرفعال است."); continue; }
+      if (sp !== transferTo) {
+        try {
+          executeChanges("UPDATE customers SET salesperson_id=? WHERE id=? AND merged_into_customer_id IS NULL", [transferTo, cid]);
+          logPriorityChange({
+            customerId: cid, oldPriority: c.priority ?? null, newPriority: c.priority ?? null,
+            oldSalespersonId: sp, newSalespersonId: transferTo, actorUserId: actor.id,
+            source: "customer_update", reason: "انتقال از گزارش مشتریان", at,
+          });
+          rfTagHandoff(cid, "customer_update");
+          transferred = true;
+        } catch (e) {
+          fail(cid, "transfer_failed", "انتقال انجام نشد.");
+          continue;
+        }
+      }
+      sp = transferTo;
+    }
+    if (sp == null) { fail(cid, "no_owner", "این مشتری کارشناس ندارد؛ اول او را به یک کارشناس منتقل کنید."); continue; }
+    const owner = staffPlanOwner(sp);
+    if (!owner) { fail(cid, "expert_not_eligible", "برای این کارشناس حساب کاربری با «کارهای امروز» پیدا نشد.", { salespersonId: sp, salespersonName: staffSpName(sp) }); continue; }
+    let useDay = target.day;
+    let p = planRow(sp, useDay);
+    if (p?.closed_at) {
+      // Closed list (rare before 18:00, normal after close of today): put it on the next open day.
+      const fallback = dpStaffTargetDay(new Date(atTehran(useDay, dpStaffBoostCloseMin()).getTime() + 60_000));
+      useDay = fallback.day;
+      p = planRow(sp, useDay);
+    }
+    if (p?.closed_at) { fail(cid, "plan_closed", "لیست آن روز بسته شده است.", { day: useDay, salespersonId: sp, salespersonName: owner.name }); continue; }
+    if (!p) p = planFor(owner, useDay, at);
+
+    const live = items(p.id, "customer_id=? AND status IN ('pending','current','moved','reserve')", [cid])
+      .sort((x, y) => (x.status === "current" ? -1 : 0) - (y.status === "current" ? -1 : 0) || x.id - y.id)[0] ?? null;
+    const afterMsg = target.afterClose || useDay !== target.today
+      ? `چون بعد از ساعت ۱۸ است، به کارهای فردای ${owner.name} اضافه شد.`
+      : `به کارهای امروز ${owner.name} اضافه شد.`;
+
+    if (live && live.status === "current") {
+      const message = transferred
+        ? `منتقل شد و همین حالا کار جاری کارهای امروز ${owner.name} است.`
+        : `این مشتری همین حالا کار جاری کارهای امروز ${owner.name} است.`;
+      results.push({ customerId: cid, ok: true, result: "current_untouched", message, day: useDay, salespersonId: sp, salespersonName: owner.name, itemId: live.id, transferred });
+      logStaffBoost({ actor, customerId: cid, salespersonId: sp, day: useDay, result: "current_untouched", message, itemId: live.id, transferred, at });
+      continue;
+    }
+
+    const prevRanks = items(p.id, "status='pending' AND boost_rank>0 AND boost_rank<1").map(i => Number(i.boost_rank));
+    const top = prevRanks.length ? Math.min(...prevRanks) : 1;
+    const rank = top / 2; // above earlier (0,1) boosts, after urgent rank 0
+    const label = staffBoostLabel(reason);
+    let result = "boosted";
+    let itemId: number;
+    if (live) {
+      const fromReserve = live.status === "reserve";
+      const fromMoved = live.status === "moved";
+      executeChanges("UPDATE dp_items SET status='pending', boost_rank=?, boost_at=?, label=? WHERE id=?",
+        [rank, at, label, live.id]);
+      // Moved/reserve items are released back to pending and boosted; source is left unchanged.
+      result = fromReserve ? "boosted_from_reserve" : fromMoved ? "boosted_from_moved" : "boosted";
+      itemId = live.id;
+    } else {
+      const type: DpType = Number(c.urgent) === 1 ? "urgent" : noCalls(cid) ? "first" : "followup";
+      itemId = addItem(p.id, { customerId: cid, type, reason, source: "manager_boost", bucket: "extra", position: 5000, boostRank: rank, boostAt: at, label }, at);
+      result = "inserted";
+    }
+    if (result === "inserted") executeChanges("UPDATE dp_plans SET finished_at=NULL WHERE id=? AND auto_at IS NULL", [p.id]);
+    const message = transferred ? `منتقل شد و ${afterMsg}` : afterMsg;
+    results.push({ customerId: cid, ok: true, result, message, day: useDay, salespersonId: sp, salespersonName: owner.name, itemId, transferred });
+    logStaffBoost({ actor, customerId: cid, salespersonId: sp, day: useDay, result, message, itemId, transferred, at });
+  }
+
+  const done = results.filter(x => x.ok).length;
+  const failed = results.length - done;
+  const firstAfter = results.find(x => x.ok && x.day && x.day !== target.today);
+  let message: string;
+  if (results.length === 1) message = results[0].message;
+  else if (failed === 0) message = firstAfter
+    ? `${faDigits(String(done))} مورد انجام شد. ${firstAfter.message}`
+    : `${faDigits(String(done))} مورد انجام شد.`;
+  else if (done === 0) message = `${faDigits(String(failed))} مورد خطا داشت.`;
+  else message = `${faDigits(String(done))} مورد انجام شد، ${faDigits(String(failed))} مورد خطا داشت با علت.`;
+
+  return { ok: true, beforeCutoff: !target.afterClose, afterClose: target.afterClose, day: target.day, today: target.today, done, failed, message, results };
+}
+
 function dayRows(sp: number, days: string[]) {
   return days.map(d => { const p = planRow(sp, d); const s = p ? dpStats(p) : null;
     return { date: d, mode: p?.mode ?? null, label: p?.mode === "auto" ? DP_LABELS.autoDay : null, final: s?.final ?? false, capacity: s?.capacity ?? dpCapacity(sp, d).capacity,
@@ -944,6 +1160,7 @@ function startPlan(e: DpExpert, day: string, now: Date) {
   p = p ?? planFor(e, day, at);
   if (!p.written_at) {
     // «لیست خودکار» (PM item 2): the 08:00 auto list IS that day's main list, capped at capacity; the day is «خودکار» and not averaged.
+    // t998: pre-created source='manager_boost' extras stay on the plan (fillFromQueue only skips/adds; it never deletes).
     const carried = items(p.id, "source='carried' AND status NOT IN ('transferred','covered','skipped')").length;
     const carriedExtra = fitCarriedExtras(p, cap);
     fillFromQueue(p, e, Math.max(0, (cap ?? 0) - carried - carriedExtra), "main", now, 1000);
