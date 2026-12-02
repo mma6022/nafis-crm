@@ -267,7 +267,8 @@ export default function LoanApplicationDetail() {
   const fdV1 = useFileDetailV1Flag(!isNaN(appId));
   const planHeading = mcOn ? multiCasePlanLabel({ planId: mcCase.data?.case?.planId ?? app?.planId, bankName: mcCase.data?.case?.bankName, planName: mcCase.data?.case?.planName ?? app?.planName }) : (app?.planName || 'ناشناس');
   const caseOpen = app?.status !== 'rejected';
-  const canUpdate = caseOpen && (user?.role === 'admin' || user?.permissions?.includes('loan_applications.update'));
+  const fileCanEdit = (app as { canEdit?: boolean } | undefined)?.canEdit !== false;
+  const canUpdate = caseOpen && fileCanEdit && (user?.role === 'admin' || user?.permissions?.includes('loan_applications.update'));
   const canReview = caseOpen && (user?.role === 'admin' || user?.permissions?.includes('loan_applications.review'));
   const canSalespersonAct = caseOpen && (user?.role === 'admin' || user?.role === 'salesperson');
   const canRegistrarAct = caseOpen && (user?.role === 'admin' || user?.role === 'registrar');
@@ -560,7 +561,7 @@ export default function LoanApplicationDetail() {
           {businessStatus && BUSINESS_STATUS_LABELS[businessStatus]
             ? <span className="csx-st" data-bs={businessStatus} data-testid="loan-business-status">{BUSINESS_STATUS_LABELS[businessStatus]}</span>
             : <span className={`status-pill ${app.status === 'approved' ? 'status-active' : app.status === 'rejected' ? 'status-failed' : 'status-new'}`}>{app.cancellationReason ? 'لغو شده' : STATUS_LABELS[app.status] || app.status}</span>}
-          {turnText ? <span className={`csx-tag ${appAny.actionRequired ? 'bad' : ''}`} data-testid="loan-turn">{turnText}</span> : null}
+          {!fileCanEdit ? <span className="csx-tag" data-testid="badge-loan-view-only">فقط مشاهده</span> : null}{turnText ? <span className={`csx-tag ${appAny.actionRequired ? 'bad' : ''}`} data-testid="loan-turn">{turnText}</span> : null}
         </div>
         <div className="eyebrow">پرونده تسهیلات #{app.id}</div>
         <h1 className="ldx-name"><CustomerName id={app.customerId} name={app.customerName || 'مشتری'} /></h1>

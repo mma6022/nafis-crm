@@ -81,7 +81,7 @@ function OutboxCard({ o, busy, act }: { o: BaleOutboxItem; busy: boolean; act: (
 
 /** «گفتگوی بله» on the customer page. Read-only for admins/others; the owning expert gets the composer and outbox (piece 1b).
  *  Scope, switches, caps, quiet hours and filters are enforced by the server. */
-export function BaleChatSection({ customerId }: { customerId: number }) {
+export function BaleChatSection({ customerId, canEdit = true }: { customerId: number; canEdit?: boolean }) {
   const qc = useQueryClient(); const key = ['bale', 'chat', customerId];
   const q = useQuery({ queryKey: key, queryFn: () => baleFetch<BaleChat>(`/bale/customers/${customerId}/messages`), retry: false, refetchInterval: 20_000 });
   const [text, setText] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null); const [info, setInfo] = useState<string | null>(null);
@@ -130,10 +130,10 @@ export function BaleChatSection({ customerId }: { customerId: number }) {
     setBusy(true); try { await baleFetch(`/bale/reminder-messages/${id}/cancel`, { method: 'POST', body: {} }); } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); void refresh(); }
   };
 
-  const owner = d && !d.readOnly;
+  const owner = Boolean(d && !d.readOnly && canEdit);
   return <section className="csx-sec" id="sec-bale" aria-labelledby="h-bale" data-testid="section-customer-bale">
     <header><h2 id="h-bale"><MessageCircle size={20} /> گفتگوی بله</h2>{d ? <span className="muted">{faNum(d.messages.length)} پیام</span> : null}</header>
-    {d?.readOnly ? <span className="bl-ro"><Eye size={14} /> فقط خواندنی{d.expert ? ` · کارشناس: ${d.expert.name} — ${d.expert.connected ? d.expert.session === 'down' ? 'بله: اتصال ناقص، در حال رفع' : `بله وصل، حالت ${MODE_LABEL[d.expert.mode]}` : 'بله وصل نیست'}` : ''}{!d.masterEnabled ? ' · بله خاموش است' : ''}</span>
+    {!canEdit && d && !d.readOnly ? <span className="bl-ro" data-testid="badge-bale-view-only"><Eye size={14} /> فقط مشاهده</span> : null}{d?.readOnly ? <span className="bl-ro"><Eye size={14} /> فقط خواندنی{d.expert ? ` · کارشناس: ${d.expert.name} — ${d.expert.connected ? d.expert.session === 'down' ? 'بله: اتصال ناقص، در حال رفع' : `بله وصل، حالت ${MODE_LABEL[d.expert.mode]}` : 'بله وصل نیست'}` : ''}{!d.masterEnabled ? ' · بله خاموش است' : ''}</span>
       : d?.expert ? <span className="bl-ro bl-wrap"><span>از حساب بله‌ی خودتان، حالت «{MODE_LABEL[d.expert.mode]}»</span>{s ? <span data-testid="text-bale-caps">ارسال این ساعت: {faNum(s.sentLastHour)} از {faNum(s.perHour)}؛ امروز: {faNum(s.sentToday)} از {faNum(s.perDay)}</span> : null}</span> : null}
     {q.isLoading ? <div className="stack" aria-busy="true"><span className="csx-sk" style={{ height: 44 }} /><span className="csx-sk" style={{ height: 44 }} /></div>
       : q.isError ? <ErrorState onRetry={() => q.refetch()} />

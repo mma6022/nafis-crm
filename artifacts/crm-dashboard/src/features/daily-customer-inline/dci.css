@@ -543,3 +543,9 @@ body:has([data-testid="dci-page"]) .dci-right > .dci-empty + h2 {
 .dci-odue-card b{font-size:14px}
 .dci-odue-card span{font-size:13px;font-weight:700;color:var(--nf-muted, #6b645a)}
 .dci-odue-card p{margin:0;flex-basis:100%;font-size:13px;font-weight:600;color:var(--nf-ink, #2b261f)}
+
+/* t997 (FSD-36): manager-set «فقط مشاهده» — the expert can read this board but not call, note, edit or send. Server enforces the same. */
+.dci[data-ro="1"] :is([data-testid="dci-logged-call"], [data-testid="dci-call"], [data-testid="sh-tph-call-primary"], [data-testid="sh-tph-add"],
+  [data-testid="sh-today-send"], [data-testid="dci-file-open"], [data-testid="dci-unk-job"], [data-testid="cp-miss-save"], [data-testid="sf-rem-open"],
+  [data-testid^="dci-cph-add"], [data-testid="dci-promote-open"], [data-testid="sh-today-noid"], [data-testid="cne-pen"]) { display: none !important; }
+.dci[data-ro="1"] :is(.dci-st-sel, [data-testid="cp-nid-input"], .dci-col textarea) { pointer-events: none; opacity: .6; }

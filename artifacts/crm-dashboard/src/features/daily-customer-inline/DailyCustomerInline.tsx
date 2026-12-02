@@ -427,6 +427,7 @@ function MidCol({ m, ext, narrow, onCopy, onCall, onCallPhone, onResult, onPromo
             <h2>{fd(shownName)}</h2> {cidBtn(m.customer.id, onCopy)}
           </CustomerNameEdit>
         </div>
+        {m.canEdit === false || m.access === "view" ? <span className="csx-tag" data-testid="badge-dci-view-only">فقط مشاهده</span> : null}
         <CallActs ext={ext} place="head" narrow={narrow} onCall={callPick.requestCall} onResult={onResult} />
       </div>
       <div className="dci-idrow dci-idrow-phone">
@@ -502,7 +503,7 @@ function RightCol({ m, ext, onCall, result, sumOpen }: {
   return <section className="dci-col dci-right" aria-label="تاریخچه و یادداشت‌ها">
     {/* SALES-FIXES 480000: (a) new report, (b) previous notes, (c) call history. The old «تماس‌های ورودی» block (a call + a note box per row)
         mixed calls and notes; its calls now sit in (c) and its notes in (b). */}
-    <HistFeed hist={m.hist} notes={m.notes} inbounds={m.inbounds} customerId={m.customer.id} result={result} sumOpen={sumOpen} />
+    <HistFeed hist={m.hist} notes={m.notes} inbounds={m.inbounds} customerId={m.customer.id} result={result} sumOpen={sumOpen} canEdit={m.canEdit !== false && m.access !== "view"} />
   </section>;
 }
 
@@ -838,7 +839,9 @@ export default function DailyCustomerInline() {
     </div>;
   }
 
-  return <div className="dci" data-testid="dci-page">
+  // t997: «فقط مشاهده» (manager-set write scope) hides call / note / edit actions on this board; the server refuses them anyway.
+  const viewOnly = Boolean(board && (board.canEdit === false || board.access === "view"));
+  return <div className="dci" data-testid="dci-page" data-ro={viewOnly ? "1" : undefined}>
     <DciSprites />
     <main className="pg dci-page">
       {dq ? <DqNowIncoming q={dq} openId={selectedTask?.id ?? null} onPick={pickDq} /> : null}

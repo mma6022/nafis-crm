@@ -32,7 +32,8 @@ export type DciNote = { id: string; t: string; body: string; source: string };
 export type DciCase = { id: number; plan: string; amount: string | null; months: number | null; stage: string; status: string; act: string; href: string; open: boolean; life?: "in_progress" | "completed" | "cancelled"; canCancel?: boolean };
 export type DciBoard = {
   enabled: true;
-  access: "own" | "manager";
+  access: "own" | "manager" | "view" | "edit";
+  canEdit?: boolean;
   hasExtension: boolean;
   canPromote: boolean;
   canEditPriorityStatus?: boolean;

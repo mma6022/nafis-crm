@@ -143,10 +143,12 @@ export function ResultBlock({ val, onChange, onSave, busy, err, show, voipNote, 
  *  (a) «گزارش تماس جدید»: جواب داد / جواب نداد / مشغول بود + یادداشت;
  *  (b) «یادداشت‌های قبلی کارشناس»: only past calls that have a note (plus the expert's notes), each as date + note;
  *  (c) «سابقه‌ی تماس‌ها»: every call (date, direction, duration, result), collapsible and collapsed by default. Calls and notes are not mixed. */
-export function HistFeed({ hist, notes, inbounds = [], customerId, result, sumOpen }: {
+export function HistFeed({ hist, notes, inbounds = [], customerId, result, sumOpen, canEdit = true }: {
   hist: DciHist[]; notes: DciNote[]; inbounds?: DciInbound[]; customerId: number;
   result: { val: CqResultValue; onChange: (v: CqResultValue) => void; onSave: () => void; busy: boolean; err: string; show: boolean; voipNote?: boolean };
   sumOpen?: boolean;
+  /** t997: false = «فقط مشاهده» (no new report, note or reminder). */
+  canEdit?: boolean;
 }) {
   const vme = useVcMe();
   const voipQ = useVcHistory(customerId, Boolean(vme.data?.on));
@@ -174,8 +176,10 @@ export function HistFeed({ hist, notes, inbounds = [], customerId, result, sumOp
   const voipPending = Boolean(pending && pending.customerId === customerId && pending.noteState === "pending" && pending.status === "answered");
   return <section className="dci-hist-box sf-rp" aria-label="گزارش تماس، یادداشت‌ها و سابقه">
     {voipPending && pending?.durationSeconds ? <p className="dci-empty"><span className="dci-vtag">ثبت خودکار ویپ</span> {durText(pending.durationSeconds)}</p> : null}
+    {canEdit ? <>
     <ResultBlock val={result.val} onChange={result.onChange} onSave={result.onSave} busy={result.busy} err={result.err} show={result.show} voipNote={result.voipNote || voipPending} autoLabel={voipPending} />
     <button type="button" className="btn gh sf-rp-rem" onClick={() => openReminderFor(customerId)} data-testid="sf-rem-open">ثبت یادآور برای این مشتری</button>
+    </> : <p className="dci-empty" data-testid="dci-view-only-note">فقط مشاهده — ثبت گزارش، یادداشت و یادآور برای این مشتری به شما داده نشده است.</p>}
     <div className="sf-rp-notes" data-testid="sf-prev-notes">
       <h2>یادداشت‌های قبلی کارشناس</h2>
       {noteRows.length ? <ul className="sf-rp-nl">{noteRows.map((n) => <li key={n.key} data-testid="sf-prev-note"><span className="sf-rp-d">{n.t}</span><p>{n.body}</p></li>)}</ul>

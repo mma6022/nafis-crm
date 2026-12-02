@@ -11,7 +11,20 @@ export type TeamsDoc = { teams: Team[]; experts: Expert[]; moves?: Move[] };
 export type DailyOp = { op: 'add' | 'remove' | 'move' | 'restore'; expertId: string; date: string; customerId: number; blockIdx?: number; sort?: number; atTime?: string | null; toDate?: string | null; ref?: number };
 export type DailyDoc = { blocks: { global: Block[] | null; team: Record<string, Block[]>; expert: Record<string, Block[]> }; ops?: DailyOp[] };
 export type Level = 'locked' | 'own' | 'team' | 'all';
-export type AccessDoc = { policies: Record<string, { customers: Level; loan_files: Level }> };
+export type WriteLevel = 'none' | 'own' | 'team' | 'all';
+export type AccessPolicy = { customers: Level; loan_files: Level; customers_write?: WriteLevel; loan_files_write?: WriteLevel };
+export type AccessDoc = { policies: Record<string, AccessPolicy> };
+export const capWriteLevel = (view: Level | string | undefined, write: WriteLevel | string | null | undefined): WriteLevel => {
+  const v = view === 'locked' || view === 'own' || view === 'team' || view === 'all' ? view : 'own';
+  const requested: WriteLevel = write === 'none' || write === 'own' || write === 'team' || write === 'all' ? write : 'own';
+  const max: WriteLevel = v === 'locked' ? 'own' : v;
+  if (requested === 'none') return 'none';
+  const rank: Record<string, number> = { none: 0, own: 1, team: 2, all: 3 };
+  return (rank[requested] ?? 1) <= (rank[max] ?? 1) ? requested : max;
+};
+export const allowedWriteLevels = (view: Level): WriteLevel[] =>
+  (['none', 'own', 'team', 'all'] as WriteLevel[]).filter((w) => capWriteLevel(view, w) === w);
+
 export type Validity = { mode: 'forever' | 'hours'; hours: number };
 export type ValidDoc = { identity: Validity; credit: Validity; appliedAt?: { identity: string | null; credit: string | null } };
 export type Rule = { id: string; subject: string; op: string; value: unknown; outcome: string; outcomeValue?: unknown };
