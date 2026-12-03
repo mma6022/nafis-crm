@@ -16,7 +16,7 @@ import { insertCustomerRecord } from "../lib/customer-create";
 import { baleBotAad, baleBotHasKey, sealBotToken } from "../lib/bale-bot-crypto";
 import { setShSendKick } from "../lib/social-hub-send";
 import {
-  ASK_CONTACT_TEXT, BaleBotWorker, BB_LIMITS, baleCall, bbCanManage, bbLog, bbMasterOn, bbNoSendSp, bbUser, bbUserOn, bbView, botById, botLive, botOfUser, botSends,
+  ASK_CONTACT_TEXT, sharedRouteAvailable, BaleBotWorker, BB_LIMITS, baleCall, bbCanManage, bbLog, bbMasterOn, bbNoSendSp, bbUser, bbUserOn, bbView, botById, botLive, botOfUser, botSends,
   bbNotice, chatName, messageView, redactPhonesInText, ensureBaleBotSchema, fileOwnerUsers, normPhone, filesDir, isBotExpert, BB_EXTRA_EXPERT_USER_IDS, BB_SHARED_BOT_USER_ID, isSharedCustomerBot, nameOf, redact, tokenShapeOk, type BbUser,
 } from "../lib/bale-bot";
 import {
@@ -221,6 +221,7 @@ export function createBaleBotRouter(): IRouter {
     const c = chatFor(u, id); if (!c) { fail(res, 404, "not_found"); return null; }
     if (!bbCanSendAs(u, c)) { fail(res, 403, "view_only"); return null; }
     const bot = botById(c.bot_id)!;
+    if (sharedRouteAvailable()) return c; // t1004: expert-initiated sends leave from the shared bot, so the expert's own bot state does not block them
     if (!botSends(bot)) { fail(res, 409, "no_send"); return null; }
     if (!botLive(bot)) { fail(res, 409, "bot_off"); return null; }
     return c;

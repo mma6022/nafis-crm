@@ -222,6 +222,22 @@ export const botSends = (b: BotRow) => {
   if (isSharedCustomerBot(b)) return true;
   const u = bbUser(b.user_id); return !!u && !bbNoSendSp().includes(Number(u.salesperson_id));
 };
+/* t1004: every expert-initiated Bale send goes out through the shared «نفیس وام» bot while this flag is '1' (default OFF = today's routing).
+ * Replies inside a customer's own bot conversation (menu / filing / contact-ask keyboards) and the redirect «start» link stay on the bot the customer is talking to. */
+export const BB_SHARED_ROUTE_FLAG = "flag.bale_send_via_shared_v1";
+export const sharedRouteOn = () => setting(BB_SHARED_ROUTE_FLAG) === "1";
+export function sharedSendBot(): BotRow | undefined {
+  const b = queryRow<BotRow>("SELECT * FROM bale_bots WHERE user_id=?", [BB_SHARED_BOT_USER_ID]);
+  return b && b.status === "on" && !!b.token_ct && botLive(b) && botSends(b) ? b : undefined;
+}
+/** True when expert-initiated sends can go through the shared bot right now (flag ON and the shared bot is live). */
+export const sharedRouteAvailable = () => sharedRouteOn() && !!sharedSendBot();
+/** Expert-initiated rows only: typed / ready / quick / workspace / sign-reminder (author set) and social-hub auto sends. Never bot-conversation or redirect rows. */
+export function routableViaShared(m: { author_user_id?: number | null; keyboard?: string | null }): boolean {
+  const k = m.keyboard ?? "";
+  if (k.startsWith("sh_start:") || k === "contact" || k.startsWith("cb_")) return false;
+  return m.author_user_id != null || k === "sh_auto";
+}
 /** v1.3: an expert set to «ربات مشترک» in «مدیریت فروش» keeps the token but the own bot is paused (no poll, no send). No hook → never paused. */
 let botPausedHook: ((b: { id: number; user_id: number }) => boolean) | null = null;
 export const setBotPausedHook = (h: typeof botPausedHook) => { botPausedHook = h; };
@@ -373,14 +389,23 @@ const ERR_CODE = (r: Extract<ApiResult, { ok: false }>) => r.network ? "network"
 export async function attemptSend(msgId: number): Promise<void> {
   const m = queryRow<any>("SELECT m.*, c.chat_id, c.bot_id FROM bale_bot_messages m JOIN bale_bot_chats c ON c.id=m.chat_row WHERE m.id=? AND m.dir='out' AND m.status='sending'", [msgId]);
   if (!m) return;
-  const bot = botById(m.bot_id);
+  const own = botById(m.bot_id);
   const fail = (code: string) => { executeChanges("UPDATE bale_bot_messages SET status='failed', error_code=?, retry_at=NULL WHERE id=?", [code, m.id]); bbLog({ botId: m.bot_id, chatRow: m.chat_row, action: "send", outcome: "failed", detail: { code } }); shSendHooks?.shOnOutboxSettled(m.id, "failed", code); };
-  if (!bot || !botLive(bot)) return fail("bot_off");
-  if (!botSends(bot)) return fail("no_send");
-  const token = botToken(bot); if (!token) return fail("token_missing");
+  const ownOk = !!own && botLive(own) && botSends(own);
+  const shared = own && !isSharedCustomerBot(own) && sharedRouteOn() && routableViaShared(m) ? sharedSendBot() : undefined;
+  const sharedToken = shared ? botToken(shared) : null;
+  let bot = shared && sharedToken ? shared : own;
+  let token: string | null = shared && sharedToken ? sharedToken : null;
+  if (!token) {
+    if (!own || !botLive(own)) return fail("bot_off");
+    if (!botSends(own)) return fail("no_send");
+    token = botToken(own); if (!token) return fail("token_missing");
+    bot = own;
+  }
   executeChanges("UPDATE bale_bot_messages SET tries=tries+1 WHERE id=?", [m.id]);
   const replyId = m.reply_to ? queryRow<{ bale_message_id: number }>("SELECT bale_message_id FROM bale_bot_messages WHERE id=?", [m.reply_to])?.bale_message_id : null;
-  let r: ApiResult<{ message_id: number }>;
+  const doSend = async (tk: string): Promise<ApiResult<{ message_id: number }>> => {
+    let rr: ApiResult<{ message_id: number }>;
   if (m.kind === "text") {
     const body: Record<string, unknown> = { chat_id: m.chat_id, text: m.text };
     if (replyId) body.reply_to_message_id = replyId;
@@ -391,18 +416,28 @@ export async function attemptSend(msgId: number): Promise<void> {
       if (!mk && m.keyboard && shSendHooks) mk = shSendHooks.shReplyMarkup(m.keyboard) ?? mk;
       if (mk) body.reply_markup = mk;
     }
-    r = await baleCall(token, "sendMessage", body);
+    rr = await baleCall(tk, "sendMessage", body);
   } else {
     const [method, field] = METHOD[m.send_as ?? m.kind] ?? METHOD.document;
     let buf: Buffer;
-    try { buf = fs.readFileSync(path.join(filesDir(), m.file_path)); } catch { return fail("file_missing"); }
+    try { buf = fs.readFileSync(path.join(filesDir(), m.file_path)); } catch { return { ok: false, code: 0, network: false, fileMissing: true } as any; }
     const fd = new FormData(); fd.set("chat_id", m.chat_id); if (m.text) fd.set("caption", m.text); if (replyId) fd.set("reply_to_message_id", String(replyId));
     fd.set(field, new Blob([new Uint8Array(buf)], { type: m.mime || "application/octet-stream" }), m.file_name || "file");
-    r = await baleCall(token, method, fd, 180_000);
+    rr = await baleCall(tk, method, fd, 180_000);
+  }
+    return rr;
+  };
+  let r = await doSend(token);
+  if ((r as any).fileMissing) return fail("file_missing");
+  let via = shared && bot === shared ? "shared" : "own";
+  // Shared bot could not reach this user (403 / 400 / token): one fallback to the customer's own bot when that bot can send. Nothing was delivered in that case.
+  if (!r.ok && via === "shared" && !r.network && r.code !== 429 && !r.retryAfter && ownOk && own) {
+    const ot = botToken(own);
+    if (ot) { bbLog({ botId: shared!.id, chatRow: m.chat_row, action: "send", outcome: "shared_failed_fallback", detail: { code: ERR_CODE(r as any) } }); r = await doSend(ot); bot = own; via = "own_fallback"; }
   }
   if (r.ok) {
     executeChanges("UPDATE bale_bot_messages SET status='sent', bale_message_id=?, sent_at=?, error_code=NULL, retry_at=NULL WHERE id=?", [r.result?.message_id ?? null, now(), m.id]);
-    bbLog({ userId: m.author_user_id, botId: m.bot_id, chatRow: m.chat_row, action: "send", outcome: "sent", detail: { kind: m.kind } });
+    bbLog({ userId: m.author_user_id, botId: bot!.id, chatRow: m.chat_row, action: "send", outcome: "sent", detail: { kind: m.kind, via } });
     shSendHooks?.shOnOutboxSettled(m.id, "sent", null);
     return;
   }
@@ -412,7 +447,7 @@ export async function attemptSend(msgId: number): Promise<void> {
     bbLog({ botId: m.bot_id, chatRow: m.chat_row, action: "send", outcome: "rate_limited", detail: { wait } });
     return;
   }
-  if (r.code === 401 || r.code === 404) markTokenRejected(bot);
+  if (r.code === 401 || r.code === 404) markTokenRejected(bot!);
   fail(ERR_CODE(r));
 }
 export function markTokenRejected(bot: BotRow) {

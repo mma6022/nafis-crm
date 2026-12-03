@@ -25,7 +25,7 @@ import path from "node:path";
 import type { AuthUser } from "./auth";
 import { execute, executeChanges, queryRow, queryRows } from "./crm-db";
 import {
-  baleCall, BB_LIMITS, BB_SHARED_BOT_USER_ID, botById, botLive, botToken, filesDir, isSharedCustomerBot,
+  baleCall, BB_LIMITS, BB_SHARED_BOT_USER_ID, botById, botLive, botToken, filesDir, isSharedCustomerBot, sharedRouteAvailable,
   nameOf, setShSendHooks, tokenShapeOk, type BotRow,
 } from "./bale-bot";
 import { baleBotAad, baleBotHasKey, sealBotToken } from "./bale-bot-crypto";
@@ -130,6 +130,9 @@ export type ShSendGate =
 export function shSendGate(u: AuthUser, customerId: number, opts: { allowReadonly?: boolean } = {}): ShSendGate {
   const chat = shLatestChat(customerId);
   if (!chat) return { ok: false, error: "unreachable", message: SH_FAIL.unreachable };
+  // t1004: with the shared-bot route ON every send leaves from the shared «نفیس وام» bot, so the old per-expert-bot gates do not apply
+  // (a past failure on an expert bot, a read-only expert bot, or another expert's bot). The send reports its own result honestly.
+  if (sharedRouteAvailable()) return { ok: true, chat };
   if (chat.blocked) return { ok: false, error: "blocked", message: SH_FAIL.forbidden };
   if (!opts.allowReadonly && shIsReadonlyBotUser(chat.botUserId)) {
     return { ok: false, error: "send_closed", message: SH_FAIL.send_closed };
@@ -186,12 +189,12 @@ export function shQueueOut(o: {
 }): number {
   const kind = o.file ? (o.file.sendAs === "video" ? "video" : o.file.sendAs === "photo" ? "photo" : "document") : "text";
   const t = iso();
+  if (o.auto && !o.keyboard) o.keyboard = "sh_auto"; // t1004: set before the INSERT so the row really carries the auto marker (it was set after, so it never stuck)
   const id = execute(
     `INSERT INTO bale_bot_messages(chat_row,dir,kind,text,file_name,mime,size,file_path,file_state,send_as,keyboard,status,author_user_id,created_at)
      VALUES(?,'out',?,?,?,?,?,?,?,?,?,'sending',?,?)`,
     [o.chatRow, kind, o.text, o.file?.name ?? null, o.file?.mime ?? null, o.file?.size ?? null, o.file?.rel ?? null,
       o.file ? "stored" : null, o.file?.sendAs ?? null, o.keyboard ?? null, o.actorId, t]);
-  if (o.auto && !o.keyboard) o.keyboard = "sh_auto";
   const preview = o.auto ? "خودکار" : (o.text ? o.text.replace(/\s+/g, " ").slice(0, 80) : "فایل");
   executeChanges("UPDATE bale_bot_chats SET last_at=?, last_preview=?, last_out=1 WHERE id=?", [t, preview, o.chatRow]);
   kick();

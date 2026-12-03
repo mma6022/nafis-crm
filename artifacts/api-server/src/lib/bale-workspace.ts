@@ -23,7 +23,7 @@ import crypto from "node:crypto";
 import { crmDb, execute, executeChanges, queryRow, queryRows } from "./crm-db";
 import { isSalesManagerUser } from "./sales-manager";
 import { bfhOn } from "./bale-fullheight";
-import { BB_EXCLUDED_USER_IDS, BB_LIMITS, bbLog, bbUser, bbView, botById, botLive, botSends, chatName, filesDir, nameOf, normPhone, type BbUser } from "./bale-bot";
+import { sharedRouteAvailable, BB_EXCLUDED_USER_IDS, BB_LIMITS, bbLog, bbUser, bbView, botById, botLive, botSends, chatName, filesDir, nameOf, normPhone, type BbUser } from "./bale-bot";
 
 export const BWS_FLAG = "flag.bale_workspace_v1";
 export const BWS_GHASEMI_USER_ID = 3;
@@ -121,6 +121,7 @@ export function bwsSeesCustomer(u: BbUser, customerId: number | null): boolean {
 /** Send gate: Ghasemi's bot is read-only here, bots on bale_bot.no_send_sp and dead bots never send. */
 export function bwsBotSendable(botId: number): boolean {
   const b = botById(botId); if (!b) return false;
+  if (sharedRouteAvailable() && !BWS_NEVER_USER_IDS.includes(Number(b.user_id))) return true; // t1004: sends leave from the shared bot
   if (Number(b.user_id) === BWS_GHASEMI_USER_ID || BWS_NEVER_USER_IDS.includes(Number(b.user_id))) return false;
   return botLive(b) && botSends(b);
 }

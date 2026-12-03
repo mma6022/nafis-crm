@@ -8,7 +8,7 @@
  */
 import { crmDb, execute, executeChanges, queryRow, queryRows, runImmediateTransaction } from "./crm-db";
 import { bcMaySendFromBot } from "./bale-contact";
-import { bbCanManage, bbLog, bbUser, botById } from "./bale-bot";
+import { sharedRouteAvailable, bbCanManage, bbLog, bbUser, botById } from "./bale-bot";
 import { cbActiveFiling, planLabelForCustomer } from "./customer-bale";
 import { classifyProviderState } from "./emzame-signature";
 
@@ -196,7 +196,7 @@ export function srStartedChats(customerId: number): StartedChat[] {
      ORDER BY COALESCE(c.last_at, c.created_at) DESC`,
     [customerId],
   );
-  return rows.filter((r) => bcMaySendFromBot({ user_id: r.user_id }));
+  return rows.filter((r) => bcMaySendFromBot({ user_id: r.user_id }) || sharedRouteAvailable());
 }
 
 export function srCustomerStartedBot(customerId: number | null | undefined): boolean {
@@ -468,7 +468,7 @@ export const srDeliver: SrDeliverFn = async (opts) => (deliverFn ?? defaultDeliv
 
 const defaultDeliver: SrDeliverFn = async ({ chatRow, botId, text, keyboard, authorUserId, at }) => {
   const bot = botById(botId);
-  if (!bot || !bcMaySendFromBot(bot)) return { ok: false, message: SR_TEXTS.baleFailed };
+  if (!bot || !(bcMaySendFromBot(bot) || sharedRouteAvailable())) return { ok: false, message: SR_TEXTS.baleFailed };
   const delay = Number(setting("bale_sign_reminder.shot_delay_ms") || 0);
   if (Number.isFinite(delay) && delay > 0 && delay <= 15_000) await new Promise((r) => setTimeout(r, delay));
   if (setting("bale_sign_reminder.force_error") === "1") return { ok: false, message: SR_TEXTS.baleFailed };
@@ -549,7 +549,7 @@ async function doSend(
   const target = pickSendChat(cse.customerId, chatRow);
   if (!target) return { ok: false, status: 409, error: "bot_not_started", message: SR_TEXTS.botNotStarted };
   const bot = botById(target.bot_id);
-  if (!bot || !bcMaySendFromBot(bot)) {
+  if (!bot || !(bcMaySendFromBot(bot) || sharedRouteAvailable())) {
     return { ok: false, status: 409, error: "no_send", message: "ارسال از این ربات انجام نمی‌شود." };
   }
   if (!srBotHasToken(target.bot_id)) {
