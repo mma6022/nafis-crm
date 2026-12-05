@@ -9,8 +9,12 @@ import type { AuthUser } from "../lib/auth";
 import { SMC_SCOPE_NEVER_USER } from "../lib/smc-access-scope";
 import {
   ConsultTagError, CONSULT_TAGS_FLAG, ERR_FA, LABEL_MAX, PER_CUSTOMER_MAX, ACTIVE_TAGS_MAX, addCustomerTag, canReadCustomerTags, canWriteCustomerTags, consultTagsOn, createTag,
-  customerIdForInboxTagging, customerTags, deleteTag, ensureConsultTagsSchema, isManager, listTags, removeCustomerTag, reorderTags, setCustomerTags, updateTag,
+  customerHasBaleChat, customerIdForInboxTagging, customerSendChannel, customerTags, deleteTag, ensureConsultTagsSchema, isManager, lastConsultSend, listTags, removeCustomerTag, reorderTags, setCustomerTags, updateTag,
 } from "../lib/consult-tags";
+import { paidRouteAvailable } from "../lib/bale-bot";
+import { baleShOn, baleShReady } from "../lib/bale-sh-messages";
+import { sabOn, sabQuickMessages } from "../lib/sales-admin-bale";
+
 
 const router: IRouter = Router();
 const user = (res: Response) => res.locals.authUser as AuthUser | undefined;
@@ -24,7 +28,7 @@ const wrap = (fn: (u: AuthUser, req: Request, res: Response) => void) => (req: R
 router.get("/consult-tags/me", (_req, res) => {
   const u = user(res); if (!u) return fail(res, 401, "unauthorized", "وارد شوید.");
   const enabled = consultTagsOn() && Number(u.id) !== SMC_SCOPE_NEVER_USER;
-  res.json({ enabled, flag: CONSULT_TAGS_FLAG, canManage: enabled && isManager(u), limits: { labelMax: LABEL_MAX, perCustomerMax: PER_CUSTOMER_MAX, activeTagsMax: ACTIVE_TAGS_MAX } });
+  res.json({ enabled, flag: CONSULT_TAGS_FLAG, canManage: enabled && isManager(u), paidAvailable: enabled && paidRouteAvailable(), limits: { labelMax: LABEL_MAX, perCustomerMax: PER_CUSTOMER_MAX, activeTagsMax: ACTIVE_TAGS_MAX } });
 });
 
 router.use("/consult-tags", (_req: Request, res: Response, next: NextFunction) => {
@@ -47,10 +51,23 @@ router.post("/consult-tags/reorder", wrap((u, req, res) => { if (!mgr(u, res)) r
 router.patch("/consult-tags/:id", wrap((u, req, res) => { if (!mgr(u, res)) return; const id = num(req.params.id); if (!id) return fail(res, 404, "not_found"); res.json({ tag: updateTag(u, id, req.body ?? {}) }); }));
 router.delete("/consult-tags/:id", wrap((u, req, res) => { if (!mgr(u, res)) return; const id = num(req.params.id); if (!id) return fail(res, 404, "not_found"); res.json(deleteTag(id)); }));
 
+/* ---- ready messages for the consult send step (filtered by channel; sms uses bodySms when set) ---- */
+router.get("/consult-tags/templates", wrap((u, req, res) => {
+  const ch = String(req.query.channel ?? "") === "sms" ? "sms" : "bale";
+  const cid = num(req.query.customerId);
+  const ready = baleShOn() ? baleShReady(cid || null) : { items: [] as ReturnType<typeof baleShReady>["items"] };
+  const hiddenBaleOnly = ch === "sms" ? ready.items.filter((it) => (it.channel ?? "both") === "bale").length : 0;
+  const items = ready.items
+    .filter((it) => { const c = it.channel ?? "both"; return ch === "sms" ? c === "sms" || c === "both" : c === "bale" || c === "both"; })
+    .map((it) => ({ ...it, body: ch === "sms" && it.bodySms ? it.bodySms : it.body }));
+  res.json({ channel: ch, items, hiddenBaleOnly, quick: sabOn() ? sabQuickMessages().map((q) => ({ id: q.id, title: q.title, body: q.body, channel: "bale" as const })) : [] });
+}));
+
 /* ---- tags on a customer (write = FSD-36 scope) ---- */
 router.get("/consult-tags/customers/:customerId", wrap((u, req, res) => {
   const cid = num(req.params.customerId); if (!cid || !canReadCustomerTags(u, cid)) return fail(res, 404, "customer_not_found");
-  res.json({ customerId: cid, tags: customerTags(cid), canEdit: canWriteCustomerTags(u, cid) });
+  const ch = customerSendChannel(cid);
+  res.json({ customerId: cid, tags: customerTags(cid), canEdit: canWriteCustomerTags(u, cid), hasBaleChat: customerHasBaleChat(cid), channel: ch, paidAvailable: paidRouteAvailable(), lastSend: lastConsultSend(cid) ?? null });
 }));
 router.put("/consult-tags/customers/:customerId", wrap((u, req, res) => {
   const cid = num(req.params.customerId); if (!cid) return fail(res, 404, "customer_not_found");

@@ -163,6 +163,7 @@ export function ensureSocialHubSchema(): void {
   `);
   shBotsArchiveMigration();
   shMessagesCategoryMigration();
+  shMessagesChannelMigration();
   const now = iso();
   // the one unified bot row; status stays 'draft' until a real connection exists (none in this build)
   execute("INSERT OR IGNORE INTO sh_bots(network,name,handle,unified,status,created_at,updated_at) VALUES('bale',?,NULL,1,'draft',?,?)", [SH_BOT_NAME, now, now]);
@@ -197,6 +198,14 @@ export type ShCategory = (typeof SH_CATEGORIES)[number];
 function shMessagesCategoryMigration(): void {
   const cols = new Set(queryRows<{ name: string }>("PRAGMA table_info(sh_messages)").map((c) => c.name));
   if (!cols.has("category")) crmDb.exec("ALTER TABLE sh_messages ADD COLUMN category TEXT NOT NULL DEFAULT 'general' CHECK(category IN ('general','educational'))");
+}
+/** t1006: ready-message channel for the consult-tags send step. Additive; existing rows default to 'both'. Never touches contract templates. */
+export const SH_CHANNELS = ["bale", "sms", "both"] as const;
+export type ShChannel = (typeof SH_CHANNELS)[number];
+function shMessagesChannelMigration(): void {
+  const cols = new Set(queryRows<{ name: string }>("PRAGMA table_info(sh_messages)").map((c) => c.name));
+  if (!cols.has("channel")) crmDb.exec("ALTER TABLE sh_messages ADD COLUMN channel TEXT NOT NULL DEFAULT 'both' CHECK(channel IN ('bale','sms','both'))");
+  if (!cols.has("body_sms")) crmDb.exec("ALTER TABLE sh_messages ADD COLUMN body_sms TEXT");
 }
 export const _resetShSchemaForTests = () => { ready = false; };
 /** Audit: ids and codes only, never a phone, national id or message text. */
@@ -253,10 +262,11 @@ export function shCurrentPlanId(customerId: number): number | null {
 
 /* ---------------- ready messages ---------------- */
 export type ShTab = "plans" | "general" | "educational";
-export type ShMessage = { id: number; kind: "free" | "plan"; planId: number | null; title: string; body: string; showToday: boolean; autoSend: boolean; isInitial: boolean; sort: number; category: ShCategory; tab: ShTab };
+export type ShMessage = { id: number; kind: "free" | "plan"; planId: number | null; title: string; body: string; showToday: boolean; autoSend: boolean; isInitial: boolean; sort: number; category: ShCategory; tab: ShTab ; channel: ShChannel; bodySms: string | null };
 const msgView = (r: any): ShMessage => ({ id: Number(r.id), kind: r.kind, planId: r.plan_id == null ? null : Number(r.plan_id), title: r.title, body: r.body,
   showToday: Number(r.show_today) === 1, autoSend: Number(r.auto_send) === 1, isInitial: Number(r.is_initial) === 1, sort: Number(r.sort),
-  category: r.category === "educational" ? "educational" : "general", tab: r.kind === "plan" ? "plans" : r.category === "educational" ? "educational" : "general" });
+  category: r.category === "educational" ? "educational" : "general", tab: r.kind === "plan" ? "plans" : r.category === "educational" ? "educational" : "general",
+  channel: r.channel === "bale" || r.channel === "sms" ? r.channel : "both", bodySms: r.body_sms ? String(r.body_sms) : null });
 export function shMessages() {
   const rows = queryRows<any>("SELECT * FROM sh_messages WHERE archived=0 ORDER BY sort, id").map(msgView);
   const plans = shPlans();
@@ -282,13 +292,22 @@ function parseMessage(body: any, existing?: ShMessage) {
   const catIn = body?.category;
   if (catIn !== undefined && catIn !== null && !(SH_CATEGORIES as readonly string[]).includes(String(catIn))) throw new ShError(400, "category_invalid", "نوع پیام را درست انتخاب کنید.", { field: "category" });
   const category: ShCategory = kind === "plan" ? "general" : ((catIn ?? existing?.category ?? "general") as ShCategory);
-  return { title, text, kind, planId, showToday, autoSend, category };
+  const chIn = body?.channel;
+  if (chIn !== undefined && chIn !== null && !(SH_CHANNELS as readonly string[]).includes(String(chIn))) throw new ShError(400, "channel_invalid", "کانال پیام را درست انتخاب کنید (بله، پیامک، یا هر دو).", { field: "channel" });
+  const channel: ShChannel = ((chIn ?? existing?.channel ?? "both") as ShChannel);
+  let bodySms: string | null;
+  if (body?.bodySms !== undefined) {
+    const raw = body.bodySms == null || body.bodySms === "" ? "" : String(body.bodySms).replace(/\r\n?/g, "\n").trim();
+    if ([...raw].length > SH_TEXT_MAX) throw new ShError(400, "body_too_long", `متن پیامک حداکثر ${faDigits(String(SH_TEXT_MAX))} نویسه باشد.`, { field: "bodySms" });
+    bodySms = raw || null;
+  } else bodySms = existing?.bodySms ?? null;
+  return { title, text, kind, planId, showToday, autoSend, category, channel, bodySms };
 }
 export function shCreateMessage(u: AuthUser, body: any): ShMessage {
   const m = parseMessage(body); const now = iso();
   const sort = Number(queryRow<{ s: number }>("SELECT COALESCE(MAX(sort),0)+1 s FROM sh_messages")?.s ?? 1);
-  const id = execute("INSERT INTO sh_messages(kind,plan_id,title,body,show_today,auto_send,sort,created_by,created_at,updated_by,updated_at,category) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-    [m.kind, m.planId, m.title, m.text, m.showToday ? 1 : 0, m.autoSend ? 1 : 0, sort, u.id, now, u.id, now, m.category]);
+  const id = execute("INSERT INTO sh_messages(kind,plan_id,title,body,show_today,auto_send,sort,created_by,created_at,updated_by,updated_at,category,channel,body_sms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [m.kind, m.planId, m.title, m.text, m.showToday ? 1 : 0, m.autoSend ? 1 : 0, sort, u.id, now, u.id, now, m.category, m.channel, m.bodySms]);
   shLog(u.id, "message_create", Number(id), { kind: m.kind, planId: m.planId, category: m.category });
   return msgView(queryRow("SELECT * FROM sh_messages WHERE id=?", [id]));
 }
@@ -296,8 +315,8 @@ export function shUpdateMessage(u: AuthUser, id: number, body: any): ShMessage {
   const row = queryRow<any>("SELECT * FROM sh_messages WHERE id=? AND archived=0", [id]);
   if (!row) throw new ShError(404, "not_found", "این پیام پیدا نشد.");
   const m = parseMessage(body, msgView(row));
-  executeChanges("UPDATE sh_messages SET kind=?,plan_id=?,title=?,body=?,show_today=?,auto_send=?,category=?,updated_by=?,updated_at=? WHERE id=?",
-    [m.kind, m.planId, m.title, m.text, m.showToday ? 1 : 0, m.autoSend ? 1 : 0, m.category, u.id, iso(), id]);
+  executeChanges("UPDATE sh_messages SET kind=?,plan_id=?,title=?,body=?,show_today=?,auto_send=?,category=?,channel=?,body_sms=?,updated_by=?,updated_at=? WHERE id=?",
+    [m.kind, m.planId, m.title, m.text, m.showToday ? 1 : 0, m.autoSend ? 1 : 0, m.category, m.channel, m.bodySms, u.id, iso(), id]);
   shLog(u.id, "message_update", id, { showToday: m.showToday, autoSend: m.autoSend, category: m.category });
   return msgView(queryRow("SELECT * FROM sh_messages WHERE id=?", [id]));
 }

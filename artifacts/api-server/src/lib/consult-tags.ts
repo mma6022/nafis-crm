@@ -56,6 +56,15 @@ export function ensureConsultTagsSchema(): void {
     FOREIGN KEY(tag_id) REFERENCES consult_tags(id) ON DELETE RESTRICT
   )`);
   execute("CREATE INDEX IF NOT EXISTS idx_customer_consult_tags_tag ON customer_consult_tags(tag_id, customer_id)");
+  try {
+    const cols = new Set(queryRows<{ name: string }>("PRAGMA table_info(consultation_forms)").map((c) => c.name));
+    const add = (col: string, def: string) => { if (!cols.has(col)) execute(`ALTER TABLE consultation_forms ADD COLUMN ${col} ${def}`); };
+    add("consult_send_channel", "TEXT");
+    add("consult_send_status", "TEXT");
+    add("consult_send_error", "TEXT");
+    add("consult_send_at", "TEXT");
+    add("consult_send_msg_id", "INTEGER");
+  } catch { /* table may be absent in a bare fixture */ }
   schemaReady = true;
 }
 
@@ -308,4 +317,31 @@ export function customerIdForInboxTagging(u: AuthUser, chatId: number): number {
   if (!c.customer_id) throw E(404, "not_linked", ERR_FA.not_linked);
   if (!customerRow(c.customer_id)) throw E(404, "customer_not_found", ERR_FA.customer_not_found);
   return Number(c.customer_id);
+}
+
+/* ---------------- consult send helpers (Bale chat vs Safir / «پیامک») ---------------- */
+/** A real Bale conversation (not a t1007 paid-phone placeholder). */
+export function customerHasBaleChat(customerId: number): boolean {
+  try { return !!queryRow("SELECT 1 x FROM bale_bot_chats WHERE customer_id=? AND (chat_id IS NULL OR chat_id NOT LIKE 'tel:%') LIMIT 1", [customerId]); }
+  catch { return false; }
+}
+export const customerSendChannel = (customerId: number): "bale" | "sms" => customerHasBaleChat(customerId) ? "bale" : "sms";
+
+export type ConsultSendRecord = { channel: string; status: string; error: string | null; at: string | null; messageId: number | null };
+export function recordConsultSend(customerId: number, o: { channel: string; status: string; error?: string | null; messageId?: number | null }): void {
+  try {
+    ensureConsultTagsSchema();
+    const row = queryRow<{ id: number }>("SELECT id FROM consultation_forms WHERE customer_id=? ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT 1", [customerId]);
+    if (!row) return;
+    executeChanges("UPDATE consultation_forms SET consult_send_channel=?, consult_send_status=?, consult_send_error=?, consult_send_at=?, consult_send_msg_id=? WHERE id=?",
+      [o.channel, o.status, o.error ?? null, new Date().toISOString(), o.messageId ?? null, row.id]);
+  } catch { /* never break the send */ }
+}
+export function lastConsultSend(customerId: number): ConsultSendRecord | undefined {
+  try {
+    const r = queryRow<{ consult_send_channel: string | null; consult_send_status: string | null; consult_send_error: string | null; consult_send_at: string | null; consult_send_msg_id: number | null }>(
+      "SELECT consult_send_channel, consult_send_status, consult_send_error, consult_send_at, consult_send_msg_id FROM consultation_forms WHERE customer_id=? AND consult_send_status IS NOT NULL ORDER BY id DESC LIMIT 1", [customerId]);
+    if (!r?.consult_send_status) return undefined;
+    return { channel: r.consult_send_channel ?? "bale", status: r.consult_send_status, error: r.consult_send_error, at: r.consult_send_at, messageId: r.consult_send_msg_id };
+  } catch { return undefined; }
 }

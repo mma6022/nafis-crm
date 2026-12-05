@@ -53,8 +53,15 @@ try {
   const ENV = { BALE_BOT_KEY_FILE: keyf, BALE_BOT_FILES_DIR: path.join(dir, "files") };
   bale.setBaleBotEnv(() => ENV);
   const baleCalls = [];
+  let safirBeh = "ok";
   bale.setBaleBotFetch(async (url, init) => {
-    const u = String(url); if (!u.includes("tapi.bale.ai")) throw new Error("unexpected network " + u);
+    const u = String(url);
+    if (u.startsWith("https://safir.bale.ai/")) {
+      baleCalls.push({ who: "safir", method: "send_message" });
+      if (safirBeh === "ok") return new Response(JSON.stringify({ message_id: "uuid-safir", error_data: null, cost: 2500 }), { headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ message_id: null, error_data: [{ phone_number: "x", code: Number(safirBeh), description: "e" }] }), { headers: { "content-type": "application/json" } });
+    }
+    if (!u.includes("tapi.bale.ai")) throw new Error("unexpected network " + u);
     baleCalls.push({ who: u.includes("FAKE-SHARED") ? "shared" : u.includes("FAKE-OWN") ? "own" : "?", method: u.split("/").pop() });
     return new Response(JSON.stringify({ ok: true, result: { message_id: 9000 + baleCalls.length } }), { headers: { "content-type": "application/json" } });
   });
@@ -380,6 +387,57 @@ try {
   });
 
   /* ---- customer merge keeps the tags ---- */
+
+  await ok("ready templates: channel bale|sms|both; sms hides bale-only and uses body_sms; default both", async () => {
+    const { ensureSocialHubSchema, shCreateMessage, shUpdateMessage } = await import("../src/lib/social-hub.ts");
+    ensureSocialHubSchema();
+    flag("flag.bale_sh_messages_v1", "1");
+    const adminUser = { id: 1, role: "admin", active: true, username: "admin", permissions: ["customers.view"] };
+    const both = shCreateMessage(adminUser, { title: "هر دو", body: "متن بله هر دو", channel: "both", bodySms: "متن پیامک بدون ارجاع به گفتگو", kind: "free" });
+    const onlyBale = shCreateMessage(adminUser, { title: "فقط بله", body: "در همین گفتگو بفرستید", channel: "bale", kind: "free" });
+    const onlySms = shCreateMessage(adminUser, { title: "فقط پیامک", body: "متن بله پنهان", bodySms: "سلام پیامکی", channel: "sms", kind: "free" });
+    assert.equal(both.channel, "both"); assert.equal(both.bodySms, "متن پیامک بدون ارجاع به گفتگو");
+    let r = await call("GET", "/consult-tags/templates?channel=bale", KAZEMI);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const titles = (x) => x.body.items.map((i) => i.title);
+    assert.ok(titles(r).includes("هر دو")); assert.ok(titles(r).includes("فقط بله")); assert.ok(!titles(r).includes("فقط پیامک"));
+    r = await call("GET", "/consult-tags/templates?channel=sms", KAZEMI);
+    assert.ok(titles(r).includes("هر دو")); assert.ok(titles(r).includes("فقط پیامک")); assert.ok(!titles(r).includes("فقط بله"));
+    assert.equal(r.body.hiddenBaleOnly >= 1, true);
+    const bothItem = r.body.items.find((i) => i.title === "هر دو");
+    assert.equal(bothItem.body, "متن پیامک بدون ارجاع به گفتگو");
+    const smsItem = r.body.items.find((i) => i.title === "فقط پیامک");
+    assert.equal(smsItem.body, "سلام پیامکی");
+    shUpdateMessage(adminUser, onlyBale.id, { title: onlyBale.title, body: onlyBale.body, kind: "free", channel: "both" });
+  });
+
+  await ok("send after consult, no Bale chat: Safir (mocked) when paid flag+key are on; Persian reason + retryable on failure; no IPPanel", async () => {
+    const { savePaidKey, paidRouteAvailable } = bale;
+    execute("UPDATE bale_bots SET bot_user_id='111222333' WHERE user_id=0");
+    savePaidKey("FAKE-SAFIR-KEY-fixture", 1);
+    flag("flag.bale_business_paid_send_v1", "1");
+    flag("flag.bale_send_via_shared_v1", "1");
+    assert.equal(paidRouteAvailable(), true);
+    // give cK3 a synthetic mobile unused elsewhere
+    const P = "09129" + String(Math.floor(Math.random() * 1e6)).padStart(6, "0");
+    execute("UPDATE customers SET phone=? WHERE id=?", [P, cK3]);
+    baleCalls.length = 0; safirBeh = "ok";
+    let r = await call("POST", `/bale-bot/customers/${cK3}/consult-message`, KAZEMI, { text: TXT });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.channel, "sms");
+    assert.equal(r.body.message.status, "sent");
+    assert.deepEqual(baleCalls.map((c) => c.who), ["safir"]);
+    const last = queryRow("SELECT consult_send_channel ch, consult_send_status st FROM consultation_forms WHERE customer_id=? ORDER BY id DESC LIMIT 1", [cK3]);
+    // may be absent if this customer has no consultation form — that's fine
+    baleCalls.length = 0; safirBeh = "17";
+    r = await call("POST", `/bale-bot/customers/${cK3}/consult-message`, KAZEMI, { text: TXT });
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+    assert.match(String(r.body.message || ""), /بله/);
+    assert.equal(r.body.error, "not_bale_user");
+    safirBeh = "ok";
+    flag("flag.bale_business_paid_send_v1", null);
+  });
+
   await ok("customer merge (real mergeCustomerRecords on the scratch DB): tags of the merged-away customer move to the survivor, no duplicates", async () => {
     const { mergeCustomerRecords } = await import("../src/lib/customer-merge.ts");
     const pick = (excl) => queryRows("SELECT id, salesperson_id FROM customers WHERE merged_into_customer_id IS NULL AND salesperson_id IS NOT NULL AND id NOT IN (SELECT customer_id FROM customer_consult_tags) AND id<>? ORDER BY id DESC LIMIT 2", [excl]);

@@ -16,7 +16,7 @@ import { insertCustomerRecord } from "../lib/customer-create";
 import { baleBotAad, baleBotHasKey, sealBotToken } from "../lib/bale-bot-crypto";
 import { setShSendKick } from "../lib/social-hub-send";
 import {
-  ASK_CONTACT_TEXT, sharedRouteAvailable, BaleBotWorker, BB_LIMITS, baleCall, bbCanManage, bbLog, bbMasterOn, bbNoSendSp, bbUser, bbUserOn, bbView, botById, botLive, botOfUser, botSends,
+  ASK_CONTACT_TEXT, sharedRouteAvailable, paidRouteAvailable, BaleBotWorker, BB_LIMITS, baleCall, bbCanManage, bbLog, bbMasterOn, bbNoSendSp, bbUser, bbUserOn, bbView, botById, botLive, botOfUser, botSends,
   bbNotice, chatName, messageView, redactPhonesInText, ensureBaleBotSchema, fileOwnerUsers, normPhone, filesDir, isBotExpert, BB_EXTRA_EXPERT_USER_IDS, BB_SHARED_BOT_USER_ID, isSharedCustomerBot, nameOf, redact, tokenShapeOk, type BbUser,
 } from "../lib/bale-bot";
 import {
@@ -142,7 +142,8 @@ import { registerSignReminderRoutes } from "./bale-sign-reminder";
 import { srChatView, srFlagOn } from "../lib/bale-sign-reminder";
 import { ensureCustomerBaleSchema, cbAnyFlagOn } from "../lib/customer-bale";
 import { bwsOn, ensureBwsSchema, starsOf } from "../lib/bale-workspace";
-import { ConsultTagError, canWriteCustomerTags, chatMatchesTagFilter, consultTagsOn, ensureConsultTagsSchema, parseTagFilter, tagCounts, tagsForCustomers } from "../lib/consult-tags";
+import { ConsultTagError, canWriteCustomerTags, chatMatchesTagFilter, consultTagsOn, customerSendChannel, ensureConsultTagsSchema, parseTagFilter, recordConsultSend, tagCounts, tagsForCustomers } from "../lib/consult-tags";
+import { shFailReasonFa, shRetryable, shSendGate } from "../lib/social-hub-send";
 export function createBaleBotRouter(): IRouter {
   const r: IRouter = Router();
   r.use("/bale-bot", (_req: Request, res: Response, next: NextFunction) => {
@@ -260,19 +261,41 @@ export function createBaleBotRouter(): IRouter {
   /* t1006 «ارسال پیام بعد از مشاوره»: resolve the customer's Bale conversation and queue the text through the SAME path as a typed message
    * (writable → queueOut → bale_bot_messages → attemptSend; t1004 shared-bot routing applies). Needs flag.consult_tags_v1 and the FSD-36 write scope on the customer.
    * Conversation: one the caller may write in; the shared «نفیس وام» bot first, else the most recent. No such conversation → 404 no_chat. No new send logic. */
-  r.post("/bale-bot/customers/:cid/consult-message", express.json({ limit: "64kb" }), (req, res) => {
+  r.post("/bale-bot/customers/:cid/consult-message", express.json({ limit: "64kb" }), async (req, res) => {
     if (!consultTagsOn()) return fail(res, 404, "flag_off");
     const u = U(res); const cid = num(req.params.cid);
     const auth = res.locals.authUser as AuthUser | undefined;
     if (!cid || !auth || !queryRow("SELECT 1 x FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [cid])) return fail(res, 404, "not_found");
     if (!canWriteCustomerTags(auth, cid)) return fail(res, 403, "forbidden");
     const text = String(req.body?.text ?? ""); if (!text.trim() || [...text].length > BB_LIMITS.textMax) return fail(res, 400, "bad_text");
-    const rows = queryRows<ChatRow & { owner_id: number }>("SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.customer_id=? ORDER BY COALESCE(c.last_at,c.created_at) DESC", [cid])
-      .filter(c => !!chatFor(u, c.id) && bbCanSendAs(u, c));
-    const c0 = rows.find(c => Number(c.owner_id) === BB_SHARED_BOT_USER_ID) ?? rows[0];
-    if (!c0) return fail(res, 404, "no_chat");
+    const rows = queryRows<ChatRow & { owner_id: number; chat_id: string }>("SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.customer_id=? ORDER BY COALESCE(c.last_at,c.created_at) DESC", [cid])
+      .filter(c => !String(c.chat_id || "").startsWith("tel:") && !!chatFor(u, c.id) && bbCanSendAs(u, c));
+    let c0: (ChatRow & { owner_id: number }) | undefined = rows.find(c => Number(c.owner_id) === BB_SHARED_BOT_USER_ID) ?? rows[0];
+    const channel = customerSendChannel(cid);
+    if (!c0) {
+      // t1006 / t1007: no real Bale chat → Safir paid send to the mobile (no IPPanel / SMS provider). Flag or key off → same 404 no_chat as before.
+      if (!paidRouteAvailable()) return fail(res, 404, "no_chat");
+      const gate = shSendGate(auth, cid, { materialize: true });
+      if (!gate.ok) {
+        recordConsultSend(cid, { channel: "sms", status: "failed", error: gate.message });
+        return fail(res, 409, gate.error, { message: gate.message, channel: "sms", retryable: true });
+      }
+      c0 = chatFor(u, gate.chat.chatRow);
+      if (!c0) { recordConsultSend(cid, { channel: "sms", status: "failed", error: ERR_FA.no_chat }); return fail(res, 404, "no_chat"); }
+    }
     const c = writable(u, c0.id, res); if (!c) return;
-    res.json({ chatId: c.id, message: queueOut(c, u, { kind: "text", text, replyTo: null }) });
+    const queued = queueOut(c, u, { kind: "text", text, replyTo: null });
+    let row = queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=?", [queued.id]);
+    for (let i = 0; i < 100 && row?.status === "sending"; i++) {
+      await new Promise((r) => setTimeout(r, 30));
+      row = queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=?", [queued.id]);
+    }
+    const view = messageView(row);
+    const failed = view.status === "failed";
+    const reason = failed ? (view.failReason || shFailReasonFa(view.errorCode) || ERR_FA.unknown) : null;
+    recordConsultSend(cid, { channel, status: failed ? "failed" : String(view.status ?? "sent"), error: reason, messageId: queued.id });
+    if (failed) return res.status(409).json({ error: view.errorCode || "send_failed", message: reason, chatId: c.id, channel, retryable: !!(view.retryable || shRetryable(view.errorCode)), out: view });
+    res.json({ chatId: c.id, channel, message: view });
   });
 
   /* «مدیریت فروش» v1.3 canned messages: one tap sends at once (t358s1326) through the same queue as a typed message. OFF → 404. */

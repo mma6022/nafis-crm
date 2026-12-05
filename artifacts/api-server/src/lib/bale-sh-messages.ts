@@ -40,6 +40,9 @@ export type BaleShItem = {
   tab?: ShTab;
   category?: ShCategory | null;
   showToday?: boolean;
+  /** t1006 consult-tags: which send path may use this template. Absent / 'both' = either. bodySms overrides body on the Safir (sms) path. */
+  channel?: "bale" | "sms" | "both";
+  bodySms?: string | null;
 };
 export type BaleShReady = {
   currentPlanId: number | null;
@@ -65,7 +68,7 @@ export function baleShReady(customerId?: number | null): BaleShReady {
   if (v11) { try { activePlans = shPlans().map((p) => ({ id: p.id, name: p.name })); } catch { activePlans = []; } }
   const meta = v11 ? { v11: true, holdMs: QR_HOLD_MS, plans: activePlans } : {};
   if (!tableReady()) return { currentPlanId, currentPlanTitle, items: [], ...meta };
-  let rows: { id: number; kind: string; plan_id: number | null; title: string; body: string; category?: string | null; show_today?: number }[] = [];
+  let rows: { id: number; kind: string; plan_id: number | null; title: string; body: string; category?: string | null; show_today?: number; channel?: string | null; body_sms?: string | null }[] = [];
   try {
     rows = queryRows("SELECT * FROM sh_messages WHERE archived=0 ORDER BY sort, id");
   } catch { return { currentPlanId, currentPlanTitle, items: [], ...meta }; }
@@ -79,11 +82,13 @@ export function baleShReady(customerId?: number | null): BaleShReady {
     if (kind === "plan") {
       if (planId == null || !plans.has(planId)) continue;
       items.push({ id: Number(r.id), kind, planId, planTitle: plans.get(planId) ?? null, title: String(r.title), body: String(r.body),
-        ...(v11 ? { tab: "plans" as const, category: null, showToday: Number(r.show_today) === 1 } : {}) });
+        ...(v11 ? { tab: "plans" as const, category: null, showToday: Number(r.show_today) === 1 } : {}),
+        channel: r.channel === "bale" || r.channel === "sms" ? r.channel : "both", bodySms: r.body_sms ? String(r.body_sms) : null });
     } else {
       const cat: ShCategory = r.category === "educational" ? "educational" : "general";
       items.push({ id: Number(r.id), kind, planId: null, planTitle: null, title: String(r.title), body: String(r.body),
-        ...(v11 ? { tab: cat, category: cat, showToday: Number(r.show_today) === 1 } : {}) });
+        ...(v11 ? { tab: cat, category: cat, showToday: Number(r.show_today) === 1 } : {}),
+        channel: r.channel === "bale" || r.channel === "sms" ? r.channel : "both", bodySms: r.body_sms ? String(r.body_sms) : null });
     }
   }
   return { currentPlanId, currentPlanTitle, items, ...meta };
