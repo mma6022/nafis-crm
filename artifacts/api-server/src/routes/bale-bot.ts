@@ -126,8 +126,8 @@ function chatView(c: ChatRow & { owner_id: number }, u: BbUser, tagMap?: Consult
     waitingNumber: feature && !c.customer_id && !c.pending_typed_phone,
     customerBot: attachCustomerBotToChat(c.id, c.owner_id, u),
     ...(bwsOn() ? { stars: starsOf(c.customer_id) } : {}),
-    // t1006 «برچسب‌های مشاوره»: the customer's active tags on every conversation (flag OFF → key absent, payload unchanged).
-    ...(tagMap !== null && (tagMap || consultTagsOn()) ? { tags: (tagMap ?? (ensureConsultTagsSchema(), tagsForCustomers([c.customer_id]))).get(Number(c.customer_id)) ?? [] } : {}),
+    // t1006 / t1008 «برچسب‌های مشاوره»: active tags on every conversation (flag OFF → keys absent). canEditTags = the viewer can see this chat and it is linked (inbox tagging; not FSD-36).
+    ...(tagMap !== null && (tagMap || consultTagsOn()) ? { tags: (tagMap ?? (ensureConsultTagsSchema(), tagsForCustomers([c.customer_id]))).get(Number(c.customer_id)) ?? [], canEditTags: !!c.customer_id } : {}),
   };
 }
 function botView(b: ReturnType<typeof botOfUser>) {

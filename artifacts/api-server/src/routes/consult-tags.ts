@@ -9,7 +9,7 @@ import type { AuthUser } from "../lib/auth";
 import { SMC_SCOPE_NEVER_USER } from "../lib/smc-access-scope";
 import {
   ConsultTagError, CONSULT_TAGS_FLAG, ERR_FA, LABEL_MAX, PER_CUSTOMER_MAX, ACTIVE_TAGS_MAX, addCustomerTag, canReadCustomerTags, canWriteCustomerTags, consultTagsOn, createTag,
-  customerTags, deleteTag, ensureConsultTagsSchema, isManager, listTags, removeCustomerTag, reorderTags, setCustomerTags, updateTag,
+  customerIdForInboxTagging, customerTags, deleteTag, ensureConsultTagsSchema, isManager, listTags, removeCustomerTag, reorderTags, setCustomerTags, updateTag,
 } from "../lib/consult-tags";
 
 const router: IRouter = Router();
@@ -63,6 +63,30 @@ router.post("/consult-tags/customers/:customerId/tags", wrap((u, req, res) => {
 router.delete("/consult-tags/customers/:customerId/tags/:tagId", wrap((u, req, res) => {
   const cid = num(req.params.customerId); if (!cid) return fail(res, 404, "customer_not_found");
   res.json({ customerId: cid, tags: removeCustomerTag(u, cid, Number(req.params.tagId)), canEdit: true });
+}));
+
+/* ---- t1008: tagging from the Bale inbox. Permission = can *see* the chat (existing inbox rules), even when FSD-36 would deny a customer-page write.
+ * Grants no other write. Unlinked chats → 404 not_linked. User 29 is already refused by the /consult-tags middleware. */
+const inboxWrite = { skipWriteCheck: true as const };
+router.get("/consult-tags/chats/:chatId", wrap((u, req, res) => {
+  const chatId = num(req.params.chatId); if (!chatId) return fail(res, 404, "not_found");
+  const cid = customerIdForInboxTagging(u, chatId);
+  res.json({ chatId, customerId: cid, tags: customerTags(cid), canEdit: true, via: "inbox" });
+}));
+router.put("/consult-tags/chats/:chatId", wrap((u, req, res) => {
+  const chatId = num(req.params.chatId); if (!chatId) return fail(res, 404, "not_found");
+  const cid = customerIdForInboxTagging(u, chatId);
+  res.json({ chatId, customerId: cid, tags: setCustomerTags(u, cid, req.body?.tagIds, inboxWrite), canEdit: true, via: "inbox" });
+}));
+router.post("/consult-tags/chats/:chatId/tags", wrap((u, req, res) => {
+  const chatId = num(req.params.chatId); if (!chatId) return fail(res, 404, "not_found");
+  const cid = customerIdForInboxTagging(u, chatId);
+  res.json({ chatId, customerId: cid, tags: addCustomerTag(u, cid, Number(req.body?.tagId), inboxWrite), canEdit: true, via: "inbox" });
+}));
+router.delete("/consult-tags/chats/:chatId/tags/:tagId", wrap((u, req, res) => {
+  const chatId = num(req.params.chatId); if (!chatId) return fail(res, 404, "not_found");
+  const cid = customerIdForInboxTagging(u, chatId);
+  res.json({ chatId, customerId: cid, tags: removeCustomerTag(u, cid, Number(req.params.tagId), inboxWrite), canEdit: true, via: "inbox" });
 }));
 
 export default router;

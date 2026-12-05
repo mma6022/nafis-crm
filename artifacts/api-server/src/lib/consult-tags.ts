@@ -8,12 +8,15 @@
  * Separate from the older customer_tags / customer_tag_catalog (site-lead markers such as website_lead / repeat_request, text keys, no
  * colour / order / active, business rules on repeat_request, anyone with customers.update may add a label). Those tables are NOT touched.
  * Tables (additive, created lazily while ON): consult_tags, customer_consult_tags.
- * Write rule on a customer = the FSD-36 write scope (customerFileAccess: a missing level means «own»). Nothing is sent from here;
+ * Write rule on a customer (page / consult screen) = the FSD-36 write scope (customerFileAccess: a missing level means «own»).
+ * Tagging from the Bale inbox (chat-keyed routes) is allowed for anyone who can *see* that chat under the existing inbox visibility rules, even when FSD-36 would deny a write; it grants no other write. User 29 is never served. Nothing is sent from here;
  * «ارسال پیام بعد از مشاوره» reuses the existing Bale queue (routes/bale-bot.ts → attemptSend).
  */
 import { execute, executeChanges, queryRow, queryRows, runTransaction } from "./crm-db";
 import type { AuthUser } from "./auth";
-import { customerFileAccess, smcCanViewCustomer } from "./smc-access-scope";
+import { customerFileAccess, smcCanViewCustomer, SMC_SCOPE_NEVER_USER } from "./smc-access-scope";
+import { bbUser, bbView, BB_SHARED_BOT_USER_ID } from "./bale-bot";
+import { bvaCanSeeBotOwner } from "./bale-view-as";
 
 export const CONSULT_TAGS_FLAG = "flag.consult_tags_v1";
 export const CONSULT_SOURCE = "consult";
@@ -65,7 +68,7 @@ export const ERR_FA: Record<string, string> = {
   bad_label: `نام برچسب را بنویسید (تا ${LABEL_MAX} نویسه).`, bad_active: "وضعیت فعال باید درست یا نادرست باشد.", duplicate: "برچسبی با همین نام وجود دارد.", bad_color: "رنگ باید مثل #1a2b3c باشد.", bad_sort: "ترتیب باید یک عدد صحیح باشد.",
   too_many_tags: `تعداد برچسب‌های فعال از ${ACTIVE_TAGS_MAX} بیشتر نمی‌شود.`, bad_ids: "شناسه‌ی برچسب درست نیست.", unknown_tag: "برچسب پیدا نشد یا غیرفعال است.",
   customer_forbidden: "اجازه‌ی تغییر برچسب این مشتری را ندارید.", customer_not_found: "مشتری پیدا نشد.", per_customer_max: `برای هر مشتری تا ${PER_CUSTOMER_MAX} برچسب.`,
-  no_chat: "این مشتری گفتگوی بله ندارد.", bad_text: "متن پیام خالی است یا از ۴۰۹۶ نویسه بیشتر است.",
+  no_chat: "این مشتری گفتگوی بله ندارد.", not_linked: "این گفتگو هنوز به پرونده‌ی مشتری وصل نیست.", bad_text: "متن پیام خالی است یا از ۴۰۹۶ نویسه بیشتر است.",
 };
 
 /** Normalised unique key: NFKC, Arabic ي/ك → ی/ک, ZWNJ → space, collapsed spaces, lower-case. */
@@ -202,9 +205,10 @@ function parseIds(v: unknown): number[] {
   if (!ids.every((n) => Number.isSafeInteger(n) && n > 0)) throw E(400, "bad_ids", ERR_FA.bad_ids);
   return [...new Set(ids)];
 }
-function needWrite(u: AuthUser, customerId: number): void {
+export type TagWriteOpts = { skipWriteCheck?: boolean };
+function needWrite(u: AuthUser, customerId: number, opts?: TagWriteOpts): void {
   if (!customerRow(customerId)) throw E(404, "customer_not_found", ERR_FA.customer_not_found);
-  if (!canWriteCustomerTags(u, customerId)) throw E(403, "customer_forbidden", ERR_FA.customer_forbidden);
+  if (!opts?.skipWriteCheck && !canWriteCustomerTags(u, customerId)) throw E(403, "customer_forbidden", ERR_FA.customer_forbidden);
 }
 function activeIdsOnly(ids: number[]): void {
   if (!ids.length) return;
@@ -216,9 +220,9 @@ function activeIdsOnly(ids: number[]): void {
  * Replace the customer's set of ACTIVE tags with `tagIds`. Links to tags that are now inactive are left alone (history), except they are
  * not counted toward the per-customer cap. Added links record added_by / added_at / source='consult'; kept links are not rewritten.
  */
-export function setCustomerTags(u: AuthUser, customerId: number, tagIdsRaw: unknown): LinkView[] {
+export function setCustomerTags(u: AuthUser, customerId: number, tagIdsRaw: unknown, opts?: TagWriteOpts): LinkView[] {
   const ids = parseIds(tagIdsRaw);
-  needWrite(u, customerId);
+  needWrite(u, customerId, opts);
   if (ids.length > PER_CUSTOMER_MAX) throw E(400, "per_customer_max", ERR_FA.per_customer_max);
   activeIdsOnly(ids);
   runTransaction(() => {
@@ -229,9 +233,9 @@ export function setCustomerTags(u: AuthUser, customerId: number, tagIdsRaw: unkn
   });
   return customerTags(customerId);
 }
-export function addCustomerTag(u: AuthUser, customerId: number, tagId: number): LinkView[] {
+export function addCustomerTag(u: AuthUser, customerId: number, tagId: number, opts?: TagWriteOpts): LinkView[] {
   if (!Number.isSafeInteger(tagId) || tagId <= 0) throw E(400, "bad_ids", ERR_FA.bad_ids);
-  needWrite(u, customerId);
+  needWrite(u, customerId, opts);
   activeIdsOnly([tagId]);
   const has = queryRow("SELECT 1 x FROM customer_consult_tags WHERE customer_id=? AND tag_id=?", [customerId, tagId]);
   if (!has) {
@@ -240,9 +244,9 @@ export function addCustomerTag(u: AuthUser, customerId: number, tagId: number): 
   }
   return customerTags(customerId);
 }
-export function removeCustomerTag(u: AuthUser, customerId: number, tagId: number): LinkView[] {
+export function removeCustomerTag(u: AuthUser, customerId: number, tagId: number, opts?: TagWriteOpts): LinkView[] {
   if (!Number.isSafeInteger(tagId) || tagId <= 0) throw E(400, "bad_ids", ERR_FA.bad_ids);
-  needWrite(u, customerId);
+  needWrite(u, customerId, opts);
   executeChanges("DELETE FROM customer_consult_tags WHERE customer_id=? AND tag_id=?", [customerId, tagId]);
   return customerTags(customerId);
 }
@@ -275,4 +279,33 @@ export function tagCounts(chats: Array<{ customer_id: number | null; unread: num
     for (const x of t) { byTag[x.id] = (byTag[x.id] ?? 0) + 1; if (c.unread > 0) unreadByTag[x.id] = (unreadByTag[x.id] ?? 0) + 1; }
   }
   return { byTag, unreadByTag, untagged, untaggedUnread };
+}
+
+/* ---------------- Bale inbox tagging (t1008: the responder may tag every conversation she can see) ---------------- */
+type InboxChat = { id: number; customer_id: number | null; owner_id: number };
+function sharedBotAssignedTo(u: { id: number; salesperson_id?: number | null }, c: InboxChat): boolean {
+  if (Number(c.owner_id) !== BB_SHARED_BOT_USER_ID || !c.customer_id || u.salesperson_id == null) return false;
+  const cust = queryRow<{ salesperson_id: number | null }>("SELECT salesperson_id FROM customers WHERE id=?", [c.customer_id]);
+  return !!cust && Number(cust.salesperson_id) === Number(u.salesperson_id);
+}
+/**
+ * Same visibility as GET /bale-bot/chats (bbView all / own bot / assigned shared-bot expert / view-as).
+ * User 29 and anyone without an inbox view get null. Does not grant any write other than consult tags.
+ */
+export function inboxChatForTagging(u: AuthUser, chatId: number): InboxChat | null {
+  if (!u || Number(u.id) === SMC_SCOPE_NEVER_USER) return null;
+  const bu = bbUser(u.id);
+  if (!bu || !bbView(bu)) return null;
+  const c = queryRow<InboxChat>("SELECT c.id, c.customer_id, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.id=?", [chatId]);
+  if (!c) return null;
+  const visible = bbView(bu) === "all" || c.owner_id === bu.id || sharedBotAssignedTo(bu, c) || bvaCanSeeBotOwner(bu, c.owner_id);
+  return visible ? c : null;
+}
+/** Linked customer of a visible inbox chat, or a ConsultTagError (404 not_found / not_linked). */
+export function customerIdForInboxTagging(u: AuthUser, chatId: number): number {
+  const c = inboxChatForTagging(u, chatId);
+  if (!c) throw E(404, "not_found", ERR_FA.not_found);
+  if (!c.customer_id) throw E(404, "not_linked", ERR_FA.not_linked);
+  if (!customerRow(c.customer_id)) throw E(404, "customer_not_found", ERR_FA.customer_not_found);
+  return Number(c.customer_id);
 }

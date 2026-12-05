@@ -110,7 +110,7 @@ try {
   await ok("flag OFF: /me enabled:false; every other route 404; no table created", async () => {
     const me = await call("GET", "/consult-tags/me", ADMIN);
     assert.equal(me.status, 200); assert.equal(me.body.enabled, false); assert.equal(me.body.canManage, false);
-    for (const [m, p, b] of [["GET", "/consult-tags"], ["POST", "/consult-tags", { label: "x" }], ["GET", `/consult-tags/customers/${cK1}`], ["PUT", `/consult-tags/customers/${cK1}`, { tagIds: [] }]]) {
+    for (const [m, p, b] of [["GET", "/consult-tags"], ["POST", "/consult-tags", { label: "x" }], ["GET", `/consult-tags/customers/${cK1}`], ["PUT", `/consult-tags/customers/${cK1}`, { tagIds: [] }], ["GET", "/consult-tags/chats/5"], ["PUT", "/consult-tags/chats/5", { tagIds: [] }]]) {
       const r = await call(m, p, ADMIN, b); assert.equal(r.status, 404, `${m} ${p} -> ${r.status}`);
     }
     assert.equal((await call("POST", `/bale-bot/customers/${cK1}/consult-message`, ADMIN, { text: "x" })).status, 404);
@@ -118,7 +118,7 @@ try {
   });
   await ok("flag OFF: Bale inbox payload unchanged (no `tags` key anywhere, tag_ids ignored)", async () => {
     assert.equal(chatsOff.status, 200); assert.ok(chatsOff.body.chats.length > 10);
-    assert.ok(chatsOff.body.chats.every((c) => !("tags" in c))); assert.equal("tags" in chatsOff.body.counts, false);
+    assert.ok(chatsOff.body.chats.every((c) => !("tags" in c) && !("canEditTags" in c))); assert.equal("tags" in chatsOff.body.counts, false);
     const r = await call("GET", "/bale-bot/chats?tag_ids=1,2", ADMIN);
     assert.equal(r.body.chats.length, chatsOff.body.chats.length);
     assert.equal(tableExists("consult_tags"), false);
@@ -238,6 +238,50 @@ try {
   /* ---- Bale inbox ---- */
   const idsOf = (r) => r.body.chats.map((c) => c.id);
   const chatOf = (cid, botUser = 8) => queryRow("SELECT c.id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.customer_id=? AND b.user_id=?", [cid, botUser])?.id;
+  const chatOther = chatOf(cOther); // on Kazemi's own bot, customer owned by sp 3
+  const chatForeign = queryRow("SELECT c.id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.customer_id=89 AND b.user_id<>8")?.id;
+  await ok("inbox tagging: expert can tag a chat she can see whose customer isn't hers; the customer-page write stays refused", async () => {
+    assert.ok(chatOther, "cOther must have a chat on Kazemi's bot");
+    const seen = await call("GET", "/bale-bot/chats", KAZEMI);
+    assert.ok(idsOf(seen).includes(chatOther), "she can see this conversation in the inbox");
+    const row = seen.body.chats.find((c) => c.id === chatOther);
+    assert.equal(row.canEditTags, true);
+    let r = await call("GET", `/consult-tags/chats/${chatOther}`, KAZEMI);
+    assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.customerId, cOther); assert.equal(r.body.via, "inbox"); assert.equal(r.body.canEdit, true);
+    r = await call("PUT", `/consult-tags/chats/${chatOther}`, KAZEMI, { tagIds: [tFast.id] });
+    assert.equal(r.status, 200, JSON.stringify(r.body)); assert.deepEqual(r.body.tags.map((t) => t.id), [tFast.id]);
+    const l = queryRow("SELECT added_by, source FROM customer_consult_tags WHERE customer_id=? AND tag_id=?", [cOther, tFast.id]);
+    assert.equal(l.added_by, 8); assert.equal(l.source, "consult");
+    r = await call("POST", `/consult-tags/chats/${chatOther}/tags`, KAZEMI, { tagId: tQuick.id });
+    assert.equal(r.status, 200); assert.deepEqual(r.body.tags.map((t) => t.id), [tFast.id, tQuick.id]);
+    r = await call("DELETE", `/consult-tags/chats/${chatOther}/tags/${tQuick.id}`, KAZEMI);
+    assert.equal(r.status, 200); assert.deepEqual(r.body.tags.map((t) => t.id), [tFast.id]);
+    assert.ok(denied(await call("PUT", `/consult-tags/customers/${cOther}`, KAZEMI, { tagIds: [] })));
+    assert.ok(denied(await call("POST", `/consult-tags/customers/${cOther}/tags`, KAZEMI, { tagId: tQuick.id })));
+    assert.ok(denied(await call("DELETE", `/consult-tags/customers/${cOther}/tags/${tFast.id}`, KAZEMI)));
+    assert.equal(queryRow("SELECT COUNT(*) n FROM customer_consult_tags WHERE customer_id=? AND tag_id=?", [cOther, tFast.id]).n, 1, "inbox tag kept; customer-page delete refused");
+    await call("DELETE", `/consult-tags/chats/${chatOther}/tags/${tFast.id}`, KAZEMI);
+  });
+  await ok("inbox tagging: a chat she cannot see is 404 and nothing is written", async () => {
+    assert.ok(chatForeign, "customer 89 must have a chat on another expert's bot");
+    const seen = await call("GET", "/bale-bot/chats", KAZEMI);
+    assert.ok(!idsOf(seen).includes(chatForeign), "this conversation is not in her inbox");
+    const before = queryRow("SELECT COUNT(*) n FROM customer_consult_tags WHERE customer_id=89").n;
+    for (const [m, pth, b] of [["GET", `/consult-tags/chats/${chatForeign}`], ["PUT", `/consult-tags/chats/${chatForeign}`, { tagIds: [tFast.id] }], ["POST", `/consult-tags/chats/${chatForeign}/tags`, { tagId: tFast.id }], ["DELETE", `/consult-tags/chats/${chatForeign}/tags/${tFast.id}`]]) {
+      const r = await call(m, pth, KAZEMI, b); assert.equal(r.status, 404, `${m} ${pth} -> ${r.status}`);
+    }
+    assert.equal(queryRow("SELECT COUNT(*) n FROM customer_consult_tags WHERE customer_id=89").n, before);
+    assert.equal((await call("GET", `/consult-tags/chats/${chatForeign}`, ADMIN)).status, 200, "admin can see it");
+  });
+  await ok("inbox tagging: unlinked chat 404 not_linked; missing chat 404; user 29 refused; no other write granted", async () => {
+    const unlinked = queryRow("SELECT c.id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.customer_id IS NULL AND b.user_id=8 LIMIT 1")?.id;
+    assert.ok(unlinked);
+    let r = await call("PUT", `/consult-tags/chats/${unlinked}`, KAZEMI, { tagIds: [tFast.id] });
+    assert.equal(r.status, 404); assert.equal(r.body.error, "not_linked");
+    assert.equal((await call("GET", "/consult-tags/chats/999999999", KAZEMI)).status, 404);
+    const r29 = await call("PUT", `/consult-tags/chats/${chatOther}`, U29, { tagIds: [tFast.id] }); assert.ok([401, 403, 404].includes(r29.status), String(r29.status)); assert.notEqual(r29.status, 200);
+    assert.ok(denied(await call("PATCH", `/customers/${cOther}`, KAZEMI, { description: "t1008 must not widen" })));
+  });
   await ok("Bale inbox: tags on each conversation (id/label/color), tag_ids filter any / all / none, combined with unread", async () => {
     assert.equal((await call("PUT", `/consult-tags/customers/${cK1}`, SM, { tagIds: [tFast.id, tQuick.id] })).status, 200);
     assert.equal((await call("PUT", `/consult-tags/customers/${cK2}`, SM, { tagIds: [tFast.id] })).status, 200);
