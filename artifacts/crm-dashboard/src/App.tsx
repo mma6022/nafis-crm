@@ -106,7 +106,10 @@ const CustomerPortal = lazy(() => import('@/customer-portal/Portal'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: shouldRetryQuery },
+    // perf t1019: a query fetched in the last 5 s is not refetched again just because another component mounted it
+    // (first load mounted the shell twice and refetched ~12 calls). Polls (refetchInterval), invalidations after saves
+    // and per-query staleTime overrides are unchanged.
+    queries: { retry: shouldRetryQuery, staleTime: 5_000 },
     mutations: { retry: false },
   },
 });
