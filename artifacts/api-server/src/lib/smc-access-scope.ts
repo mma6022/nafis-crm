@@ -36,9 +36,13 @@ function smcFlagEnabled(): boolean {
   }
 }
 
+let smcTableSeen = false; // perf t1019: once the table exists it stays; sqlite_master is unindexed and this ran per request
 function readSmcDoc<T>(section: string): T | null {
   try {
-    if (!queryRow("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='smc_settings'")) return null;
+    if (!smcTableSeen) {
+      if (!queryRow("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='smc_settings'")) return null;
+      smcTableSeen = true;
+    }
     const r = queryRow<{ payload_json: string }>("SELECT payload_json FROM smc_settings WHERE section=?", [section]);
     if (!r) return null;
     return JSON.parse(r.payload_json) as T;
