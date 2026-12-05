@@ -37,7 +37,7 @@ const ERR_FA: Record<string, string> = {
   bad_token: "بله این توکن را نشناخت. توکن را دوباره از @botfather کپی کنید و همین‌جا بچسبانید.", network: "به بله وصل نشد. کمی بعد دوباره تست کنید.",
   key_missing: "کلید رمزنگاری توکن روی سرور نیست؛ توکن ذخیره نشد.", bot_in_use: "این ربات برای کارشناس دیگری وصل است.", not_expert: "این کاربر کارشناس فروش فعال نیست.",
   has_bot: "این کارشناس ربات وصل دارد؛ از فهرست «تعویض توکن» را بزنید.", unknown: "درخواست انجام نشد. دوباره تلاش کنید.",
-  flag_off: "این قابلیت فعلاً خاموش است.", no_pending: "شماره‌ی تایپی در انتظار تأیید نیست.",
+  flag_off: "این قابلیت فعلاً خاموش است.", no_chat: "این مشتری گفتگوی بله ندارد.", no_pending: "شماره‌ی تایپی در انتظار تأیید نیست.",
   rate_limited: "لطفاً کمی صبر کنید و دوباره درخواست شماره را بفرستید.",
   batch_disabled: "ارسال یک‌باره به مشتریان فعلی خاموش است و بدون تأیید محمد اجرا نمی‌شود.",
 };
@@ -82,7 +82,8 @@ function customerFor(u: BbUser, cid: number | null) {
 }
 const noticesFor = (u: BbUser, chatRow: number) => queryRows<any>("SELECT id,kind,actor_user_id,customer_id,at FROM bale_bot_notices WHERE user_id=? AND chat_row=? AND seen_at IS NULL ORDER BY id", [u.id, chatRow])
   .map(n => ({ id: n.id, kind: n.kind, at: n.at, actor: n.actor_user_id ? nameOf(bbUser(n.actor_user_id)) : null }));
-function chatView(c: ChatRow & { owner_id: number }, u: BbUser) {
+type ConsultTagMap = ReturnType<typeof tagsForCustomers>;
+function chatView(c: ChatRow & { owner_id: number }, u: BbUser, tagMap?: ConsultTagMap | null) {
   const owner = c.owner_id ? bbUser(c.owner_id) : undefined; const bot = botById(c.bot_id)!;
   const full = customerBrief(c.customer_id); const cust = customerFor(u, c.customer_id);
   const lastOutAuthor = c.last_out ? queryRow<{ a: number | null }>("SELECT author_user_id a FROM bale_bot_messages WHERE chat_row=? AND dir='out' ORDER BY id DESC LIMIT 1", [c.id])?.a ?? null : null;
@@ -125,6 +126,8 @@ function chatView(c: ChatRow & { owner_id: number }, u: BbUser) {
     waitingNumber: feature && !c.customer_id && !c.pending_typed_phone,
     customerBot: attachCustomerBotToChat(c.id, c.owner_id, u),
     ...(bwsOn() ? { stars: starsOf(c.customer_id) } : {}),
+    // t1006 «برچسب‌های مشاوره»: the customer's active tags on every conversation (flag OFF → key absent, payload unchanged).
+    ...(tagMap !== null && (tagMap || consultTagsOn()) ? { tags: (tagMap ?? (ensureConsultTagsSchema(), tagsForCustomers([c.customer_id]))).get(Number(c.customer_id)) ?? [] } : {}),
   };
 }
 function botView(b: ReturnType<typeof botOfUser>) {
@@ -139,6 +142,7 @@ import { registerSignReminderRoutes } from "./bale-sign-reminder";
 import { srChatView, srFlagOn } from "../lib/bale-sign-reminder";
 import { ensureCustomerBaleSchema, cbAnyFlagOn } from "../lib/customer-bale";
 import { bwsOn, ensureBwsSchema, starsOf } from "../lib/bale-workspace";
+import { ConsultTagError, canWriteCustomerTags, chatMatchesTagFilter, consultTagsOn, ensureConsultTagsSchema, parseTagFilter, tagCounts, tagsForCustomers } from "../lib/consult-tags";
 export function createBaleBotRouter(): IRouter {
   const r: IRouter = Router();
   r.use("/bale-bot", (_req: Request, res: Response, next: NextFunction) => {
@@ -180,8 +184,16 @@ export function createBaleBotRouter(): IRouter {
     const base = w.length ? `WHERE ${w.join(" AND ")}` : "";
     const all = queryRows<ChatRow & { owner_id: number }>(`SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id ${base} ORDER BY COALESCE(c.last_at,c.created_at) DESC LIMIT 500`, p);
     const pending = all.filter(c => !c.customer_id);
+    // t1006: tags per conversation + tag filter (combines with all / unread / unlinked and the search box). OFF → tag_ids ignored, nothing read.
+    const ctOn = consultTagsOn();
+    let tagMap: ConsultTagMap | null = null; let tagFilter: ReturnType<typeof parseTagFilter> = null;
+    if (ctOn) {
+      try { tagFilter = parseTagFilter(req.query.tag_ids, req.query.tag_mode); } catch (e) { if (e instanceof ConsultTagError) return fail(res, e.status, e.code); throw e; }
+      ensureConsultTagsSchema(); tagMap = tagsForCustomers(all.map(c => c.customer_id));
+    }
     const counts = { all: all.length, unread: all.filter(c => c.unread > 0).length, unlinked: pending.length, pending: pending.length, typedPending: all.filter(c => !c.customer_id && c.pending_typed_phone).length };
     let list = f === "unread" ? all.filter(c => c.unread > 0) : (f === "unlinked" || f === "pending") ? pending : all;
+    if (tagMap && tagFilter) { const tf = tagFilter; list = list.filter(c => chatMatchesTagFilter(c.customer_id != null ? tagMap!.get(Number(c.customer_id)) : undefined, tf)); }
     if (q) {
       const qd = q.replace(/^[#@]/, "");
       const qn = qd.replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
@@ -202,9 +214,9 @@ export function createBaleBotRouter(): IRouter {
       const starCounts = { 3: 0, 2: 0, 1: 0, 0: 0 } as Record<number, number>; for (const x of withStars) starCounts[x.s]++;
       const kept = (sv == null ? withStars : withStars.filter(x => x.s === sv))
         .sort((a, b) => (b.s - a.s) || String(b.c.last_at ?? b.c.created_at).localeCompare(String(a.c.last_at ?? a.c.created_at)));
-      return res.json({ counts: { ...counts, stars: starCounts }, chats: kept.map(x => chatView(x.c, u)), experts });
+      return res.json({ counts: { ...counts, stars: starCounts, ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: kept.map(x => chatView(x.c, u, tagMap)), experts });
     }
-    res.json({ counts, chats: list.map(c => chatView(c, u)), experts });
+    res.json({ counts: { ...counts, ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: list.map(c => chatView(c, u, tagMap)), experts });
   });
 
   r.get("/bale-bot/chats/:id", async (req, res) => {
@@ -243,6 +255,24 @@ export function createBaleBotRouter(): IRouter {
     const text = String(req.body?.text ?? ""); if (!text.trim() || [...text].length > BB_LIMITS.textMax) return fail(res, 400, "bad_text");
     const replyTo = num(req.body?.replyTo) && queryRow("SELECT 1 FROM bale_bot_messages WHERE id=? AND chat_row=?", [num(req.body.replyTo), c.id]) ? num(req.body.replyTo) : null;
     res.json({ message: queueOut(c, u, { kind: "text", text, replyTo }) });
+  });
+
+  /* t1006 «ارسال پیام بعد از مشاوره»: resolve the customer's Bale conversation and queue the text through the SAME path as a typed message
+   * (writable → queueOut → bale_bot_messages → attemptSend; t1004 shared-bot routing applies). Needs flag.consult_tags_v1 and the FSD-36 write scope on the customer.
+   * Conversation: one the caller may write in; the shared «نفیس وام» bot first, else the most recent. No such conversation → 404 no_chat. No new send logic. */
+  r.post("/bale-bot/customers/:cid/consult-message", express.json({ limit: "64kb" }), (req, res) => {
+    if (!consultTagsOn()) return fail(res, 404, "flag_off");
+    const u = U(res); const cid = num(req.params.cid);
+    const auth = res.locals.authUser as AuthUser | undefined;
+    if (!cid || !auth || !queryRow("SELECT 1 x FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [cid])) return fail(res, 404, "not_found");
+    if (!canWriteCustomerTags(auth, cid)) return fail(res, 403, "forbidden");
+    const text = String(req.body?.text ?? ""); if (!text.trim() || [...text].length > BB_LIMITS.textMax) return fail(res, 400, "bad_text");
+    const rows = queryRows<ChatRow & { owner_id: number }>("SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.customer_id=? ORDER BY COALESCE(c.last_at,c.created_at) DESC", [cid])
+      .filter(c => !!chatFor(u, c.id) && bbCanSendAs(u, c));
+    const c0 = rows.find(c => Number(c.owner_id) === BB_SHARED_BOT_USER_ID) ?? rows[0];
+    if (!c0) return fail(res, 404, "no_chat");
+    const c = writable(u, c0.id, res); if (!c) return;
+    res.json({ chatId: c.id, message: queueOut(c, u, { kind: "text", text, replyTo: null }) });
   });
 
   /* «مدیریت فروش» v1.3 canned messages: one tap sends at once (t358s1326) through the same queue as a typed message. OFF → 404. */
@@ -461,8 +491,9 @@ export function createBaleBotRouter(): IRouter {
     const cust = queryRow<any>("SELECT id,salesperson_id FROM customers WHERE id=?", [cid]); if (!cust) return fail(res, 404, "not_found");
     const chats = queryRows<ChatRow & { owner_id: number }>("SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.customer_id=? ORDER BY c.last_at DESC", [cid])
       .filter(c => v === "all" || c.owner_id === u.id || (u.salesperson_id != null && cust.salesperson_id === u.salesperson_id) || bvaCanSeeBotOwner(u, c.owner_id) || bvaCanAccessSalesperson(u, cust.salesperson_id));
+    const ctMap = consultTagsOn() ? (ensureConsultTagsSchema(), tagsForCustomers([cid])) : null;
     res.json({ chats: chats.map(c => {
-      const view = chatView(c, u);
+      const view = chatView(c, u, ctMap);
       return { ...view, canOpen: v === "all" || c.owner_id === u.id || bvaCanSeeBotOwner(u, c.owner_id) || bvaCanAccessSalesperson(u, cust.salesperson_id),
         timeline: queryRows<any>("SELECT * FROM bale_bot_messages WHERE chat_row=? ORDER BY id DESC LIMIT 30", [c.id]).map(m => messageView(m, c.owner_id, { hidePhone: !!view.customer?.restricted && !view.customer?.phone })) };
     }) });

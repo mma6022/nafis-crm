@@ -197,6 +197,11 @@ export function mergeCustomerRecords(
         }
       }
     }
+    if (tableExists(db, "customer_consult_tags")) { // t1006: consult tags follow the surviving customer (table exists only once flag.consult_tags_v1 was ON)
+      db.prepare("INSERT OR IGNORE INTO customer_consult_tags(customer_id,tag_id,added_by,added_at,source) SELECT ?,tag_id,added_by,added_at,source FROM customer_consult_tags WHERE customer_id=?")
+        .run(targetCustomerId, sourceCustomerId);
+      db.prepare("DELETE FROM customer_consult_tags WHERE customer_id=?").run(sourceCustomerId);
+    }
     db.prepare("UPDATE customers SET salesperson_id=? WHERE id=?").run(salespersonId, targetCustomerId);
 
     // Only transfer proof of the survivor's CURRENT phone. Other source
