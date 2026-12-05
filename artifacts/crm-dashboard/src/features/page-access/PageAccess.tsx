@@ -46,7 +46,7 @@ const Cid = ({ id }: { id: number | null | undefined }) => (id ? <span className
 const OPEN_EVENT = "pa:open";
 
 function chipText(s: PaStatus | undefined, page: PaPageMeta): string | null {
-  if (page.grantable === "never") return "قابل‌اعطا نیست";
+  if (page.grantable === "never") return page.key === "sales-admin" ? null : "قابل‌اعطا نیست"; // t1006: «مدیریت فروش» (home of the tag settings) shows no status line under its title; the «دسترسی این صفحه» button still explains it
   if (!s) return null;
   if (page.grantable === "block") { const b = s.users.filter((u) => u.kind === "blocked").length; return b ? `برای ${fa(b)} نفر بسته است` : "دسترسی با قواعد همین صفحه"; }
   const extra = s.users.some((u) => u.kind === "granted") || s.roles.length > 0;

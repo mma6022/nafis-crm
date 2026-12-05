@@ -13,7 +13,7 @@ import { bbFetch, BbError, useBaleBotMe, bbListTime, bbTime, bbDay, bbDayKey, bb
   type BbMe, type BbChat, type BbChats, type BbMessage } from './api';
 import { I, Ava, Nm, Cid, Ph, Uname, Unverified, useToast, Steps, Modal, copyText, FaPhones, faPhoneString } from './ui';
 import { handleBaleComposerEnter } from './composer-enter';
-import { BaleTagFilter, BaleChatTags, TagChips, tagQuery, type TagFilterState } from '@/features/consult-tags';
+import { BaleTagFilter, BaleTagSummary, BaleChatTags, TagChips, tagQuery, type TagFilterState } from '@/features/consult-tags';
 import { CustomerNameEdit } from '@/features/customer-name-edit/CustomerNameEdit';
 // «فضای کار بله» v1.0 (flag.bale_workspace_v1, OFF by default): every hook below is inert while me.workspace is absent.
 import { useBwsMe, useChatCtx } from '@/features/bale-workspace/api';
@@ -172,9 +172,11 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
         <span role="radiogroup" aria-label="فیلتر گفتگوها" className="bfh-grp">
           <StatusChip on={filter === 'all'} onClick={() => setFilter('all')}>همه</StatusChip>
           <StatusChip on={filter === 'unread'} onClick={() => setFilter('unread')} n={data?.counts.unread ?? 0}>خوانده‌نشده</StatusChip>
+        </span>
+        <BaleTagFilter value={tagFilter} onChange={setTagFilter} counts={data?.counts.tags} fh />
+        <span role="radiogroup" aria-label="فیلتر گفتگوها (ادامه)" className="bfh-grp">
           {me.contactFeature ? <StatusChip on={filter === 'pending'} onClick={() => setFilter('pending')} n={data?.counts.pending ?? data?.counts.unlinked ?? 0}>در انتظار شماره</StatusChip>
             : <StatusChip on={filter === 'unlinked'} onClick={() => setFilter('unlinked')} n={data?.counts.unlinked ?? 0}>وصل‌نشده به مشتری</StatusChip>}
-          <BaleTagFilter value={tagFilter} onChange={setTagFilter} counts={data?.counts.tags} compact />
         </span>
         <span className="bfh-div" aria-hidden="true" />
         <span role="group" aria-label="صافی ستاره" className="bfh-grp" data-testid="bws-starfilter">
@@ -182,9 +184,9 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
           <StarChip on={bw.star === '0'} onClick={() => bw.setStar(bw.star === '0' ? '' : '0')} label="بدون ستاره" text="بدون ستاره" n={data?.counts.stars?.['0']} />
         </span>
       </ChipRow> : <>
-      <div className="flt" role="radiogroup" aria-label="فیلتر گفتگوها">{fb('all', 'همه', 0)}{fb('unread', 'خوانده‌نشده', data?.counts.unread ?? 0)}{me.contactFeature ? fb('pending', 'در انتظار شماره', data?.counts.pending ?? data?.counts.unlinked ?? 0) : fb('unlinked', 'وصل‌نشده به مشتری', data?.counts.unlinked ?? 0)}</div>
-      <BaleTagFilter value={tagFilter} onChange={setTagFilter} counts={data?.counts.tags} />
-      <BwStarFilter counts={data?.counts.stars} /></>}</div>
+      <div className="flt" role="radiogroup" aria-label="فیلتر گفتگوها">{fb('all', 'همه', 0)}{fb('unread', 'خوانده‌نشده', data?.counts.unread ?? 0)}<BaleTagFilter value={tagFilter} onChange={setTagFilter} counts={data?.counts.tags} />{me.contactFeature ? fb('pending', 'در انتظار شماره', data?.counts.pending ?? data?.counts.unlinked ?? 0) : fb('unlinked', 'وصل‌نشده به مشتری', data?.counts.unlinked ?? 0)}</div>
+      <BwStarFilter counts={data?.counts.stars} /></>}
+      <BaleTagSummary value={tagFilter} onChange={setTagFilter} /></div>
     <div className={fh ? 'bfh-lbody' : undefined}>
     {loading ? <><span className="bbsk" /><span className="bbsk" /></> : empty ? <div className="lempty"><b>هنوز گفتگویی نیست</b>از لحظه‌ی وصل شدن ربات، پیام‌های مشتری‌ها این‌جا می‌آید.</div>
       : data && data.chats.length ? <ul className="cvl" aria-label="گفتگوها">{data.chats.map((c) => {
@@ -211,7 +213,7 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
           <Ava name={c.name} seed={c.id} /><span className="nmr"><Nm name={c.name} />{showCid ? <Cid id={c.customer!.id} toast={toast} /> : null}{c.stars ? <StarMark n={c.stars} small /> : null}</span><span className="tm">{bbListTime(c.lastAt)}</span>
           <span className={fh ? 'pv pvf' : 'pv'}>{fh ? <span className="pt">{pvBody}</span> : pvBody}{fh ? <FhRowLabels labels={tags} expert={expertName} isManager={me.view === 'all'} /> : null}</span>{c.unread ? <span className="ub" aria-hidden="true">{fa(c.unread)}</span> : null}
           {!fh && tags.length ? <span className="tg">{tags}</span> : null}
-          {c.tags?.length ? <span className="ct-row-chips" onClick={(e) => e.stopPropagation()}><TagChips tags={c.tags} max={2} /></span> : null}
+          {c.tags?.length ? <span className="ct-root ct-row-chips"><TagChips tags={c.tags} max={2} /></span> : null}
           {me.contactFeature && otherFile(c) && (c.customer?.phone || c.customer?.canOpen) ? <div className="bc-row-more">{c.customer!.phone ? <Ph phone={c.customer!.phone} toast={toast} /> : null}{c.customer!.canOpen ? <Link className="btn gh sm" href={`/customers/${c.customer!.id}`} onClick={(e) => e.stopPropagation()}><I n="file" />مشاهده‌ی پرونده</Link> : null}{c.customer!.expert ? <span className="bc-own">مسئول: {c.customer!.expert}</span> : null}</div> : null}</li>; })}</ul>
       : <div className="lempty"><b>گفتگویی پیدا نشد</b></div>}
     {data && data.counts.all ? <p className="lfoot"><I n="clock" />{fh ? 'فقط پیام‌هایی که به ربات داده می‌شود در این فهرست است.' : 'فقط پیام‌هایی که به ربات داده می‌شود؛ پیام‌های شخصی بله این‌جا نیست.'}</p> : null}
@@ -386,7 +388,7 @@ function ChatPane({ me, chat, messages, toast, err, refresh, onAsk, onSearch, on
   return <section className="pane ch" aria-label={`گفتگو با ${chat.name}`}>
     <div className="chh"><button className="ib bkb" type="button" onClick={back} aria-label="برگشت به گفتگوها"><I n="next" /></button><Ava name={chat.name} seed={chat.id} />
       <div className="t"><div className="nmr"><Nm name={chat.name} />{chat.customer && !chat.pendingTypedPhone ? <Cid id={chat.customer.id} toast={toast} /> : null}</div>{sub}<BwHead chatId={chat.id} toast={toast} /></div>{bw.fh && bwc ? <HeadMenu chatId={chat.id} onWallet={() => bw.setWallet(true)} /> : null}</div>
-    {(chat.tags?.length || chat.canEditTags) ? <div className="ct-chat-head" style={{ padding: '6px 12px' }}><BaleChatTags chatId={chat.id} tags={chat.tags} canEdit={chat.canEditTags} onChanged={refresh} /></div> : null}
+    {(chat.tags?.length || chat.canEditTags) ? <BaleChatTags chatId={chat.id} tags={chat.tags} canEdit={chat.canEditTags} onChanged={refresh} /> : null}
     {(() => { const cb = chat.customerBot; const hasCb = !!(cb && !cb.restricted && (cb.handoff || cb.filing || (cb.tasks && cb.tasks.length)));
       const hasSr = !!(chat.signReminder?.enabled && chat.signReminder.state !== 'no_contract' && chat.signReminder.state !== 'hidden');
       if (hasCb || hasSr) return <CustomerBotBits chat={chat} toast={toast} refresh={refresh} err={err} where="meta" />;

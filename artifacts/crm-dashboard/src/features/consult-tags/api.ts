@@ -32,16 +32,24 @@ export type CtCustomer = { customerId: number; tags: CtLink[]; canEdit: boolean;
 export type CtTemplate = { id: number | string; title: string; body: string; channel?: 'bale' | 'sms' | 'both'; tab?: string; kind?: string };
 
 export const CT_COLORS = [
-  { id: 'c1', bg: '#FDE6E3', fg: '#8C1A11', name: 'قرمز' },
-  { id: 'c2', bg: '#FDEBD6', fg: '#8A3B05', name: 'نارنجی' },
-  { id: 'c3', bg: '#FAF0C4', fg: '#665000', name: 'کهربایی' },
-  { id: 'c4', bg: '#DCF2E5', fg: '#14573A', name: 'سبز' },
-  { id: 'c5', bg: '#D6F0F2', fg: '#0C5560', name: 'فیروزه‌ای' },
-  { id: 'c6', bg: '#DCE6FB', fg: '#1B3A8A', name: 'آبی' },
-  { id: 'c7', bg: '#EAE2FA', fg: '#48268A', name: 'بنفش' },
-  { id: 'c8', bg: '#FBE0ED', fg: '#86204F', name: 'صورتی' },
+  { id: 'c1', bg: '#FDE6E3', fg: '#8C1A11', bd: '#F2B3AC', dot: '#C62F22', name: 'قرمز' },
+  { id: 'c2', bg: '#FDEBD6', fg: '#8A3B05', bd: '#F3C79B', dot: '#C25A0B', name: 'نارنجی' },
+  { id: 'c3', bg: '#FAF0C4', fg: '#665000', bd: '#E6D27A', dot: '#946F00', name: 'کهربایی' },
+  { id: 'c4', bg: '#DCF2E5', fg: '#14573A', bd: '#9FD6B7', dot: '#1F7A4D', name: 'سبز' },
+  { id: 'c5', bg: '#D6F0F2', fg: '#0C5560', bd: '#93D0D6', dot: '#0E7C8A', name: 'فیروزه‌ای' },
+  { id: 'c6', bg: '#DCE6FB', fg: '#1B3A8A', bd: '#A9BEF0', dot: '#2F57C9', name: 'آبی' },
+  { id: 'c7', bg: '#EAE2FA', fg: '#48268A', bd: '#C5B3EE', dot: '#6B43C4', name: 'بنفش' },
+  { id: 'c8', bg: '#FBE0ED', fg: '#86204F', bd: '#EDAECB', dot: '#BD3A7A', name: 'صورتی' },
 ] as const;
-export const CT_INACTIVE = { bg: '#EEF0F4', fg: '#4F5B75' };
+export const CT_INACTIVE = { bg: '#EEF0F4', fg: '#4F5B75', bd: '#C9CEDF', dot: '#6B7488' };
+
+/** CSS custom properties for a tag colour (the design's c1–c8 / inactive grey). */
+export function ctVars(bg: string, active = true): Record<string, string> {
+  if (!active) return { '--tg-bg': CT_INACTIVE.bg, '--tg-fg': CT_INACTIVE.fg, '--tg-bd': CT_INACTIVE.bd, '--tg-dot': CT_INACTIVE.dot };
+  const hit = CT_COLORS.find((c) => c.bg.toLowerCase() === bg.toLowerCase());
+  const c = hit ?? CT_COLORS[5];
+  return { '--tg-bg': hit ? c.bg : bg, '--tg-fg': c.fg, '--tg-bd': c.bd, '--tg-dot': c.dot };
+}
 
 export function ctInk(bg: string, active = true): string {
   if (!active) return CT_INACTIVE.fg;
