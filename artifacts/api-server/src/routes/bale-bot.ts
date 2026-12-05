@@ -83,11 +83,129 @@ function customerFor(u: BbUser, cid: number | null) {
 const noticesFor = (u: BbUser, chatRow: number) => queryRows<any>("SELECT id,kind,actor_user_id,customer_id,at FROM bale_bot_notices WHERE user_id=? AND chat_row=? AND seen_at IS NULL ORDER BY id", [u.id, chatRow])
   .map(n => ({ id: n.id, kind: n.kind, at: n.at, actor: n.actor_user_id ? nameOf(bbUser(n.actor_user_id)) : null }));
 type ConsultTagMap = ReturnType<typeof tagsForCustomers>;
-function chatView(c: ChatRow & { owner_id: number }, u: BbUser, tagMap?: ConsultTagMap | null) {
-  const owner = c.owner_id ? bbUser(c.owner_id) : undefined; const bot = botById(c.bot_id)!;
-  const full = customerBrief(c.customer_id); const cust = customerFor(u, c.customer_id);
-  const lastOutAuthor = c.last_out ? queryRow<{ a: number | null }>("SELECT author_user_id a FROM bale_bot_messages WHERE chat_row=? AND dir='out' ORDER BY id DESC LIMIT 1", [c.id])?.a ?? null : null;
-  const feature = bcFlagOn();
+type NoticeView = { id: number; kind: string; at: string; actor: string | null };
+/** perf t1021: one round of IN() queries for the inbox list, instead of several queries per row. */
+type ChatListPrefetch = {
+  briefs: Map<number, NonNullable<ReturnType<typeof customerBrief>>>;
+  lastOutAuthor: Map<number, number | null>;
+  notices: Map<number, NoticeView[]>;
+  stars: Map<number, number>;
+  userOf: (id: number) => ReturnType<typeof bbUser>;
+  bcOn: boolean;
+  bws: boolean;
+  cbOn: boolean;
+  cbFlags: ReturnType<typeof customerBotFlagsPayload> | null;
+  lockDown: boolean;
+  filings: Map<number, ReturnType<typeof cbFilingView>>;
+  handoffs: Map<number, any>;
+  tasks: Map<number, any[]>;
+};
+const inList = (ids: number[]) => ids.map(() => "?").join(",");
+function memoUser(): (id: number) => ReturnType<typeof bbUser> {
+  const m = new Map<number, ReturnType<typeof bbUser>>();
+  return (id: number) => { if (!m.has(id)) m.set(id, bbUser(id)); return m.get(id); };
+}
+function prefetchChatList(u: BbUser, chats: Array<ChatRow & { owner_id: number }>): ChatListPrefetch {
+  const chatIds = chats.map((c) => c.id);
+  const custIds = [...new Set(chats.map((c) => Number(c.customer_id)).filter((n) => n > 0))];
+  const userOf = memoUser();
+  const briefs = new Map<number, NonNullable<ReturnType<typeof customerBrief>>>();
+  if (custIds.length) {
+    const rows = queryRows<any>(
+      `SELECT c.id,c.name,c.phone,c.status,c.salesperson_id,s.name spn FROM customers c LEFT JOIN salespersons s ON s.id=c.salesperson_id WHERE c.id IN (${inList(custIds)})`,
+      custIds,
+    );
+    const sps = [...new Set(rows.map((r) => r.salesperson_id).filter((x: unknown) => x != null).map((x: number) => Number(x)))];
+    const experts = sps.length
+      ? queryRows<any>(`SELECT id,full_name,username,salesperson_id FROM users WHERE role='salesperson' AND salesperson_id IN (${inList(sps)}) ORDER BY active DESC, id`, sps)
+      : [];
+    const expertBySp = new Map<number, any>();
+    for (const e of experts) if (!expertBySp.has(Number(e.salesperson_id))) expertBySp.set(Number(e.salesperson_id), e);
+    for (const r of rows) {
+      const owner = r.salesperson_id != null ? expertBySp.get(Number(r.salesperson_id)) : undefined;
+      briefs.set(Number(r.id), { id: r.id, name: r.name, phone: r.phone, status: r.status, salespersonId: r.salesperson_id, expert: owner ? nameOf(owner) : r.spn ?? null });
+    }
+  }
+  const lastOutAuthor = new Map<number, number | null>();
+  const withOut = chats.filter((c) => c.last_out).map((c) => c.id);
+  if (withOut.length) {
+    const rows = queryRows<{ chat_row: number; a: number | null }>(
+      `SELECT m.chat_row, m.author_user_id a FROM bale_bot_messages m
+        JOIN (SELECT chat_row, MAX(id) id FROM bale_bot_messages WHERE dir='out' AND chat_row IN (${inList(withOut)}) GROUP BY chat_row) t ON t.id=m.id`,
+      withOut,
+    );
+    for (const r of rows) lastOutAuthor.set(Number(r.chat_row), r.a == null ? null : Number(r.a));
+  }
+  const notices = new Map<number, NoticeView[]>();
+  if (chatIds.length) {
+    const rows = queryRows<any>(
+      `SELECT id,kind,actor_user_id,customer_id,at,chat_row FROM bale_bot_notices WHERE user_id=? AND seen_at IS NULL AND chat_row IN (${inList(chatIds)}) ORDER BY id`,
+      [u.id, ...chatIds],
+    );
+    for (const n of rows) {
+      const row: NoticeView = { id: n.id, kind: n.kind, at: n.at, actor: n.actor_user_id ? nameOf(userOf(Number(n.actor_user_id))) : null };
+      const list = notices.get(Number(n.chat_row)) ?? [];
+      list.push(row);
+      notices.set(Number(n.chat_row), list);
+    }
+  }
+  const stars = new Map<number, number>();
+  const bws = bwsOn();
+  if (bws && custIds.length) {
+    try {
+      for (const r of queryRows<{ customer_id: number; s: number }>(`SELECT customer_id, stars s FROM bws_stars WHERE customer_id IN (${inList(custIds)})`, custIds)) {
+        stars.set(Number(r.customer_id), Number(r.s) || 0);
+      }
+    } catch { /* table absent */ }
+  }
+  const cbOn = cbAnyFlagOn();
+  const cbFlags = cbOn ? customerBotFlagsPayload() : null;
+  const lockDown = cbOn ? lockDownOn() : false;
+  const handoffs = new Map<number, any>();
+  const tasks = new Map<number, any[]>();
+  const filings = new Map<number, ReturnType<typeof cbFilingView>>();
+  if (cbOn && chatIds.length) {
+    try { ensureCustomerBaleSchema(); } catch { /* ignore */ }
+    try {
+      for (const h of queryRows<any>(`SELECT * FROM customer_bale_handoffs WHERE claimed_at IS NULL AND chat_row IN (${inList(chatIds)}) ORDER BY id DESC`, chatIds)) {
+        if (!handoffs.has(Number(h.chat_row))) handoffs.set(Number(h.chat_row), h);
+      }
+    } catch { /* table absent */ }
+    try {
+      for (const t of queryRows<any>(`SELECT id,kind,status,detail,created_at,application_id,chat_row FROM customer_bale_tasks WHERE chat_row IN (${inList(chatIds)}) AND status='open' ORDER BY id DESC`, chatIds)) {
+        const list = tasks.get(Number(t.chat_row)) ?? [];
+        list.push({ id: t.id, kind: t.kind, status: t.status, detail: t.detail, created_at: t.created_at, application_id: t.application_id });
+        tasks.set(Number(t.chat_row), list);
+      }
+    } catch { /* table absent */ }
+    try {
+      const filingIds = queryRows<{ chat_row: number }>(`SELECT DISTINCT chat_row FROM customer_bale_filings WHERE cancelled=0 AND chat_row IN (${inList(chatIds)})`, chatIds).map((r) => Number(r.chat_row));
+      for (const id of filingIds) filings.set(id, cbFilingView(id));
+    } catch { /* table absent */ }
+  }
+  return { briefs, lastOutAuthor, notices, stars, userOf, bcOn: bcFlagOn(), bws, cbOn, cbFlags, lockDown, filings, handoffs, tasks };
+}
+function attachCustomerBotPrefetched(c: ChatRow & { owner_id: number }, u: BbUser, pf: ChatListPrefetch) {
+  if (!pf.cbOn) return null;
+  const assigned = cbHandoffOwnerId(c.customer_id ?? null, c.owner_id);
+  const locked = pf.lockDown && u.id !== c.owner_id && u.id !== assigned && u.role !== "admin" && u.role !== "sales_manager";
+  if (locked) return { restricted: true, flags: pf.cbFlags };
+  const h = pf.handoffs.get(c.id);
+  return {
+    restricted: false,
+    flags: pf.cbFlags,
+    filing: pf.filings.get(c.id) ?? null,
+    handoff: h ? { id: h.id, question: h.question, answer: h.answer, reason: h.reason, claimedBy: h.claimed_by, at: h.created_at } : null,
+    tasks: pf.tasks.get(c.id) ?? [],
+  };
+}
+
+function chatView(c: ChatRow & { owner_id: number }, u: BbUser, tagMap?: ConsultTagMap | null, pf?: ChatListPrefetch) {
+  const owner = c.owner_id ? (pf ? pf.userOf(c.owner_id) : bbUser(c.owner_id)) : undefined; const bot = botById(c.bot_id)!;
+  const full = c.customer_id ? (pf?.briefs.get(Number(c.customer_id)) ?? customerBrief(c.customer_id)) : null;
+  const cust = full ? bcCustomerForViewer(u, full, pf ? pf.bcOn : bcFlagOn()) : null;
+  const lastOutAuthor = c.last_out ? (pf ? (pf.lastOutAuthor.get(c.id) ?? null) : queryRow<{ a: number | null }>("SELECT author_user_id a FROM bale_bot_messages WHERE chat_row=? AND dir='out' ORDER BY id DESC LIMIT 1", [c.id])?.a ?? null) : null;
+  const feature = pf ? pf.bcOn : bcFlagOn();
   const shared = isSharedCustomerBot({ user_id: c.owner_id });
   const canAct = feature && (bcCanAct(u, c.owner_id) || sharedBotAssignedTo(u, c));
   const assignedName = shared ? (full?.expert ?? null) : null;
@@ -101,7 +219,7 @@ function chatView(c: ChatRow & { owner_id: number }, u: BbUser, tagMap?: Consult
   const rawPreview = (cust && cust.restricted && !cust.phone) ? redactPhonesInText(c.last_preview) : c.last_preview;
   const lastPreview = rawPreview?.trim() === "/start" ? "شروع گفتگو" : rawPreview;
   return { id: c.id, name: title, firstName: c.first_name, lastName: c.last_name, username: c.username, bio: c.bio, unread: c.unread, lastAt: c.last_at, lastPreview, lastOut: !!c.last_out,
-    customer: cust, linkMethod: c.link_method, otherExpert: !!full && owner?.salesperson_id !== full.salespersonId, notices: noticesFor(u, c.id),
+    customer: cust, linkMethod: c.link_method, otherExpert: !!full && owner?.salesperson_id !== full.salespersonId, notices: pf ? (pf.notices.get(c.id) ?? []) : noticesFor(u, c.id),
     lastByManager: !!lastOutAuthor && lastOutAuthor !== c.owner_id, verifiedPhone: (cust && cust.restricted && !cust.phone) ? null : c.verified_phone, phoneVerified: c.customer_id == null ? null : c.link_method === 'contact' || c.link_method === 'contact_other' ? true : c.lead_phone_verified == null ? null : !!c.lead_phone_verified, contactAskedAt: c.contact_asked_at, matchNote: c.match_note,
     expert: { id: shared ? 0 : c.owner_id, name: shared ? assignedName : nameOf(owner) }, bot: { username: bot.bot_username, status: bot.status, shared, displayName: shared ? (bot.bot_name || "ربات نفیس وام") : bot.bot_name }, canWrite: bbCanSendAs(u, c) && botLive(bot) && botSends(bot), sendBlocked: !bbCanSendAs(u, c) ? "view_only" : !botSends(bot) ? "no_send" : !botLive(bot) ? "bot_off" : null,
     mine: c.owner_id === u.id || sharedBotAssignedTo(u, c),
@@ -116,7 +234,7 @@ function chatView(c: ChatRow & { owner_id: number }, u: BbUser, tagMap?: Consult
     pendingTypedAt: typedPhone ? c.pending_typed_at : null,
     linkSource: feature ? (c.link_source ?? null) : null,
     sourceLine: feature && c.customer_id ? bcSourceLine(c) : null,
-    linkActor: feature && c.customer_id && c.linked_by ? nameOf(bbUser(c.linked_by)) : null,
+    linkActor: feature && c.customer_id && c.linked_by ? nameOf(pf ? pf.userOf(c.linked_by) : bbUser(c.linked_by)) : null,
     leadFromBale: feature && !!c.lead_from_bale,
     canApproveTyped: !!(feature && canAct && c.pending_typed_phone && !c.customer_id),
     canRejectTyped: !!(feature && canAct && c.pending_typed_phone && !c.customer_id),
@@ -124,8 +242,8 @@ function chatView(c: ChatRow & { owner_id: number }, u: BbUser, tagMap?: Consult
     canResendAsk: !!(feature && canAct && !c.customer_id && botLive(bot) && botSends(bot)),
     typedMatch: typedMatch && typedMatch.state === "known" ? typedMatch.customer : null,
     waitingNumber: feature && !c.customer_id && !c.pending_typed_phone,
-    customerBot: attachCustomerBotToChat(c.id, c.owner_id, u),
-    ...(bwsOn() ? { stars: starsOf(c.customer_id) } : {}),
+    customerBot: pf ? attachCustomerBotPrefetched(c, u, pf) : attachCustomerBotToChat(c.id, c.owner_id, u),
+    ...((pf ? pf.bws : bwsOn()) ? { stars: (pf ? (pf.stars.get(Number(c.customer_id)) ?? 0) : starsOf(c.customer_id)) } : {}),
     // t1006 / t1008 «برچسب‌های مشاوره»: active tags on every conversation (flag OFF → keys absent). canEditTags = the viewer can see this chat and it is linked (inbox tagging; not FSD-36).
     ...(tagMap !== null && (tagMap || consultTagsOn()) ? { tags: (tagMap ?? (ensureConsultTagsSchema(), tagsForCustomers([c.customer_id]))).get(Number(c.customer_id)) ?? [], canEditTags: !!c.customer_id } : {}),
   };
@@ -138,6 +256,7 @@ import { sabOn, sabQuickMessages } from "../lib/sales-admin-bale";
 import { baleShItemById, baleShOn, baleShReady, baleShSetType, QrError, qrOn, QR_HOLD_MS } from "../lib/bale-sh-messages";
 import { shRender } from "../lib/social-hub";
 import { attachCustomerBotToChat, customerBotFlagsPayload, registerCustomerBaleRoutes } from "./customer-bale";
+import { lockDownOn, cbFilingView, cbHandoffOwnerId } from "../lib/customer-bale";
 import { registerSignReminderRoutes } from "./bale-sign-reminder";
 import { srChatView, srFlagOn } from "../lib/bale-sign-reminder";
 import { ensureCustomerBaleSchema, cbAnyFlagOn } from "../lib/customer-bale";
@@ -215,19 +334,29 @@ export function createBaleBotRouter(): IRouter {
       const starCounts = { 3: 0, 2: 0, 1: 0, 0: 0 } as Record<number, number>; for (const x of withStars) starCounts[x.s]++;
       const kept = (sv == null ? withStars : withStars.filter(x => x.s === sv))
         .sort((a, b) => (b.s - a.s) || String(b.c.last_at ?? b.c.created_at).localeCompare(String(a.c.last_at ?? a.c.created_at)));
-      return res.json({ counts: { ...counts, stars: starCounts, ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: kept.map(x => chatView(x.c, u, tagMap)), experts });
+      const pf = prefetchChatList(u, kept.map(x => x.c));
+      return res.json({ counts: { ...counts, stars: starCounts, ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: kept.map(x => chatView(x.c, u, tagMap, pf)), experts });
     }
-    res.json({ counts: { ...counts, ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: list.map(c => chatView(c, u, tagMap)), experts });
+    const pf = prefetchChatList(u, list);
+    res.json({ counts: { ...counts, ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: list.map(c => chatView(c, u, tagMap, pf)), experts });
   });
 
   r.get("/bale-bot/chats/:id", async (req, res) => {
     const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
     const after = num(req.query.after);
-    const msgs = queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row=? ${after ? "AND id>?" : ""} ORDER BY id DESC LIMIT 300`, after ? [c.id, after] : [c.id]).reverse();
+    const before = num(req.query.before);
+    const limit = Math.min(300, Math.max(1, num(req.query.limit) || 80)); // perf t1021: 80 latest; older via before=, new via after=
+    let msgs: any[];
+    if (after) msgs = queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row=? AND id>? ORDER BY id ASC LIMIT ?`, [c.id, after, limit]);
+    else if (before) msgs = queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row=? AND id<? ORDER BY id DESC LIMIT ?`, [c.id, before, limit]).reverse();
+    else msgs = queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row=? ORDER BY id DESC LIMIT ?`, [c.id, limit]).reverse();
+    const hasMore = !after && (before
+      ? msgs.length === limit
+      : queryRow<{ n: number }>("SELECT COUNT(*) n FROM bale_bot_messages WHERE chat_row=?", [c.id])!.n > msgs.length);
     if (c.owner_id === u.id && c.unread) executeChanges("UPDATE bale_bot_chats SET unread=0 WHERE id=?", [c.id]); // a manager opening it does not clear the expert's badge
     const view = chatView({ ...c, unread: c.owner_id === u.id ? 0 : c.unread }, u);
     const signReminder = srFlagOn() ? await srChatView(c.id, u) : null;
-    res.json({ chat: { ...view, signReminder }, messages: msgs.map(m => messageView(m, c.owner_id, { hidePhone: !!view.customer?.restricted && !view.customer?.phone })) });
+    res.json({ chat: { ...view, signReminder }, messages: msgs.map(m => messageView(m, c.owner_id, { hidePhone: !!view.customer?.restricted && !view.customer?.phone })), hasMore });
   });
 
   const writable = (u: BbUser, id: number, res: Response) => {

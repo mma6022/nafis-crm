@@ -106,8 +106,31 @@ function Inbox({ me }: { me: BbMe }) {
   useEffect(() => { setBwsDockHint(ws); return () => setBwsDockHint(false); }, [ws]); // «فضای کار بله»: 390 dock marks «ربات بله»
   const tq = tagQuery(tagFilter);
   const qs = new URLSearchParams({ filter, ...(q.trim() ? { q: q.trim() } : {}), ...(expert ? { expert: String(expert) } : {}), ...(ws && star ? { star } : {}), ...tq }).toString();
-  const listQ = useQuery<BbChats>({ queryKey: ['bb-chats', qs], queryFn: () => bbFetch(`/bale-bot/chats?${qs}`), refetchInterval: 5000 });
-  const chatQ = useQuery<{ chat: BbChat; messages: BbMessage[] }>({ queryKey: ['bb-chat', sel], enabled: sel != null, queryFn: () => bbFetch(`/bale-bot/chats/${sel}`), refetchInterval: 4000 });
+  const listQ = useQuery<BbChats>({ queryKey: ['bb-chats', qs], queryFn: () => bbFetch(`/bale-bot/chats?${qs}`), refetchInterval: 5000, staleTime: 4_000 });
+  const chatQ = useQuery<{ chat: BbChat; messages: BbMessage[]; hasMore?: boolean }>({
+    queryKey: ['bb-chat', sel],
+    enabled: sel != null,
+    queryFn: () => bbFetch(`/bale-bot/chats/${sel}`),
+    staleTime: 3_000,
+  });
+  // perf t1021: poll only new messages (after=last id) and merge, so a 4s tick does not re-download the whole thread.
+  useEffect(() => {
+    if (sel == null) return;
+    const t = setInterval(() => {
+      const cur = qc.getQueryData<{ chat: BbChat; messages: BbMessage[]; hasMore?: boolean }>(['bb-chat', sel]);
+      const last = cur?.messages?.[cur.messages.length - 1]?.id;
+      if (!last) return;
+      void bbFetch<{ chat: BbChat; messages: BbMessage[]; hasMore?: boolean }>(`/bale-bot/chats/${sel}?after=${last}`).then((d) => {
+        qc.setQueryData(['bb-chat', sel], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) => {
+          if (!old) return d;
+          const seen = new Set(old.messages.map((m) => m.id));
+          const extra = d.messages.filter((m) => !seen.has(m.id));
+          return extra.length ? { chat: d.chat, messages: [...old.messages, ...extra], hasMore: old.hasMore } : { ...old, chat: d.chat };
+        });
+      }).catch(() => undefined);
+    }, 4000);
+    return () => clearInterval(t);
+  }, [sel, qc]);
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['bb-chats'] }); void qc.invalidateQueries({ queryKey: ['bb-chat', sel] }); void qc.invalidateQueries({ queryKey: ['bale-bot-me'] }); };
   const chat = chatQ.data?.chat ?? null;
   // Keep a just-read (or otherwise dropped) chat visible in the current filter until the expert changes it, so the row does not jump away.
@@ -149,7 +172,7 @@ function Inbox({ me }: { me: BbMe }) {
       <div className={`bx${allEmpty || !sel ? ' np' : ''}`} data-m={mob}>
         <ListPane me={me} data={listData} loading={listQ.isLoading} sel={sel} filter={filter} setFilter={setFilter} tagFilter={tagFilter} setTagFilter={setTagFilter} q={q} setQ={setQ} expert={expert} setExpert={setExpert} toast={toast} />
         {sel != null && chat ? <>
-          <ChatPane me={me} chat={chat} messages={chatQ.data!.messages} toast={toast} err={err} refresh={refresh} onAsk={askContact}
+          <ChatPane me={me} chat={chat} messages={chatQ.data!.messages} hasMore={chatQ.data!.hasMore} toast={toast} err={err} refresh={refresh} onAsk={askContact}
             onSearch={() => setModal({ k: 'search' })} onLead={() => setModal({ k: 'lead' })} onDelete={(m) => setModal({ k: 'del', m })} back={() => nav(inboxPath(null, prefs))}
             wiz={manualWiz} setWiz={setManualWiz} />
           {ws && chat.customer && !chat.customer.restricted ? <BwContext data={ctxQ.data?.chatId === chat.id ? ctxQ.data : undefined} toast={toast} />
@@ -362,7 +385,7 @@ function CustPane({ chat, toast, err, refresh, onAsk, onSearch, onLead, onManual
   return <aside className="pane cp" aria-label="مشتری">{prof}{crm}</aside>;
 }
 
-function ChatPane({ me, chat, messages, toast, err, refresh, onAsk, onSearch, onLead, onDelete, back, wiz, setWiz }: { me: BbMe; chat: BbChat; messages: BbMessage[]; toast: (t: string) => void; err: (e: unknown) => void; refresh: () => void; onAsk: () => void; onSearch: () => void; onLead: () => void; onDelete: (m: BbMessage) => void; back: () => void; wiz: boolean; setWiz: (v: boolean) => void }) {
+function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onSearch, onLead, onDelete, back, wiz, setWiz }: { me: BbMe; chat: BbChat; messages: BbMessage[]; hasMore?: boolean; toast: (t: string) => void; err: (e: unknown) => void; refresh: () => void; onAsk: () => void; onSearch: () => void; onLead: () => void; onDelete: (m: BbMessage) => void; back: () => void; wiz: boolean; setWiz: (v: boolean) => void }) {
   const [menu, setMenu] = useState<number | null>(null);
   const bw = useBw(); const bwc = bw.on && bw.ctx?.chatId === chat.id && bw.ctx.context && !bw.ctx.context.restricted ? bw.ctx.context : null;
   const bwPlans = new Map<number, string[]>(); for (const e of bwc?.explained ?? []) if (e.messageId) bwPlans.set(e.messageId, [...(bwPlans.get(e.messageId) ?? []), e.name]);
@@ -377,7 +400,23 @@ function ChatPane({ me, chat, messages, toast, err, refresh, onAsk, onSearch, on
   // the action menu opens under the tapped bubble; on a phone the last bubble can sit at the very bottom, so bring the menu into view.
   useEffect(() => { if (menu == null) return; const h = requestAnimationFrame(() => document.querySelector('.bbt .mmenu')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); return () => cancelAnimationFrame(h); }, [menu]);
   const seen = async (id: number) => { try { await bbFetch(`/bale-bot/notices/${id}/seen`, { body: {} }); refresh(); } catch (e) { err(e); } };
-  const items: React.ReactNode[] = []; let day = '';
+  const qc = useQueryClient();
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const loadOlder = async () => {
+    const first = messages[0]?.id; if (!first || loadingOlder) return; setLoadingOlder(true);
+    try {
+      const d = await bbFetch<{ messages: BbMessage[]; hasMore?: boolean }>(`/bale-bot/chats/${chat.id}?before=${first}`);
+      qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) => {
+        if (!old) return old;
+        const seen = new Set(old.messages.map((m) => m.id));
+        const extra = d.messages.filter((m) => !seen.has(m.id));
+        return { ...old, messages: [...extra, ...old.messages], hasMore: !!d.hasMore };
+      });
+    } catch (e) { err(e); } finally { setLoadingOlder(false); }
+  };
+  const items: React.ReactNode[] = [];
+  if (hasMore) items.push(<button key="older" className="btn gh sm" type="button" disabled={loadingOlder} onClick={() => void loadOlder()} style={{ alignSelf: 'center', margin: '8px auto' }}>{loadingOlder ? '…' : 'پیام‌های قبلی'}</button>);
+  let day = '';
   // «فضای کار بله»: the last successful invite as a system line, at its time in the thread
   let bwInv = (bwc?.invites ?? []).find((x) => x.line) ?? null;
   const bwInvChip = (iv: NonNullable<typeof bwInv>) => <div key={`bwi${iv.id}`} className="sys ok bws-sys" role="status"><I n="bale" /><span>{iv.line}</span></div>;
@@ -464,6 +503,7 @@ function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry }: { m: BbMes
 }
 
 function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: BbMe; chat: BbChat; reply: BbMessage | null; edit: BbMessage | null; clear: () => void; toast: (t: string) => void; err: (e: unknown) => void; refresh: () => void }) {
+  const qc = useQueryClient();
   const L = me.limits; const warn = L.textWarn ?? 3800;
   const [text, setText] = useState('');
   const [pop, setPop] = useState<null | 'canned' | 'attach'>(null);
@@ -513,9 +553,16 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
     if (!canSend || sendingRef.current) return; sendingRef.current = true; setBusy(true);
     try {
       if (edit) { await bbFetch(`/bale-bot/messages/${edit.id}/edit`, { body: { text } }); toast('پیام ویرایش شد'); }
-      else if (file) await bbFetch(`/bale-bot/chats/${chat.id}/files`, { raw: file.f, headers: { 'Content-Type': file.f.type || 'application/octet-stream', 'x-kind': file.kind, 'x-file-name': encodeURIComponent(file.f.name), 'x-caption': encodeURIComponent(text) } });
-      else await bbFetch(`/bale-bot/chats/${chat.id}/messages`, { body: { text, replyTo: reply?.id ?? null } });
-      setText(''); setFile(null); clear(); refresh();
+      else if (file) {
+        const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/chats/${chat.id}/files`, { raw: file.f, headers: { 'Content-Type': file.f.type || 'application/octet-stream', 'x-kind': file.kind, 'x-file-name': encodeURIComponent(file.f.name), 'x-caption': encodeURIComponent(text) } });
+        if (r?.message) qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) => old ? { ...old, messages: [...old.messages, r.message] } : old);
+      } else {
+        const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/chats/${chat.id}/messages`, { body: { text, replyTo: reply?.id ?? null } });
+        if (r?.message) qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) => old ? { ...old, messages: [...old.messages, r.message] } : old);
+      }
+      setText(''); setFile(null); clear();
+      void qc.invalidateQueries({ queryKey: ['bb-chats'] });
+      void qc.invalidateQueries({ queryKey: ['bale-bot-me'] });
     } catch (e) { err(e); } finally { sendingRef.current = false; setBusy(false); }
   };
   const startRec = async () => {

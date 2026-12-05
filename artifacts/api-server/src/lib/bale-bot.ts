@@ -75,7 +75,7 @@ export const bbNoSendSp = (): number[] => (setting("bale_bot.no_send_sp") ?? "4"
 /* ---------------- schema (lazy, only while ON) ---------------- */
 let schemaReady = false;
 export function ensureBaleBotSchema(): void {
-  if (schemaReady) return;
+  if (schemaReady) { ensureBaleBotDirIndex(); return; }
   crmDb.exec(`
     CREATE TABLE IF NOT EXISTS bale_bots(
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL UNIQUE, token_ct TEXT, token_key_id TEXT,
@@ -98,6 +98,7 @@ export function ensureBaleBotSchema(): void {
       sent_at TEXT, created_at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS ix_bbm_chat ON bale_bot_messages(chat_row, id);
     CREATE INDEX IF NOT EXISTS ix_bbm_status ON bale_bot_messages(status, retry_at);
+    CREATE INDEX IF NOT EXISTS ix_bbm_chat_dir ON bale_bot_messages(chat_row, dir, id);
     CREATE TABLE IF NOT EXISTS bale_bot_notices(
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, chat_row INTEGER, customer_id INTEGER, actor_user_id INTEGER,
       at TEXT NOT NULL, seen_at TEXT);
@@ -108,8 +109,16 @@ export function ensureBaleBotSchema(): void {
   `);
   try { crmDb.exec("ALTER TABLE bale_bot_chats ADD COLUMN lead_phone_verified INTEGER"); } catch { /* already there */ }
   schemaReady = true;
+  ensureBaleBotDirIndex();
 }
-export const _resetSchemaFlagForTests = () => { schemaReady = false; };
+/** Additive (t1021). Split from ensureBaleBotSchema so a live process that already set schemaReady still gets the index on the next request. */
+let dirIndexReady = false;
+export function ensureBaleBotDirIndex(): void {
+  if (dirIndexReady) return;
+  try { crmDb.exec("CREATE INDEX IF NOT EXISTS ix_bbm_chat_dir ON bale_bot_messages(chat_row, dir, id)"); } catch { /* already there or no db */ }
+  dirIndexReady = true;
+}
+export const _resetSchemaFlagForTests = () => { schemaReady = false; dirIndexReady = false; };
 
 /** Audit: ids, codes and counts only — never a token, phone or message text. */
 export function bbLog(o: { userId?: number | null; botId?: number | null; chatRow?: number | null; customerId?: number | null; action: string; outcome: string; detail?: Record<string, string | number | boolean | null> }) {
