@@ -422,10 +422,26 @@ export function saveIntakeShares(source: IntakeSource, shares: { teamId: number;
 }
 
 
+/* perf t1019: migrateMultiTeam runs from every multi-team read (teamExpertUserMap via elTarget / fcTarget / today-split,
+ * resolveTeam, …), i.e. many times per request, and each run did ~15 reads + the trigger check. Its outcome depends only
+ * on DB state, so a run is skipped while nothing at all has been written since the last full run: total_changes() covers
+ * this connection's writes, data_version any other connection's commits, schema_version any DDL. Any write → full run. */
+let mtMigrateSig: string | null = null;
+function mtDbStateSig(): string | null {
+  try {
+    const c = crmDb.prepare("SELECT total_changes() AS c").get() as { c: number | bigint };
+    const d = crmDb.prepare("PRAGMA data_version").get() as { data_version: number | bigint };
+    const v = crmDb.prepare("PRAGMA schema_version").get() as { schema_version: number | bigint };
+    return `${c.c}:${d.data_version}:${v.schema_version}`;
+  } catch { return null; }
+}
 export function migrateMultiTeam(now = new Date()) {
+  const before = mtDbStateSig();
+  if (before !== null && before === mtMigrateSig) return { seeded: [] as string[] };
   ensureMultiTeamSchema();
   const seeded = seedMultiTeamIfNeeded(now);
   installAssistantBellGuard(crmDb);
+  mtMigrateSig = mtDbStateSig();
   return seeded;
 }
 
@@ -794,9 +810,17 @@ export type TraineeQueryDb = {
   exec?: (sql: string) => void;
 };
 
+/** perf t1019: a table that exists stays (the app never drops these at runtime), so only positive answers are remembered
+ *  per db handle; sqlite_master has no index and this ran dozens of times per request. */
+const tablesSeen = new WeakMap<object, Set<string>>();
 function tableExistsOn(db: TraineeQueryDb, name: string): boolean {
-  try { return Boolean(db.prepare("SELECT 1 x FROM sqlite_master WHERE type='table' AND name=?").get(name)); }
-  catch { return false; }
+  const seen = tablesSeen.get(db);
+  if (seen?.has(name)) return true;
+  try {
+    const ok = Boolean(db.prepare("SELECT 1 x FROM sqlite_master WHERE type='table' AND name=?").get(name));
+    if (ok) { if (seen) seen.add(name); else tablesSeen.set(db, new Set([name])); }
+    return ok;
+  } catch { return false; }
 }
 export function mtFlagOnDb(db: TraineeQueryDb): boolean {
   try {
@@ -906,13 +930,20 @@ export function assistantBellGuardTriggerSql(db: TraineeQueryDb, excludedUserIds
     OR EXISTS(SELECT 1 FROM users WHERE id=NEW.recipient_user_id AND (role='trainee' OR salesperson_id IN (${inList}))))
   BEGIN SELECT RAISE(IGNORE); END`;
 }
+const normTriggerSql = (q: string): string => q.replace(/\bIF\s+NOT\s+EXISTS\s+/i, "").replace(/\s+/g, " ").trim();
 export function installAssistantBellGuard(db: TraineeQueryDb): void {
   if (typeof db.exec !== "function") return;
   try {
     if (!tableExistsOn(db, "site_notification_events") || !tableExistsOn(db, "users")) return;
+    const want = assistantBellGuardTriggerSql(db);
+    // perf t1019: this ran DROP + CREATE TRIGGER on every multi-team read (several times per request): two write
+    // commits plus a schema change that forced every connection statement to re-prepare. Same trigger already
+    // installed → nothing to do; any difference (flag flip, trainee list change, missing trigger) → rebuilt as before.
+    const cur = db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_assistant_bell_recipient_guard'").get() as { sql?: string } | undefined;
+    if (cur?.sql && normTriggerSql(cur.sql) === normTriggerSql(want)) return;
     db.exec("DROP TRIGGER IF EXISTS trg_assistant_bell_recipient_guard");
-    db.exec(assistantBellGuardTriggerSql(db));
+    db.exec(want);
   } catch { /* leave whatever trigger is already there */ }
 }
 
-export function resetMultiTeamSchemaCache(): void { schemaReady = false; }
+export function resetMultiTeamSchemaCache(): void { schemaReady = false; mtMigrateSig = null; }

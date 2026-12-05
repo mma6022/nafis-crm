@@ -914,6 +914,11 @@ type ReminderRow = {
   sent_sms: number;
   done: number;
   created_at: string;
+  /** perf t1019: present only when the list query joined them (saves 2 queries per reminder row). */
+  stored_call_id?: number | null;
+  sms_rid?: number | null;
+  sms_status?: string | null;
+  sms_error_code?: string | null;
 };
 
 function customerFromRow(row: CustomerRow) {
@@ -1212,7 +1217,8 @@ function userFromRow(row: UserRow) {
 }
 
 function reminderFromRow(row: ReminderRow, user: AuthUser) {
-  const storedCallId = queryRow<{ call_id: number | null }>("SELECT call_id FROM reminders WHERE id=?", [row.id])?.call_id;
+  const storedCallId = row.stored_call_id !== undefined ? row.stored_call_id
+    : queryRow<{ call_id: number | null }>("SELECT call_id FROM reminders WHERE id=?", [row.id])?.call_id;
   const canReadCalls = user.role === "admin" || user.permissions.includes("calls.view");
   const callScope = callHistoryScope(user);
   const sourceCall = storedCallId != null && canReadCalls && row.customer_id != null
@@ -1224,9 +1230,10 @@ function reminderFromRow(row: ReminderRow, user: AuthUser) {
        WHERE cl.id=? AND cl.customer_id=?${callScope.sql ? ` AND (${callScope.sql})` : ""}`,
       [storedCallId,row.customer_id,...callScope.params],
     ) : undefined;
-  const sms = queryRow<{ status: "pending" | "sending" | "sent" | "blocked" | "rejected" | "uncertain" | "legacy_skipped"; error_code: string | null }>(
-    "SELECT status,error_code FROM reminder_sms_deliveries WHERE reminder_id=?", [row.id],
-  );
+  type SmsRow = { status: "pending" | "sending" | "sent" | "blocked" | "rejected" | "uncertain" | "legacy_skipped"; error_code: string | null };
+  const sms = row.sms_rid !== undefined
+    ? (row.sms_rid != null ? { status: row.sms_status, error_code: row.sms_error_code ?? null } as SmsRow : undefined)
+    : queryRow<SmsRow>("SELECT status,error_code FROM reminder_sms_deliveries WHERE reminder_id=?", [row.id]);
   return {
     id: Number(row.id),
     userId: Number(row.user_id),
@@ -4938,10 +4945,12 @@ router.get(
         `
         SELECT r.id, r.user_id, r.salesperson_id, r.customer_id, c.name AS customer_name,
           s.name AS customer_salesperson_name,
-          r.subject, r.message, r.remind_at, r.notified_at, r.sent_sms, r.done, r.created_at
+          r.subject, r.message, r.remind_at, r.notified_at, r.sent_sms, r.done, r.created_at,
+          r.call_id AS stored_call_id, d.reminder_id AS sms_rid, d.status AS sms_status, d.error_code AS sms_error_code
         FROM reminders r
         LEFT JOIN customers c ON c.id = r.customer_id
         LEFT JOIN salespersons s ON s.id = c.salesperson_id
+        LEFT JOIN reminder_sms_deliveries d ON d.reminder_id = r.id
         WHERE ${filters.join(" AND ")}
         ORDER BY r.done ASC, r.remind_at ASC
       `,
