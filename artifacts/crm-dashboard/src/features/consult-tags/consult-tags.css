@@ -1,0 +1,78 @@
+/* t1006 consult tags — scoped under .ct-root so it does not leak into other pages. */
+.ct-root { font-family: inherit; color: var(--nf-ink, #1a2333); }
+.ct-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.ct-chip {
+  display: inline-flex; align-items: center; max-width: 100%; height: 26px; padding: 0 10px;
+  border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; border: 1px solid transparent;
+}
+.ct-chip.off { border-style: dashed; background: #EEF0F4; color: #4F5B75; }
+.ct-chip.pick { cursor: pointer; min-height: 44px; height: auto; padding: 8px 12px; }
+.ct-chip.pick[aria-pressed="true"] { box-shadow: 0 0 0 2px #1B3A8A inset; }
+.ct-chip.pick:disabled { opacity: .45; cursor: not-allowed; }
+.ct-more { font-size: 12px; font-weight: 800; color: #4F5B75; direction: ltr; }
+.ct-x { border: 0; background: transparent; cursor: pointer; padding: 0 0 0 6px; font: inherit; color: inherit; min-width: 24px; }
+
+/* settings */
+.ct-tbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.ct-tbar input[type="search"] { flex: 1 1 200px; max-width: 280px; height: 44px; border: 1px solid var(--nf-line, #e3e7ee); border-radius: 12px; padding: 0 12px; font: inherit; }
+.ct-tcount { font-size: 13px; font-weight: 700; color: #6B7488; white-space: nowrap; }
+.ct-tabs { display: flex; gap: 4px; }
+.ct-tabs button { height: 36px; padding: 0 12px; border: 0; background: transparent; border-radius: 999px; font: inherit; font-weight: 700; cursor: pointer; color: #4F5B75; }
+.ct-tabs button[aria-pressed="true"] { background: #DCE6FB; color: #1B3A8A; }
+.ct-card { background: #fff; border: 1px solid var(--nf-line, #e3e7ee); border-radius: 20px; overflow: hidden; }
+.ct-thead, .ct-trow { display: grid; align-items: center; gap: 10px; padding: 0 16px; grid-template-columns: 148px minmax(0, 1.5fr) 110px 100px minmax(160px, 1fr); }
+.ct-thead { height: 44px; background: #F4F6FA; font-size: 12px; font-weight: 700; color: #6B7488; }
+.ct-trow { min-height: 60px; border-top: 1px solid var(--nf-line, #e3e7ee); }
+.ct-move { display: flex; align-items: center; gap: 4px; }
+.ct-mv { width: 44px; height: 44px; border: 1px solid var(--nf-line, #e3e7ee); background: #fff; border-radius: 10px; cursor: pointer; }
+.ct-mv:disabled { opacity: .4; cursor: not-allowed; }
+.ct-acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.ct-empty { padding: 36px 20px; text-align: center; }
+.ct-empty b { display: block; margin-bottom: 12px; }
+.ct-btn { height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--nf-line, #e3e7ee); background: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.ct-btn.pri { background: #1B3A8A; color: #fff; border-color: #1B3A8A; }
+.ct-btn.danger { color: #8C1A11; border-color: #E4B1AB; }
+.ct-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ct-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.ct-sw { width: 44px; height: 44px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+.ct-sw[aria-pressed="true"] { border-color: #1B3A8A; }
+.ct-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.ct-field label { font-size: 13px; font-weight: 700; }
+.ct-field input[type="text"] { height: 44px; border: 1px solid var(--nf-line, #e3e7ee); border-radius: 12px; padding: 0 12px; font: inherit; }
+.ct-hint { font-size: 12px; color: #6B7488; }
+.ct-err { color: #8C1A11; font-size: 13px; font-weight: 700; }
+.ct-modal { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.ct-modal .bk { position: absolute; inset: 0; background: rgba(16, 22, 38, .45); }
+.ct-modal .box { position: relative; background: #fff; border-radius: 20px; padding: 20px; width: min(440px, 100%); max-height: calc(100vh - 32px); overflow: auto; }
+@media (max-width: 640px) {
+  .ct-thead { display: none; }
+  .ct-trow { grid-template-columns: 1fr; padding: 12px 16px; gap: 8px; }
+  .ct-modal { align-items: flex-end; padding: 0; }
+  .ct-modal .box { width: 100%; border-radius: 20px 20px 0 0; }
+}
+
+/* after-consult wizard */
+.ct-wz { display: flex; flex-direction: column; gap: 14px; }
+.ct-steps { display: flex; gap: 8px; font-size: 13px; font-weight: 700; color: #6B7488; }
+.ct-steps .on { color: #1B3A8A; }
+.ct-steps .done { color: #14573A; }
+.ct-note { font-size: 13px; background: #F4F6FA; border-radius: 12px; padding: 10px 12px; line-height: 1.7; }
+.ct-chan { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 800; background: #DCE6FB; color: #1B3A8A; }
+.ct-chan.sms { background: #FDEBD6; color: #8A3B05; }
+.ct-row { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.ct-text { width: 100%; min-height: 120px; border: 1px solid var(--nf-line, #e3e7ee); border-radius: 12px; padding: 10px 12px; font: inherit; resize: vertical; }
+.ct-tray { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.ct-tray button { text-align: start; }
+.ct-tabs-msg { display: flex; gap: 4px; margin-bottom: 8px; }
+
+/* bale filter */
+.ct-pop { position: fixed; z-index: 70; background: #fff; border: 1px solid var(--nf-line, #e3e7ee); border-radius: 16px; padding: 12px; width: min(340px, calc(100vw - 24px)); box-shadow: 0 8px 32px rgba(16,22,38,.16); }
+.ct-sheet { position: fixed; inset: 0; z-index: 80; display: flex; align-items: flex-end; }
+.ct-sheet .bk { position: absolute; inset: 0; background: rgba(16, 22, 38, .45); }
+.ct-sheet .box { position: relative; background: #fff; border-radius: 20px 20px 0 0; padding: 16px; width: 100%; max-height: 80vh; overflow: auto; }
+.ct-sum { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0 0; }
+.ct-sum .ct-chip { cursor: default; }
+.ct-warn { font-size: 13px; color: #8A3B05; background: #FDEBD6; border-radius: 10px; padding: 8px 10px; }
+.ct-ok { font-size: 13px; color: #14573A; background: #DCF2E5; border-radius: 10px; padding: 8px 10px; }
+.ct-fail { font-size: 13px; color: #8C1A11; background: #FDE6E3; border-radius: 10px; padding: 8px 10px; }

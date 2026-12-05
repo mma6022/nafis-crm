@@ -13,6 +13,7 @@ import { bbFetch, BbError, useBaleBotMe, bbListTime, bbTime, bbDay, bbDayKey, bb
   type BbMe, type BbChat, type BbChats, type BbMessage } from './api';
 import { I, Ava, Nm, Cid, Ph, Uname, Unverified, useToast, Steps, Modal, copyText, FaPhones, faPhoneString } from './ui';
 import { handleBaleComposerEnter } from './composer-enter';
+import { BaleTagFilter, BaleChatTags, TagChips, tagQuery, type TagFilterState } from '@/features/consult-tags';
 import { CustomerNameEdit } from '@/features/customer-name-edit/CustomerNameEdit';
 // «فضای کار بله» v1.0 (flag.bale_workspace_v1, OFF by default): every hook below is inert while me.workspace is absent.
 import { useBwsMe, useChatCtx } from '@/features/bale-workspace/api';
@@ -83,6 +84,7 @@ function Inbox({ me }: { me: BbMe }) {
   const qc = useQueryClient();
   const { toast, node: toastNode } = useToast();
   const [filter, setFilter] = useState<'all' | 'unread' | 'unlinked' | 'pending'>('all');
+  const [tagFilter, setTagFilter] = useState<TagFilterState>({ ids: [], none: false, mode: 'any' });
   const [q, setQ] = useState('');
   const [expert, setExpert] = useState<number | ''>('');
   const [modal, setModal] = useState<Modal>(null);
@@ -96,12 +98,13 @@ function Inbox({ me }: { me: BbMe }) {
   useEffect(() => { setBwTab('chat'); if (sel !== firstSel.current) { setBwTray(false); setBwSub(null); } }, [sel]);
   const ctxQ = useChatCtx(sel, ws);
   useEffect(() => { setBwsDockHint(ws); return () => setBwsDockHint(false); }, [ws]); // «فضای کار بله»: 390 dock marks «ربات بله»
-  const qs = new URLSearchParams({ filter, ...(q.trim() ? { q: q.trim() } : {}), ...(expert ? { expert: String(expert) } : {}), ...(ws && star ? { star } : {}) }).toString();
+  const tq = tagQuery(tagFilter);
+  const qs = new URLSearchParams({ filter, ...(q.trim() ? { q: q.trim() } : {}), ...(expert ? { expert: String(expert) } : {}), ...(ws && star ? { star } : {}), ...tq }).toString();
   const listQ = useQuery<BbChats>({ queryKey: ['bb-chats', qs], queryFn: () => bbFetch(`/bale-bot/chats?${qs}`), refetchInterval: 5000 });
   const chatQ = useQuery<{ chat: BbChat; messages: BbMessage[] }>({ queryKey: ['bb-chat', sel], enabled: sel != null, queryFn: () => bbFetch(`/bale-bot/chats/${sel}`), refetchInterval: 4000 });
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['bb-chats'] }); void qc.invalidateQueries({ queryKey: ['bb-chat', sel] }); void qc.invalidateQueries({ queryKey: ['bale-bot-me'] }); };
   const chat = chatQ.data?.chat ?? null;
-  const allEmpty = listQ.data && listQ.data.counts.all === 0 && !q && filter === 'all' && !expert;
+  const allEmpty = listQ.data && listQ.data.counts.all === 0 && !q && filter === 'all' && !expert && !tagFilter.none && !tagFilter.ids.length;
   const mob = sel != null ? 'chat' : 'list';
   useEffect(() => { document.title = 'گفتگوهای بله | نفیس وام'; }, []);
   // flag OFF: desktop auto-opens the first chat. flag ON: leave the mid pane empty (Armita scene 10).
@@ -120,7 +123,7 @@ function Inbox({ me }: { me: BbMe }) {
     <style>{'@media (max-width:1023px){body:has(.bbt .pg.chv) .diag-floating{display:none!important}}'}</style>
     <main className={`pg bbpg${mob === 'chat' ? ' chv' : ''}`}>
       <div className={`bx${allEmpty || !sel ? ' np' : ''}`} data-m={mob}>
-        <ListPane me={me} data={listQ.data} loading={listQ.isLoading} sel={sel} filter={filter} setFilter={setFilter} q={q} setQ={setQ} expert={expert} setExpert={setExpert} toast={toast} />
+        <ListPane me={me} data={listQ.data} loading={listQ.isLoading} sel={sel} filter={filter} setFilter={setFilter} tagFilter={tagFilter} setTagFilter={setTagFilter} q={q} setQ={setQ} expert={expert} setExpert={setExpert} toast={toast} />
         {sel != null && chat ? <>
           <ChatPane me={me} chat={chat} messages={chatQ.data!.messages} toast={toast} err={err} refresh={refresh} onAsk={askContact}
             onSearch={() => setModal({ k: 'search' })} onLead={() => setModal({ k: 'lead' })} onDelete={(m) => setModal({ k: 'del', m })} back={() => nav('/bale-bot')}
@@ -148,10 +151,10 @@ function Inbox({ me }: { me: BbMe }) {
   </div></BwInboxCtx.Provider>;
 }
 
-function ListPane({ me, data, loading, sel, filter, setFilter, q, setQ, expert, setExpert, toast }: { me: BbMe; data?: BbChats; loading: boolean; sel: number | null; filter: string; setFilter: (f: 'all' | 'unread' | 'unlinked' | 'pending') => void; q: string; setQ: (s: string) => void; expert: number | ''; setExpert: (n: number | '') => void; toast: (t: string) => void }) {
+function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTagFilter, q, setQ, expert, setExpert, toast }: { me: BbMe; data?: BbChats; loading: boolean; sel: number | null; filter: string; setFilter: (f: 'all' | 'unread' | 'unlinked' | 'pending') => void; tagFilter: TagFilterState; setTagFilter: (v: TagFilterState) => void; q: string; setQ: (s: string) => void; expert: number | ''; setExpert: (n: number | '') => void; toast: (t: string) => void }) {
   const [, nav] = useLocation();
   const fb = (v: 'all' | 'unread' | 'unlinked' | 'pending', t: string, n: number) => <button key={v} className="fb" type="button" role="radio" aria-checked={filter === v} onClick={() => setFilter(v)}>{t}{n ? <span className="n">{fa(n)}</span> : null}</button>;
-  const empty = data && data.counts.all === 0 && !q && filter === 'all' && !expert;
+  const empty = data && data.counts.all === 0 && !q && filter === 'all' && !expert && !tagFilter.none && !tagFilter.ids.length;
   const u = me.bot?.username;
   const bw = useBw(); const fh = bw.fh;
   const showExperts = me.view === 'all' || (data?.experts?.length ?? 0) > 0;
@@ -171,6 +174,7 @@ function ListPane({ me, data, loading, sel, filter, setFilter, q, setQ, expert, 
           <StatusChip on={filter === 'unread'} onClick={() => setFilter('unread')} n={data?.counts.unread ?? 0}>خوانده‌نشده</StatusChip>
           {me.contactFeature ? <StatusChip on={filter === 'pending'} onClick={() => setFilter('pending')} n={data?.counts.pending ?? data?.counts.unlinked ?? 0}>در انتظار شماره</StatusChip>
             : <StatusChip on={filter === 'unlinked'} onClick={() => setFilter('unlinked')} n={data?.counts.unlinked ?? 0}>وصل‌نشده به مشتری</StatusChip>}
+          <BaleTagFilter value={tagFilter} onChange={setTagFilter} counts={data?.counts.tags} compact />
         </span>
         <span className="bfh-div" aria-hidden="true" />
         <span role="group" aria-label="صافی ستاره" className="bfh-grp" data-testid="bws-starfilter">
@@ -179,6 +183,7 @@ function ListPane({ me, data, loading, sel, filter, setFilter, q, setQ, expert, 
         </span>
       </ChipRow> : <>
       <div className="flt" role="radiogroup" aria-label="فیلتر گفتگوها">{fb('all', 'همه', 0)}{fb('unread', 'خوانده‌نشده', data?.counts.unread ?? 0)}{me.contactFeature ? fb('pending', 'در انتظار شماره', data?.counts.pending ?? data?.counts.unlinked ?? 0) : fb('unlinked', 'وصل‌نشده به مشتری', data?.counts.unlinked ?? 0)}</div>
+      <BaleTagFilter value={tagFilter} onChange={setTagFilter} counts={data?.counts.tags} />
       <BwStarFilter counts={data?.counts.stars} /></>}</div>
     <div className={fh ? 'bfh-lbody' : undefined}>
     {loading ? <><span className="bbsk" /><span className="bbsk" /></> : empty ? <div className="lempty"><b>هنوز گفتگویی نیست</b>از لحظه‌ی وصل شدن ربات، پیام‌های مشتری‌ها این‌جا می‌آید.</div>
@@ -206,6 +211,7 @@ function ListPane({ me, data, loading, sel, filter, setFilter, q, setQ, expert, 
           <Ava name={c.name} seed={c.id} /><span className="nmr"><Nm name={c.name} />{showCid ? <Cid id={c.customer!.id} toast={toast} /> : null}{c.stars ? <StarMark n={c.stars} small /> : null}</span><span className="tm">{bbListTime(c.lastAt)}</span>
           <span className={fh ? 'pv pvf' : 'pv'}>{fh ? <span className="pt">{pvBody}</span> : pvBody}{fh ? <FhRowLabels labels={tags} expert={expertName} isManager={me.view === 'all'} /> : null}</span>{c.unread ? <span className="ub" aria-hidden="true">{fa(c.unread)}</span> : null}
           {!fh && tags.length ? <span className="tg">{tags}</span> : null}
+          {c.tags?.length ? <span className="ct-row-chips" onClick={(e) => e.stopPropagation()}><TagChips tags={c.tags} max={2} /></span> : null}
           {me.contactFeature && otherFile(c) && (c.customer?.phone || c.customer?.canOpen) ? <div className="bc-row-more">{c.customer!.phone ? <Ph phone={c.customer!.phone} toast={toast} /> : null}{c.customer!.canOpen ? <Link className="btn gh sm" href={`/customers/${c.customer!.id}`} onClick={(e) => e.stopPropagation()}><I n="file" />مشاهده‌ی پرونده</Link> : null}{c.customer!.expert ? <span className="bc-own">مسئول: {c.customer!.expert}</span> : null}</div> : null}</li>; })}</ul>
       : <div className="lempty"><b>گفتگویی پیدا نشد</b></div>}
     {data && data.counts.all ? <p className="lfoot"><I n="clock" />{fh ? 'فقط پیام‌هایی که به ربات داده می‌شود در این فهرست است.' : 'فقط پیام‌هایی که به ربات داده می‌شود؛ پیام‌های شخصی بله این‌جا نیست.'}</p> : null}
@@ -380,6 +386,7 @@ function ChatPane({ me, chat, messages, toast, err, refresh, onAsk, onSearch, on
   return <section className="pane ch" aria-label={`گفتگو با ${chat.name}`}>
     <div className="chh"><button className="ib bkb" type="button" onClick={back} aria-label="برگشت به گفتگوها"><I n="next" /></button><Ava name={chat.name} seed={chat.id} />
       <div className="t"><div className="nmr"><Nm name={chat.name} />{chat.customer && !chat.pendingTypedPhone ? <Cid id={chat.customer.id} toast={toast} /> : null}</div>{sub}<BwHead chatId={chat.id} toast={toast} /></div>{bw.fh && bwc ? <HeadMenu chatId={chat.id} onWallet={() => bw.setWallet(true)} /> : null}</div>
+    {(chat.tags?.length || chat.canEditTags) ? <div className="ct-chat-head" style={{ padding: '6px 12px' }}><BaleChatTags chatId={chat.id} tags={chat.tags} canEdit={chat.canEditTags} onChanged={refresh} /></div> : null}
     {(() => { const cb = chat.customerBot; const hasCb = !!(cb && !cb.restricted && (cb.handoff || cb.filing || (cb.tasks && cb.tasks.length)));
       const hasSr = !!(chat.signReminder?.enabled && chat.signReminder.state !== 'no_contract' && chat.signReminder.state !== 'hidden');
       if (hasCb || hasSr) return <CustomerBotBits chat={chat} toast={toast} refresh={refresh} err={err} where="meta" />;

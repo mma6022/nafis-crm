@@ -54,6 +54,8 @@ export function MessagesTab({ toast }: { toast: (t: string) => void }) {
 
 function MessageEditor({ m, planId, plans, vars, v11 = false, tab = 'plans', onClose, onSaved }: { m?: ShMessage; planId?: number | null; plans: ShPlan[]; vars: string[]; v11?: boolean; tab?: QrTab; onClose: () => void; onSaved: () => void }) {
   const [title, setTitle] = useState(m?.title ?? ''); const [body, setBody] = useState(m?.body ?? '');
+  const [channel, setChannel] = useState<'bale' | 'sms' | 'both'>(m?.channel ?? 'both');
+  const [bodySms, setBodySms] = useState(m?.bodySms ?? '');
   const [kind, setKind] = useState<'free' | 'plan'>(m?.kind ?? (planId ? 'plan' : v11 && tab === 'plans' ? 'plan' : 'free'));
   const [cat, setCat] = useState<'general' | 'educational'>(m ? (tabOf(m) === 'educational' ? 'educational' : 'general') : tab === 'educational' ? 'educational' : 'general'); const [plan, setPlan] = useState<number | null>(m?.planId ?? planId ?? null);
   const [today, setToday] = useState(m?.showToday ?? true); const [auto, setAuto] = useState(m?.autoSend ?? false);
@@ -63,7 +65,7 @@ function MessageEditor({ m, planId, plans, vars, v11 = false, tab = 'plans', onC
     if (!body.trim()) { setErr('متن پیام را بنویسید.'); setField('body'); return; }
     if (kind === 'plan' && !plan) { setErr('طرح را انتخاب کنید.'); setField('planId'); return; }
     setBusy(true); setErr(''); setField('');
-    try { await shApi(m ? `/messages/${m.id}` : '/messages', m ? 'PATCH' : 'POST', { title, body, kind, planId: kind === 'plan' ? plan : null, showToday: today, autoSend: kind === 'plan' && auto, ...(v11 && kind === 'free' ? { category: cat } : {}) }); onSaved(); }
+    try { await shApi(m ? `/messages/${m.id}` : '/messages', m ? 'PATCH' : 'POST', { title, body, kind, planId: kind === 'plan' ? plan : null, showToday: today, autoSend: kind === 'plan' && auto, channel, bodySms: channel === 'bale' ? null : (bodySms.trim() || null), ...(v11 && kind === 'free' ? { category: cat } : {}) }); onSaved(); }
     catch (e) { setErr(messageError(e)); } finally { setBusy(false); }
   };
   const del = async () => { if (!m) return; setBusy(true); try { await shApi(`/messages/${m.id}`, 'DELETE'); onSaved(); } catch (e) { setErr(messageError(e)); setBusy(false); } };
@@ -82,6 +84,15 @@ function MessageEditor({ m, planId, plans, vars, v11 = false, tab = 'plans', onC
         {!plan && plans.length ? <p className="qr-planhint" role="status">تا طرحی انتخاب نشود، پیام ذخیره نمی‌شود.</p> : null}{field === 'planId' ? <p className="sh-err">{err}</p> : null}</div> : null}
       {kind === 'plan' && !v11 ? <label className="sh-frow"><span className="sh-lbl">طرح</span><div className={`sh-fld${field === 'planId' ? ' err' : ''}`}><select value={plan ?? ''} onChange={(e) => setPlan(Number(e.target.value) || null)} data-testid="sh-msg-plan"><option value="">انتخاب طرح</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>{field === 'planId' ? <p className="sh-err">{err}</p> : null}</label> : null}
       <label className="sh-frow"><span className="sh-lbl">متن پیام</span><textarea className="sh-ta" value={body} onChange={(e) => setBody(e.target.value)} rows={5} data-testid="sh-msg-body" />{field === 'body' ? <p className="sh-err">{err}</p> : null}<span className="sh-sub">{fa(body.length)} از ۴۰۹۶ نویسه</span></label>
+      <div className="sh-frow" data-testid="sh-msg-channel"><span className="sh-lbl">کانال ارسال</span>
+        <div className="sh-seg" role="radiogroup" aria-label="کانال ارسال">
+          {([['both', 'بله و پیامک'], ['bale', 'فقط بله'], ['sms', 'فقط پیامک']] as const).map(([k, l]) => (
+            <button type="button" key={k} className={channel === k ? 'on' : ''} role="radio" aria-checked={channel === k} onClick={() => setChannel(k)}>{l}</button>
+          ))}
+        </div>
+        <span className="sh-sub">در گام پیام بعد از مشاوره، پیامک یعنی ارسال هزینه‌دار از طریق سفیر برای مشتریانی که گفتگوی بله ندارند.</span>
+      </div>
+      {channel !== 'bale' ? <label className="sh-frow"><span className="sh-lbl">متن پیامک (اختیاری)</span><textarea className="sh-ta" value={bodySms} onChange={(e) => setBodySms(e.target.value)} rows={4} data-testid="sh-msg-body-sms" placeholder="اگر خالی باشد همان متن بله فرستاده می‌شود. به گفتگوی بله ارجاع ندهید." /><span className="sh-sub">{fa(bodySms.length)} از ۴۰۹۶ نویسه</span></label> : null}
       <div className="sh-row sh-wrap">{vars.map((v) => <button type="button" className="sh-chip tint" style={{ height: 44, cursor: 'pointer', border: 0 }} key={v} onClick={() => setBody((b) => b + ` ‹${v}›`)}><Plus size={14} aria-hidden="true" />{v}</button>)}</div>
       <div className="sh-stack" style={{ gap: 0 }}><Switch on={today} onChange={setToday} label="نمایش در کارهای امروز کارشناسان" />{kind === 'plan' ? <CheckBox on={auto} onChange={setAuto} label="ارسال خودکار هنگام اتصال مشتری به این طرح" /> : null}</div>
       {err && !field ? <p className="sh-err" role="alert">{err}</p> : null}

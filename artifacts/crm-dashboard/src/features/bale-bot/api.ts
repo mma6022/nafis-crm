@@ -36,6 +36,8 @@ export type BbChat = {
   sharedCustomerBot?: boolean; sourceChip?: string | null; waitingAssignment?: boolean; assignedExpertName?: string | null;
   routedExisting?: boolean; listTag?: string | null;
   signReminder?: SrView | null;
+  tags?: Array<{ id: number; label: string; color: string; active?: boolean }>;
+  canEditTags?: boolean;
 };
 
 export type BbMessage = {
@@ -46,7 +48,7 @@ export type BbMessage = {
   failReason?: string | null; retryable?: boolean; auto?: boolean;
   inlineButtons?: { text: string; url?: string }[];
 };
-export type BbChats = { counts: { all: number; unread: number; unlinked: number; pending?: number; typedPending?: number; stars?: Record<string, number> }; chats: BbChat[]; experts: { id: number; name: string }[] };
+export type BbChats = { counts: { all: number; unread: number; unlinked: number; pending?: number; typedPending?: number; stars?: Record<string, number>; tags?: { byTag: Record<number, number>; unreadByTag: Record<number, number>; untagged: number; untaggedUnread: number } }; chats: BbChat[]; experts: { id: number; name: string }[] };
 export type BbAdminExpert = { id: number; name: string; salespersonId: number | null; flagOn: boolean; bot: BbBot; noSend: boolean };
 
 const base = () => (import.meta.env.BASE_URL || '/').replace(/\/$/, '');

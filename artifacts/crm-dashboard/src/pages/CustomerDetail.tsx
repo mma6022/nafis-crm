@@ -48,6 +48,7 @@ import { useCallLauncher, CallLaunchStatus } from '@/features/team-sales/useCall
 import { KazemiSourceChip, kazemiSourceOf } from '@/features/kazemi-source/KazemiSourceChip';
 import { DeadlineCountdown, PreferredTimeNote, SiteLeadChips, SiteLeadHistory, hideTagForSiteLead } from '@/features/site-leads/SiteLead';
 import { consultProfileKey, firstCallEditInfoKey, firstCallOf, isCloserOwn, showsUpgradeButton, useFirstCallEditInfo, usesSimpleForm, type FirstCallEditResult, type PromoteResult, type QualifyResult } from '@/features/team-sales/api';
+import { AfterConsult, CustomerTagBar, LastConsultTags, useConsultTagsMe } from '@/features/consult-tags';
 import { SimpleCallForm } from '@/features/team-sales/SimpleCallForm';
 import { CallNumber, CALLED_LABEL, calledThenForm } from '@/features/call-number/CallNumber';
 import { FirstCallSummaryCard, NoPlanBox, SuggestedPlansBox } from '@/features/team-sales/FirstCallCard';
@@ -254,6 +255,9 @@ function CustomerDetailFull() {
   };
   const [editing, setEditing] = useState(false);
   const [consultationFormOpen, setConsultationFormOpen] = useState(false);
+  const [afterConsult, setAfterConsult] = useState(() => new URLSearchParams(window.location.search).get('afterConsult') === '1');
+  const ctMe = useConsultTagsMe();
+  const afterOpen = afterConsult && !!ctMe.data?.enabled;
   const createConsult = useCreateConsultation();
   const [form, setForm] = useState<{ name: string; phone: string; nationalCode: string; postalCode: string; birthDateJalali: string; description: string; priority: string; status: CustomerUpdateStatus }>({ name: '', phone: '', nationalCode: '', postalCode: '', birthDateJalali: '', description: '', priority: '', status: 'in_progress' });
   const [salespersonSelection, setSalespersonSelection] = useState('');
@@ -629,6 +633,7 @@ function CustomerDetailFull() {
         {visibleTags.map(key => <span className="csx-tag" key={key}>{tagLabel(key)}</span>)}
         <RepeatRequestTag customer={customer} onClick={() => setReviewingRepeat(true)} />
       </div>
+      {ctMe.data?.enabled ? <CustomerTagBar customerId={customer.id} /> : null}
       <PreferredTimeNote customer={customer} testId="preferred-time" />
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <Phone size={18} aria-hidden="true" style={{ color: 'var(--nf-ink-muted)' }} />
@@ -673,6 +678,7 @@ function CustomerDetailFull() {
     {canUpdate ? <p className="hint">ویرایش کد ملی، تاریخ تولد، کد پستی یا موبایل، وضعیت احراز را به «احراز نشده» برمی‌گرداند.</p> : null}
     <details className="csx-sub"><summary>برچسب‌ها و سابقه مشاوره <ChevronLeft size={16} /></summary>
       <CustomerTagEditor customer={customer} />
+      {ctMe.data?.enabled ? <LastConsultTags customerId={id} /> : null}
       <CustomerConsultationStatus customerId={id} />
     </details>
   </section>;
@@ -969,12 +975,14 @@ function CustomerDetailFull() {
               void queryClient.invalidateQueries({ queryKey: getListConsultationsQueryKey() });
               try { sessionStorage.setItem('nafis-open-matches', String(created.id)); } catch { /* ignore */ }
               setConsultationFormOpen(false);
-              setLocation('/consultations');
+              if (ctMe.data?.enabled) setAfterConsult(true);
+              else setLocation('/consultations');
             }
           });
         }}
       />
     )}
+    {afterOpen ? <AfterConsult customerId={customer.id} customerName={customer.name} onClose={() => setAfterConsult(false)} onDone={() => { void queryClient.invalidateQueries({ queryKey: getListConsultationsQueryKey() }); void queryClient.invalidateQueries({ queryKey: getListCustomerActivityQueryKey(id) }); }} /> : null}
     {toast ? <div className="csx-toast" role="status">{toast}</div> : null}
     {simpleFormOpen ? <SimpleCallForm customer={customer} userId={userId} noteMin={tsConfig.data?.noteMinLength ?? 10} strict={fcReopen} confirmClose={fcReopen} reopenNotice={fcReopen} voip={simpleVoip ?? undefined} onClose={() => { setSimpleFormOpen(false); setFcReopen(false); setSimpleVoip(null); }} onDone={(r) => { setSimpleSaved(true); if (fcReopen) void elApi.firstCallLogged(customer.id, r.callLogId).catch(() => undefined); afterSimpleForm(r); }} onNext={() => { setSimpleFormOpen(false); setSimpleVoip(null); setLocation('/customers'); }} /> : null}
     {fcEditOpen && firstCall && fcEditInfo.data ? <SimpleCallForm customer={customer} userId={userId} noteMin={tsConfig.data?.noteMinLength ?? 10}

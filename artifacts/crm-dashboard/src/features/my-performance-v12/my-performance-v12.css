@@ -211,7 +211,7 @@ body[data-sc="custom"] .custom{display:grid}
 .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 16px}
 .tab{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 12px;border-radius:14px;border:1px solid var(--nf-line-strong);background:#fff;font-weight:800;font-size:15px;color:var(--nf-ink);text-align:center}
 .tab[aria-current="page"]{border-color:var(--nf-brand-600);background:var(--nf-brand-50);color:var(--nf-brand-800);box-shadow:0 0 0 2px var(--nf-brand-100)}
-.pane{display:none}
+.mpv12 .pane{display:none}
 body[data-tab="summary"] .pane-summary,
 body[data-tab="kpis"] .pane-kpis,
 body[data-tab="calls"] .pane-calls{display:block}

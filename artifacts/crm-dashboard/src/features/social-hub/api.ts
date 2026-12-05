@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { bbFetch } from '@/features/bale-bot/api';
 export type ShMe = { enabled: boolean; manager?: boolean; phoneAttach?: boolean; botName?: string; docMaxBytes?: number; legacyOffDays?: number; extraPhonesMax?: number; sendDelivery?: string; connectEnabled?: boolean; redirectEnabled?: boolean; legacyFinish?: boolean; baleFileMaxBytes?: number };
-export type ShMessage = { id: number; kind: 'free' | 'plan'; planId: number | null; title: string; body: string; showToday: boolean; autoSend: boolean; isInitial?: boolean; sort: number; category?: 'general' | 'educational' | null; tab?: 'plans' | 'general' | 'educational' };
+export type ShMessage = { id: number; kind: 'free' | 'plan'; planId: number | null; title: string; body: string; showToday: boolean; autoSend: boolean; isInitial?: boolean; sort: number; category?: 'general' | 'educational' | null; tab?: 'plans' | 'general' | 'educational'; channel?: 'bale' | 'sms' | 'both'; bodySms?: string | null };
 export type ShPlan = { id: number; name: string; publicLabel: string; choiceLabel: string };
 export type ShDoc = { id: number; title: string; description: string | null; fileType: 'pdf' | 'video' | 'image'; originalName: string; sizeBytes: number; planId: number | null; planName: string | null; createdAt: string; tooBig?: boolean };
 export type ShPickRow = { id: number; name: string; phone: string; ownerName: string | null; mine: boolean; extras: string[] };
