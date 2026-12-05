@@ -2,11 +2,8 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
-async function getMe(): Promise<{ v2?: boolean; bottomNavV2?: boolean }> {
-  const r = await fetch('/api/sales-shell/me', { credentials: 'include' });
-  if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
-  return (await r.json()) as { v2?: boolean; bottomNavV2?: boolean };
-}
+import { fetchSalesShellMe } from '@/lib/sales-shell-me';
+const getMe = (): Promise<{ v2?: boolean; bottomNavV2?: boolean }> => fetchSalesShellMe();
 
 /** True only while the global flag is on. Errors / unsigned-in → OFF (old nav). */
 export function useBottomNavV2(uid: number | null | undefined, enabled: boolean): boolean {

@@ -1,3 +1,4 @@
+import { fetchSalesShellMe } from '@/lib/sales-shell-me';
 import { useQuery } from '@tanstack/react-query';
 
 async function get<T>(path: string): Promise<T> {
@@ -41,9 +42,9 @@ export function useMyWorkFlags(uid: number | null | undefined, enabled: boolean)
     queryKey: ['sales-shell-me-mp', uid ?? 0],
     enabled: Boolean(uid) && enabled,
     queryFn: async () => {
-      const r = await fetch('/api/sales-shell/me', { credentials: 'include' });
-      if (!r.ok) return { on: false };
-      const b = (await r.json()) as { myPerformanceV1?: boolean };
+      let b: { myPerformanceV1?: boolean };
+      try { b = await fetchSalesShellMe(); }
+      catch (e) { if ((e as { status?: number }).status) return { on: false }; throw e; }
       return { on: b.myPerformanceV1 === true };
     },
     staleTime: 60_000,

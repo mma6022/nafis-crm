@@ -2,6 +2,7 @@
  *  Per-user flag; OFF (or any error) → the old CrmShell, unchanged. */
 import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { fetchSalesShellMe } from '@/lib/sales-shell-me';
 
 export type SsNavBadges = { reminders: { overdue: number; laterToday: number }; dndUntil: string | null; at: string };
 const LS = (uid: number) => `nafis.ssv2.${uid}`;
@@ -18,7 +19,7 @@ export function useSalesShellV2(uid: number | null | undefined, enabled: boolean
     queryKey: ['sales-shell-me', uid ?? 0],
     enabled: Boolean(uid) && enabled,
     queryFn: async () => {
-      const v = await get<{ v2: boolean }>('/sales-shell/me').then((d) => d.v2 === true).catch(() => false);
+      const v = await fetchSalesShellMe().then((d) => d.v2 === true).catch(() => false);
       try { if (v) window.localStorage.setItem(LS(uid!), '1'); else window.localStorage.removeItem(LS(uid!)); } catch { /* ignore */ }
       return v;
     },
