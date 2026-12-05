@@ -13,6 +13,7 @@ import { bbFetch, BbError, useBaleBotMe, bbListTime, bbTime, bbDay, bbDayKey, bb
   type BbMe, type BbChat, type BbChats, type BbMessage } from './api';
 import { I, Ava, Nm, Cid, Ph, Uname, Unverified, useToast, Steps, Modal, copyText, FaPhones, faPhoneString } from './ui';
 import { handleBaleComposerEnter } from './composer-enter';
+import { inboxPath, mergeStickyChats, readInboxPrefs, stickyBag, writeInboxPrefs, type InboxFilter, type InboxPrefs } from './inbox-prefs';
 import { CustomerNameEdit } from '@/features/customer-name-edit/CustomerNameEdit';
 // «فضای کار بله» v1.0 (flag.bale_workspace_v1, OFF by default): every hook below is inert while me.workspace is absent.
 import { useBwsMe, useChatCtx } from '@/features/bale-workspace/api';
@@ -82,14 +83,19 @@ function Inbox({ me }: { me: BbMe }) {
   const [, nav] = useLocation();
   const qc = useQueryClient();
   const { toast, node: toastNode } = useToast();
-  const [filter, setFilter] = useState<'all' | 'unread' | 'unlinked' | 'pending'>('all');
-  const [q, setQ] = useState('');
-  const [expert, setExpert] = useState<number | ''>('');
+  const [prefs, setPrefs] = useState<InboxPrefs>(() => readInboxPrefs());
+  const { filter, q, expert, star } = prefs;
+  const patchPrefs = (fn: (p: InboxPrefs) => InboxPrefs) => setPrefs((p) => { const n = fn(p); writeInboxPrefs(n); return n; });
+  const setFilter = (filter: InboxFilter) => patchPrefs((p) => ({ ...p, filter }));
+  const setQ = (q: string) => patchPrefs((p) => ({ ...p, q }));
+  const setExpert = (expert: number | '') => patchPrefs((p) => ({ ...p, expert }));
+  const setStar = (star: string) => patchPrefs((p) => ({ ...p, star }));
+  useEffect(() => { writeInboxPrefs(prefs); }, []); // sync the URL from sessionStorage on first paint
   const [modal, setModal] = useState<Modal>(null);
   const [manualWiz, setManualWiz] = useState(false);
   useEffect(() => { setManualWiz(false); }, [sel]);
   const bwsMe = useBwsMe(!!me.workspace); const ws = !!me.workspace && !!bwsMe.data;
-  const [star, setStar] = useState(''); const [bwTab, setBwTab] = useState<BwTab>('chat');
+  const [bwTab, setBwTab] = useState<BwTab>('chat');
   const [bwTray, setBwTray] = useState(() => new URLSearchParams(window.location.search).get('bws') === 'plans');
   const [bwSub, setBwSub] = useState<'plans' | null>(() => (new URLSearchParams(window.location.search).get('bws') === 'plans' ? 'plans' : null));
   const firstSel = useRef(sel);
@@ -101,12 +107,30 @@ function Inbox({ me }: { me: BbMe }) {
   const chatQ = useQuery<{ chat: BbChat; messages: BbMessage[] }>({ queryKey: ['bb-chat', sel], enabled: sel != null, queryFn: () => bbFetch(`/bale-bot/chats/${sel}`), refetchInterval: 4000 });
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['bb-chats'] }); void qc.invalidateQueries({ queryKey: ['bb-chat', sel] }); void qc.invalidateQueries({ queryKey: ['bale-bot-me'] }); };
   const chat = chatQ.data?.chat ?? null;
-  const allEmpty = listQ.data && listQ.data.counts.all === 0 && !q && filter === 'all' && !expert;
+  // Keep a just-read (or otherwise dropped) chat visible in the current filter until the expert changes it, so the row does not jump away.
+  const stickyKey = `${filter}\0${q}\0${expert}\0${star}\0${JSON.stringify(prefs.tags)}`;
+  const stickyMap = stickyBag<BbChat>(stickyKey);
+  const [stickyN, setStickyN] = useState(0);
+  useEffect(() => {
+    if (filter !== 'unread' || sel == null) return;
+    const row = (chat && chat.id === sel ? chat : null) ?? listQ.data?.chats.find((c) => c.id === sel);
+    if (!row) return;
+    const prev = stickyMap.get(sel);
+    if (prev && prev.unread === row.unread && prev.lastAt === row.lastAt) return;
+    stickyMap.set(sel, row);
+    setStickyN((n) => n + 1);
+  }, [filter, sel, chat, listQ.data, stickyMap]);
+  const listData = useMemo(() => {
+    if (!listQ.data || filter !== 'unread') return listQ.data;
+    const chats = mergeStickyChats(listQ.data.chats, stickyMap.values());
+    return chats === listQ.data.chats ? listQ.data : { ...listQ.data, chats };
+  }, [listQ.data, filter, stickyN, stickyMap]);
+  const allEmpty = listData && listData.counts.all === 0 && !q && filter === 'all' && !expert;
   const mob = sel != null ? 'chat' : 'list';
   useEffect(() => { document.title = 'گفتگوهای بله | نفیس وام'; }, []);
   // flag OFF: desktop auto-opens the first chat. flag ON: leave the mid pane empty (Armita scene 10).
   const first = listQ.data?.chats[0]?.id;
-  useEffect(() => { if (me.contactFeature) return; if (sel == null && first != null && window.matchMedia('(min-width:1024px)').matches) nav(`/bale-bot/${first}`, { replace: true }); }, [sel, first, nav, me.contactFeature]);
+  useEffect(() => { if (me.contactFeature) return; if (sel == null && first != null && window.matchMedia('(min-width:1024px)').matches) nav(inboxPath(first, prefs), { replace: true }); }, [sel, first, nav, me.contactFeature, prefs]);
   const err = (e: unknown) => toast(e instanceof BbError ? e.message : 'درخواست انجام نشد. دوباره تلاش کنید.');
   const fh = ws && !!bwsMe.data?.fullHeight;
   const [walletOpen, setWalletOpen] = useState(false);
@@ -120,17 +144,17 @@ function Inbox({ me }: { me: BbMe }) {
     <style>{'@media (max-width:1023px){body:has(.bbt .pg.chv) .diag-floating{display:none!important}}'}</style>
     <main className={`pg bbpg${mob === 'chat' ? ' chv' : ''}`}>
       <div className={`bx${allEmpty || !sel ? ' np' : ''}`} data-m={mob}>
-        <ListPane me={me} data={listQ.data} loading={listQ.isLoading} sel={sel} filter={filter} setFilter={setFilter} q={q} setQ={setQ} expert={expert} setExpert={setExpert} toast={toast} />
+        <ListPane me={me} data={listData} loading={listQ.isLoading} sel={sel} filter={filter} setFilter={setFilter} q={q} setQ={setQ} expert={expert} setExpert={setExpert} toast={toast} />
         {sel != null && chat ? <>
           <ChatPane me={me} chat={chat} messages={chatQ.data!.messages} toast={toast} err={err} refresh={refresh} onAsk={askContact}
-            onSearch={() => setModal({ k: 'search' })} onLead={() => setModal({ k: 'lead' })} onDelete={(m) => setModal({ k: 'del', m })} back={() => nav('/bale-bot')}
+            onSearch={() => setModal({ k: 'search' })} onLead={() => setModal({ k: 'lead' })} onDelete={(m) => setModal({ k: 'del', m })} back={() => nav(inboxPath(null, prefs))}
             wiz={manualWiz} setWiz={setManualWiz} />
           {ws && chat.customer && !chat.customer.restricted ? <BwContext data={ctxQ.data?.chatId === chat.id ? ctxQ.data : undefined} toast={toast} />
             : <CustPane me={me} chat={chat} toast={toast} err={err} refresh={refresh} onAsk={askContact} onSearch={() => setModal({ k: 'search' })} onLead={() => setModal({ k: 'lead' })}
             onManual={() => setManualWiz(true)} wiz={manualWiz} />}
           {ws && bwTab !== 'chat' ? <section className="pane bws-mpane" aria-label="زمینهٔ گفتگو"><BwContext data={ctxQ.data?.chatId === chat.id ? ctxQ.data : undefined} only={bwTab} toast={toast} /></section> : null}
           {ws ? <BwTabs /> : null}
-        </> : sel != null && chatQ.isError ? <section className="pane ch"><div className="na" style={{ margin: 'auto' }}><div className="ci"><I n="lock" /></div><b>این گفتگو پیدا نشد</b><p>شاید به ربات شما مربوط نیست.</p><Link className="btn pri" href="/bale-bot"><I n="chat" />گفتگوهای بله</Link></div></section>
+        </> : sel != null && chatQ.isError ? <section className="pane ch"><div className="na" style={{ margin: 'auto' }}><div className="ci"><I n="lock" /></div><b>این گفتگو پیدا نشد</b><p>شاید به ربات شما مربوط نیست.</p><Link className="btn pri" href={inboxPath(null, prefs)}><I n="chat" />گفتگوهای بله</Link></div></section>
           : sel != null ? <section className="pane ch"><span className="bbsk" /></section>
           : allEmpty ? <EmptyMain me={me} toast={toast} /> : me.contactFeature
             ? <section className="pane ch" aria-label="شروع"><div className="bc-empty"><b>یک گفتگو را انتخاب کنید</b><p>نام مشتری‌ها در فهرست دیده می‌شود؛ گفتگوهای در انتظار شماره یا تأیید علامت دارند.</p></div></section>
@@ -201,8 +225,8 @@ function ListPane({ me, data, loading, sel, filter, setFilter, q, setQ, expert, 
         const pvKind = c.lastPreview && PREV_IC[c.lastPreview] ? c.lastPreview : null;
         const showCid = !!c.customer && !c.pendingTypedPhone;
         const pvBody = c.listTag ? c.listTag : <>{c.lastByManager ? 'مدیر: ' : c.lastOut ? 'شما: ' : ''}{pvKind ? <I n={PREV_IC[pvKind]} /> : null}{c.customerBot?.handoff && !c.customerBot.handoff.claimedBy ? 'واگذاری از پاسخ خودکار' : c.customerBot?.filing ? (c.customerBot.filing.stepLine.replace(/\d+/g, (d: string) => fa(d))) : (me.contactFeature && c.lastPreview && !pvKind ? faPhoneString(c.lastPreview) : faChatPreview(c.lastPreview))}</>;
-        return <li key={c.id} className={`cv-r${c.unread ? ' un' : ''}`} aria-current={c.id === sel ? true : undefined} onClick={() => nav(`/bale-bot/${c.id}`)}>
-          <a className="cv-hit" href={`#${c.id}`} onClick={(e) => { e.preventDefault(); nav(`/bale-bot/${c.id}`); }} aria-label={`گفتگو با ${c.name}${c.unread ? `، ${fa(c.unread)} پیام خوانده‌نشده` : ''}`} />
+        return <li key={c.id} className={`cv-r${c.unread ? ' un' : ''}`} aria-current={c.id === sel ? true : undefined} onClick={() => nav(inboxPath(c.id))}>
+          <a className="cv-hit" href={`#${c.id}`} onClick={(e) => { e.preventDefault(); nav(inboxPath(c.id)); }} aria-label={`گفتگو با ${c.name}${c.unread ? `، ${fa(c.unread)} پیام خوانده‌نشده` : ''}`} />
           <Ava name={c.name} seed={c.id} /><span className="nmr"><Nm name={c.name} />{showCid ? <Cid id={c.customer!.id} toast={toast} /> : null}{c.stars ? <StarMark n={c.stars} small /> : null}</span><span className="tm">{bbListTime(c.lastAt)}</span>
           <span className={fh ? 'pv pvf' : 'pv'}>{fh ? <span className="pt">{pvBody}</span> : pvBody}{fh ? <FhRowLabels labels={tags} expert={expertName} isManager={me.view === 'all'} /> : null}</span>{c.unread ? <span className="ub" aria-hidden="true">{fa(c.unread)}</span> : null}
           {!fh && tags.length ? <span className="tg">{tags}</span> : null}

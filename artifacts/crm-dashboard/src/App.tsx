@@ -347,8 +347,7 @@ function AppWithRoutes() {
                     <Route path="/bale-workspace/automation"><BwsAutomationPage /></Route>
                     <Route path="/bale-workspace/training"><BwsTrainingPage /></Route>
                     <Route path="/bale-bot/admin"><MergedRedirect><BaleBotAdmin /></MergedRedirect></Route>{/* bale v1.1: pages render nothing (redirect) while flag.bale_bot is OFF */}
-                    <Route path="/bale-bot/:id"><BaleBotInbox /></Route>
-                    <Route path="/bale-bot"><BaleBotInbox /></Route>
+                    <Route path="/bale-bot/:id?"><BaleBotInbox /></Route>
                     <Route path="/settings/default-owner"><MergedRedirect><AdminOnlyRoute><DefaultOwnerSettings /></AdminOnlyRoute></MergedRedirect></Route>
                     {/* lead_annotator: the page itself checks /api/lead-annotator/me; the server enforces everything */}
                     <Route path="/lead-annotator"><LeadAnnotator /></Route>

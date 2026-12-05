@@ -46,7 +46,8 @@
     "test:social-hub": "node scripts/social-hub-ui-fixture.mjs",
     "test:t979-quick-replies": "node --experimental-strip-types scripts/t979-quick-replies-ui-fixture.mjs",
     "test:t984-bale-fullheight": "node --experimental-strip-types scripts/t984-bale-fullheight-ui-fixture.mjs",
-    "test:t992-bale-enter-send": "node --experimental-strip-types scripts/t992-bale-enter-send-fixture.mjs"
+    "test:t992-bale-enter-send": "node --experimental-strip-types scripts/t992-bale-enter-send-fixture.mjs",
+    "test:t1017-inbox-filter-persist": "node --experimental-strip-types scripts/t1017-inbox-filter-persist-fixture.mjs"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",
