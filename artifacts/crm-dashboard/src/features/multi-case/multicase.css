@@ -4,7 +4,7 @@
  * بازبینی ویزارد، نشان‌های #id، دکمه، هشدار مسدود طرح تکراری و توکن‌های لازم.
  * رنگ اصلی را همیشه به صورت rgb(41, 54, 155) بنویسید، نه هگز.
  */
-@import url("https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700;800&display=swap");
+/* perf t1018: Vazirmatn is self-hosted in src/fonts.css; the Google Fonts @import was a render-blocking external request. */
 
 :root {
   --nf-font-sans: "Vazirmatn", Tahoma, "Segoe UI", system-ui, sans-serif;

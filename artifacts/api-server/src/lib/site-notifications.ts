@@ -262,11 +262,20 @@ export function createSiteNotificationRouter() {
       res.status(400).json({error:"invalid_notification_cursor"});return;
     }
     const unread="AND e.id>COALESCE(w.last_read_id,0) AND r.event_id IS NULL";
-    // perf 2026-10-26: one scan instead of two — every event maps to exactly one page, so the unread total is the sum of the page counts.
-    const pageRows=queryRows<{page:string;n:number}>(`SELECT ${pageExpression} page,COUNT(DISTINCT e.id) n ${scope.sql} ${unread} GROUP BY ${pageExpression}`,scope.params);
-    const pageCounts=Object.fromEntries(pageRows.map(row=>[row.page,Number(row.n)]));
-    const count=pageRows.reduce((sum,row)=>sum+Number(row.n),0);
-    const latest=queryRow<{n:number}>(`SELECT COALESCE(MAX(e.id),0) n ${scope.sql}`,scope.params)?.n??0;
+    // perf t1018: the unread/page counts and the latest id scan every event (and rebuild the customer-merge view) on each 5 s bell poll.
+    // Reuse them while nothing that feeds them changed: newest event id, this user's read count and watermark are in the key;
+    // the 10 s TTL bounds staleness for customer re-assignment/merge (those change scope without touching the key).
+    const countsKey=`site-notification-counts:${user.id}:${user.role}:${user.salespersonId??""}:${
+      queryRow<{n:number}>("SELECT COALESCE(MAX(id),0) n FROM site_notification_events")?.n??0}:${
+      queryRow<{n:number}>("SELECT COUNT(*) n FROM site_notification_reads WHERE user_id=?",[user.id])?.n??0}:${
+      queryRow<{n:number}>("SELECT COALESCE(MAX(last_read_id),0) n FROM site_notification_watermarks WHERE user_id=?",[user.id])?.n??0}`;
+    const {pageCounts,count,latest}=perfCacheGetOrSet(countsKey,10_000,()=>{
+      // perf 2026-10-26: one scan instead of two — every event maps to exactly one page, so the unread total is the sum of the page counts.
+      const pageRows=queryRows<{page:string;n:number}>(`SELECT ${pageExpression} page,COUNT(DISTINCT e.id) n ${scope.sql} ${unread} GROUP BY ${pageExpression}`,scope.params);
+      return {pageCounts:Object.fromEntries(pageRows.map(row=>[row.page,Number(row.n)])),
+        count:pageRows.reduce((sum,row)=>sum+Number(row.n),0),
+        latest:queryRow<{n:number}>(`SELECT COALESCE(MAX(e.id),0) n ${scope.sql}`,scope.params)?.n??0};
+    });
     const assigned=user.role!=="admin";
     const cacheKey=`site-notifications:${user.id}:${user.role}:${user.salespersonId??""}:${before??""}:${limit}:${req.query.page??""}:${req.query.unreadOnly??""}`;
     const body=perfCacheGetOrSet(cacheKey,1500,()=>{
