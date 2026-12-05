@@ -25,7 +25,7 @@ import path from "node:path";
 import type { AuthUser } from "./auth";
 import { execute, executeChanges, queryRow, queryRows } from "./crm-db";
 import {
-  baleCall, BB_LIMITS, BB_SHARED_BOT_USER_ID, botById, botLive, botToken, filesDir, isSharedCustomerBot, sharedRouteAvailable,
+  baleCall, BB_LIMITS, BB_SHARED_BOT_USER_ID, botById, botLive, botToken, filesDir, isSharedCustomerBot, sharedRouteAvailable, paidRouteAvailable, customerSafirPhone, ensurePaidChat, sharedSendBot,
   nameOf, setShSendHooks, tokenShapeOk, type BotRow,
 } from "./bale-bot";
 import { baleBotAad, baleBotHasKey, sealBotToken } from "./bale-bot-crypto";
@@ -104,7 +104,7 @@ export function shLatestChat(customerId: number): ShChat | null {
     `SELECT c.id chat_row, c.chat_id, c.last_at, b.id bot_id, b.user_id bot_user_id, b.bot_name, b.bot_username
        FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id
       WHERE c.customer_id=?
-      ORDER BY COALESCE(c.last_at,'') DESC, c.id DESC LIMIT 1`, [customerId]);
+      ORDER BY (c.chat_id LIKE 'tel:%') ASC, COALESCE(c.last_at,'') DESC, c.id DESC LIMIT 1`, [customerId]); // t1007: a real chat always beats a paid-phone placeholder
   if (!r) return null;
   const owner = Number(r.bot_user_id) === BB_SHARED_BOT_USER_ID ? null
     : queryRow<{ full_name: string | null; username: string }>("SELECT full_name, username FROM users WHERE id=?", [r.bot_user_id]);
@@ -127,8 +127,14 @@ export type ShSendGate =
   | { ok: true; chat: ShChat }
   | { ok: false; error: "unreachable" | "send_closed" | "other_expert" | "blocked"; message: string; expertName?: string };
 
-export function shSendGate(u: AuthUser, customerId: number, opts: { allowReadonly?: boolean } = {}): ShSendGate {
-  const chat = shLatestChat(customerId);
+export function shSendGate(u: AuthUser, customerId: number, opts: { allowReadonly?: boolean; materialize?: boolean } = {}): ShSendGate {
+  let chat = shLatestChat(customerId);
+  if (!chat && paidRouteAvailable() && customerSafirPhone(customerId)) {
+    // t1007: never started any bot, but the paid business send (Safir) can reach the mobile. Only a real send creates the placeholder chat row.
+    const sb = sharedSendBot()!;
+    if (!opts.materialize) return { ok: true, chat: { chatRow: 0, chatId: "tel:", botId: sb.id, botUserId: BB_SHARED_BOT_USER_ID, botName: SH_BOT_NAME, expertName: "", lastAt: null, blocked: false } };
+    if (ensurePaidChat(customerId)) chat = shLatestChat(customerId);
+  }
   if (!chat) return { ok: false, error: "unreachable", message: SH_FAIL.unreachable };
   // t1004: with the shared-bot route ON every send leaves from the shared «نفیس وام» bot, so the old per-expert-bot gates do not apply
   // (a past failure on an expert bot, a read-only expert bot, or another expert's bot). The send reports its own result honestly.
@@ -149,12 +155,20 @@ export function shFailReasonFa(code: string | null | undefined): string {
   if (c === "bot_off" || c === "no_send" || c === "token_missing" || c === "token_rejected") return SH_FAIL.bot_off;
   if (c === "forbidden" || c === "blocked" || c === "bot_blocked" || c === "user_deactivated") return SH_FAIL.forbidden;
   if (c === "rate_limited") return SH_FAIL.rate_limited;
+  // t1007: paid business send (Safir) outcomes
+  if (c === "not_bale_user") return "این شماره در بله حساب ندارد؛ پیام نرفت و هزینه‌ای ثبت نشد.";
+  if (c === "payment_required") return "اعتبار حساب کسب‌وکار بله تمام شده؛ مدیر باید پنل کسب‌وکار بله را شارژ کند.";
+  if (c === "paid_cap") return "سقف روزانهٔ پیام پولی بله پر شده؛ فردا دوباره امتحان کنید.";
+  if (c === "invalid_phone" || c === "no_phone") return "شمارهٔ موبایل این مشتری برای بله معتبر نیست.";
+  if (c === "contact_limit") return "ربات نفیس وام به سقف تعداد مخاطب در بله رسیده است.";
+  if (c === "paid_text_only") return "برای مشتری‌ای که ربات را شروع نکرده فقط پیام متنی می‌رود، نه فایل.";
+  if (c === "paid_key_rejected" || c === "paid_off") return "ارسال پولی بله آماده نیست (کلید سفیر یا تنظیمات).";
   if (c === "file_too_big" || c === "file_missing" || c === "too_big") return SH_FAIL.file_too_big;
   return SH_FAIL.generic;
 }
 export function shRetryable(code: string | null | undefined): boolean {
   const c = String(code ?? "");
-  return c === "rate_limited" || c === "bot_off" || c === "no_send" || c === "token_missing" || c === "network";
+  return c === "rate_limited" || c === "bot_off" || c === "no_send" || c === "token_missing" || c === "network" || c === "paid_cap" || c === "payment_required";
 }
 
 export function shRecentSend(customerId: number, messageId: number, now = new Date()): boolean {
@@ -397,7 +411,7 @@ const SKIP_LABEL: Record<ShRedirectSkip["reason"], string> = {
 function alreadyOnNafis(): Set<number> {
   const ids = queryRows<{ customer_id: number }>(
     `SELECT DISTINCT c.customer_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id
-      WHERE c.customer_id IS NOT NULL AND b.user_id=?`, [BB_SHARED_BOT_USER_ID]);
+      WHERE c.customer_id IS NOT NULL AND b.user_id=? AND c.chat_id NOT LIKE 'tel:%'`, [BB_SHARED_BOT_USER_ID]); // t1007: a paid-phone placeholder is not «on Nafis»
   return new Set(ids.map((r) => Number(r.customer_id)));
 }
 function alreadyRedirected(): Set<number> {
@@ -450,7 +464,7 @@ export function shBuildRedirectPreview(): ShRedirectPreview {
       WHERE c.customer_id IS NOT NULL AND b.user_id<>?
         AND c.id = (
           SELECT c2.id FROM bale_bot_chats c2 JOIN bale_bots b2 ON b2.id=c2.bot_id
-           WHERE c2.customer_id=c.customer_id
+           WHERE c2.customer_id=c.customer_id AND c2.chat_id NOT LIKE 'tel:%'
            ORDER BY COALESCE(c2.last_at,'') DESC, c2.id DESC LIMIT 1
         )`, [BB_SHARED_BOT_USER_ID]);
   const skippedMap: Record<ShRedirectSkip["reason"], number> = { already_on_nafis: 0, blocked: 0 };
@@ -596,7 +610,7 @@ export function shRetrySend(u: AuthUser, sendId: number) {
     throw new ShError(409, "not_retryable", "این پیام برای تلاش دوباره نیست.");
   }
   if (!shSendOn()) throw new ShError(409, "send_disabled", "ارسال واقعی خاموش است.");
-  const gate = shSendGate(u, Number(s.customer_id));
+  const gate = shSendGate(u, Number(s.customer_id), { materialize: true });
   if (!gate.ok) throw new ShError(409, gate.error, gate.message);
   executeChanges("UPDATE sh_sends SET status='queued', fail_reason=NULL, retryable=0, out_msg_id=NULL, chat_row=?, bot_id=? WHERE id=?",
     [gate.chat.chatRow, gate.chat.botId, sendId]);

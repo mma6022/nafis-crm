@@ -21,7 +21,7 @@ function onceReady(d: Data) { return Boolean(d.isSuperAdmin && d.connect?.tokenS
 export function BotsTab({ toast }: { toast: (t: string) => void }) {
   const q = useQuery<Data>({ queryKey: ['sh-bots'], queryFn: () => shApi('/bots'), retry: false });
   const [add, setAdd] = useState(false); const [redir, setRedir] = useState(false); const [err, setErr] = useState('');
-  const [conn, setConn] = useState(false); const [campaign, setCampaign] = useState(false);
+  const [conn, setConn] = useState(false); const [campaign, setCampaign] = useState(false); const [paid, setPaid] = useState(false);
   const [mig, setMig] = useState<Legacy | null>(null);
   const [del, setDel] = useState<Bot | null>(null); const [editB, setEditB] = useState<Bot | null>(null);
   const act = async (fn: () => Promise<unknown>, ok: string) => { setErr(''); try { await fn(); await q.refetch(); toast(ok); } catch (e) { setErr(messageError(e)); } };
@@ -38,7 +38,8 @@ export function BotsTab({ toast }: { toast: (t: string) => void }) {
         <div className="sh-row sh-wrap"><Link href={`/social-hub/bots/${b.id}/access`} className="sh-btn pri sh-sp" data-testid={`sh-bot-access-${b.id}`}>دسترسی‌ها</Link>
           {b.unified && b.network === 'bale' ? <>
             <button type="button" className="sh-btn sec" disabled={!d.connectEnabled} onClick={() => d.connectEnabled && setConn(true)} data-testid="sh-bot-connect">{d.connect?.tokenSaved ? 'ویرایش ربات' : 'اتصال ربات'}</button>
-            {d.connect?.tokenSaved ? <button type="button" className="sh-btn sh-del" disabled={!d.connectEnabled} onClick={() => d.connectEnabled && setDel(b)} data-testid="sh-bot-delete"><Trash2 aria-hidden="true" />حذف ربات</button> : null}</>
+            {d.connect?.tokenSaved ? <button type="button" className="sh-btn sh-del" disabled={!d.connectEnabled} onClick={() => d.connectEnabled && setDel(b)} data-testid="sh-bot-delete"><Trash2 aria-hidden="true" />حذف ربات</button> : null}
+            {d.isSuperAdmin && d.connect?.tokenSaved ? <button type="button" className="sh-btn sec" onClick={() => setPaid(true)} data-testid="sh-paid-open">ارسال پولی (سفیر)</button> : null}</>
             : <>
               <button type="button" className="sh-btn sec" onClick={() => setEditB(b)} data-testid={`sh-bot-edit-${b.id}`}>ویرایش ربات</button>
               <button type="button" className="sh-btn sh-del" onClick={() => setDel(b)} data-testid={`sh-bot-delete-${b.id}`}><Trash2 aria-hidden="true" />حذف ربات</button></>}</div>
@@ -76,6 +77,7 @@ export function BotsTab({ toast }: { toast: (t: string) => void }) {
     {del ? <DeleteBotWizard bot={del} username={d.connect?.username ?? null} onClose={() => setDel(null)} onDone={() => { setDel(null); void q.refetch(); toast('ربات حذف شد.'); }} /> : null}
     {editB ? <EditBotWizard bot={editB} onClose={() => setEditB(null)} onSaved={() => { setEditB(null); void q.refetch(); toast('ذخیره شد.'); }} /> : null}
     {campaign ? <RedirectWizard onClose={() => setCampaign(false)} toast={toast} /> : null}
+    {paid ? <PaidSendWizard onClose={() => setPaid(false)} toast={toast} /> : null}
   </>;
 }
 function RedirectEditor({ text, onClose, onSaved }: { text: string; onClose: () => void; onSaved: () => void }) {
@@ -153,4 +155,31 @@ function EditBotWizard({ bot, onClose, onSaved }: { bot: Bot; onClose: () => voi
     <div className="sh-stack"><label className="sh-frow"><span className="sh-lbl">نشانی ربات در {bot.networkLabel} (اختیاری)</span>
       <div className="sh-fld"><input dir="ltr" value={handle} maxLength={64} onChange={(e) => setHandle(e.target.value)} placeholder="@nafisvambot" data-testid="sh-bot-edit-handle" /></div></label>
       {err ? <p className="sh-err" role="alert">{err}</p> : null}</div></Wizard>;
+}
+
+/* t1007: paid Bale business send («سفیر»). Super-admin only. The key is write-only (masked field, never shown back). */
+type PaidStatus = { flagOn: boolean; keySaved: boolean; keyUpdatedAt: string | null; dailyCap: number; attemptsToday: number; sharedBotReady: boolean; botIdKnown: boolean; available: boolean };
+function PaidSendWizard({ onClose, toast }: { onClose: () => void; toast: (m: string) => void }) {
+  const q = useQuery<PaidStatus>({ queryKey: ['sh-paid'], queryFn: () => shApi('/paid-send'), retry: false });
+  const [key, setKey] = useState(''); const [cap, setCap] = useState<string>(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const save = async () => { setBusy(true); setErr('');
+    try { const body: Record<string, unknown> = {}; if (key) body.key = key; if (cap !== '') body.dailyCap = Number(cap);
+      await shApi('/paid-send', 'PUT', body); setKey(''); setCap(''); await q.refetch(); toast('ذخیره شد.'); }
+    catch (e) { setErr(messageError(e)); } finally { setBusy(false); } };
+  const st = q.data;
+  return <Wizard title="ارسال پولی بله (سفیر)" short onClose={onClose} testId="sh-paid"
+    foot={<><button type="button" className="sh-btn pri" disabled={busy || (!key && cap === '')} onClick={() => void save()} data-testid="sh-paid-save">ذخیره</button>
+      <button type="button" className="sh-btn ghost" onClick={onClose}>بستن</button></>}>
+    <div className="sh-stack">
+      <p className="sh-sub" style={{ margin: 0 }}>برای مشتری‌ای که هیچ ربات بله‌ای را شروع نکرده، پیام متنی از ربات نفیس وام به شمارهٔ موبایلش می‌رود و هزینه از اعتبار پنل کسب‌وکار بله کم می‌شود.</p>
+      {st ? <div className="sh-row sh-wrap">
+        <span className={`sh-chip ${st.keySaved ? 'ok' : ''}`} data-testid="sh-paid-key">{st.keySaved ? 'کلید سفیر ذخیره شده' : 'کلید سفیر ذخیره نشده'}</span>
+        <span className={`sh-chip ${st.flagOn ? 'ok' : ''}`}>{st.flagOn ? 'روشن' : 'خاموش'}</span>
+        <span className="sh-chip" data-testid="sh-paid-cap">امروز {fa(st.attemptsToday)} از {fa(st.dailyCap)}</span></div> : null}
+      <label className="sh-frow"><span className="sh-lbl">{st?.keySaved ? 'کلید سفیر جدید (Api Access Key)' : 'کلید سفیر (Api Access Key)'}</span><div className="sh-fld"><input type="password" autoComplete="off" dir="ltr" value={key} onChange={(e) => setKey(e.target.value)} data-testid="sh-paid-key-input" /></div></label>
+      {st?.keySaved ? <p className="sh-sub" style={{ margin: 0 }}>کلید فعلی نمایش داده نمی‌شود؛ کلید تازه جایگزین آن می‌شود.</p> : null}
+      <label className="sh-frow"><span className="sh-lbl">سقف روزانهٔ پیام پولی</span><div className="sh-fld"><input inputMode="numeric" dir="ltr" value={cap} placeholder={st ? String(st.dailyCap) : ''} onChange={(e) => setCap(e.target.value.replace(/[^0-9]/g, ''))} data-testid="sh-paid-cap-input" /></div></label>
+      {err ? <p className="sh-err" role="alert">{err}</p> : null}
+    </div>
+  </Wizard>;
 }

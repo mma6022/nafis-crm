@@ -25,7 +25,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { crmDb, execute, executeChanges, queryRow, queryRows, runImmediateTransaction } from "./crm-db";
 import { isSalesManagerUser, roleSql } from "./sales-manager";
-import { baleBotAad, openBotToken, type BotKeyEnv } from "./bale-bot-crypto";
+import { baleBotAad, openBotToken, sealBotToken, type BotKeyEnv } from "./bale-bot-crypto";
 import * as baleContact from "./bale-contact";
 import * as customerBale from "./customer-bale";
 import { cbMakeIdentityFn } from "./customer-bale-identity";
@@ -238,6 +238,102 @@ export function routableViaShared(m: { author_user_id?: number | null; keyboard?
   if (k.startsWith("sh_start:") || k === "contact" || k.startsWith("cb_")) return false;
   return m.author_user_id != null || k === "sh_auto";
 }
+/* t1007: paid Bale business messaging («سفیر», https://docs.bale.ai/safir) for customers who never started any bot.
+ * Flag flag.bale_business_paid_send_v1 (default OFF). Needs the organisation «Api Access Key» from the Bale business panel (business.bale.ai),
+ * stored sealed (AES-256-GCM, same key file as bot tokens) and never returned. Shared «نفیس وام» bot only. Text (+ url buttons) only.
+ * Per-day cap bale_paid.daily_cap (Tehran day, default 200 attempts). Every attempt carries request_id nafisvam-out-<id> (Safir idempotency). */
+export const BB_PAID_FLAG = "flag.bale_business_paid_send_v1";
+export const BB_PAID_CAP_KEY = "bale_paid.daily_cap";
+export const BB_PAID_CAP_DEFAULT = 200;
+export const SAFIR_SEND_URL = "https://safir.bale.ai/api/v3/send_message";
+const PAID_AAD = "bale-safir-key:1";
+let paidSchemaOk = false;
+function ensurePaidSchema() {
+  if (paidSchemaOk) return;
+  crmDb.exec(`CREATE TABLE IF NOT EXISTS bale_paid_config(id INTEGER PRIMARY KEY CHECK(id=1), key_ct TEXT, key_key_id TEXT, updated_by INTEGER, updated_at TEXT)`);
+  paidSchemaOk = true;
+}
+export const _resetPaidSchemaForTests = () => { paidSchemaOk = false; };
+export const paidRouteOn = () => setting(BB_PAID_FLAG) === "1";
+export function paidDailyCap(): number {
+  const n = Number(setting(BB_PAID_CAP_KEY)); return Number.isInteger(n) && n >= 0 && n <= 100000 ? n : BB_PAID_CAP_DEFAULT;
+}
+function paidKeyRow() { ensurePaidSchema(); return queryRow<{ key_ct: string | null; updated_at: string | null; updated_by: number | null }>("SELECT key_ct, updated_at, updated_by FROM bale_paid_config WHERE id=1"); }
+export const paidKeySaved = () => !!paidKeyRow()?.key_ct;
+function paidKey(): string | null {
+  const r = paidKeyRow(); if (!r?.key_ct) return null;
+  try { return openBotToken(envImpl(), r.key_ct, PAID_AAD).plaintext; } catch { return null; }
+}
+/** Saves (or with "" clears) the Safir key. Never logged, never returned. */
+export function savePaidKey(plain: string, userId: number | null) {
+  ensurePaidSchema();
+  const v = String(plain ?? "").trim(); const t = new Date().toISOString();
+  if (!v) { execute("INSERT INTO bale_paid_config(id,key_ct,key_key_id,updated_by,updated_at) VALUES(1,NULL,NULL,?,?) ON CONFLICT(id) DO UPDATE SET key_ct=NULL,key_key_id=NULL,updated_by=excluded.updated_by,updated_at=excluded.updated_at", [userId, t]); bbLog({ userId, action: "paid.key", outcome: "cleared" }); return; }
+  if (v.length < 8 || v.length > 512 || /\s/.test(v)) throw new Error("bad_key");
+  const sealed = sealBotToken(envImpl(), v, PAID_AAD);
+  execute("INSERT INTO bale_paid_config(id,key_ct,key_key_id,updated_by,updated_at) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET key_ct=excluded.key_ct,key_key_id=excluded.key_key_id,updated_by=excluded.updated_by,updated_at=excluded.updated_at", [sealed.value, sealed.keyId, userId, t]);
+  bbLog({ userId, action: "paid.key", outcome: "saved" });
+}
+/** Numeric Bale id of the shared bot (Safir bot_id). */
+export function sharedBotNumericId(): number | null {
+  const b = sharedSendBot(); const n = Number(b?.bot_user_id); return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+export const paidRouteAvailable = () => paidRouteOn() && !!sharedSendBot() && !!sharedBotNumericId() && paidKeySaved();
+/** 09xxxxxxxxx / 9xxxxxxxxx / 989xxxxxxxxx / +989… → 989xxxxxxxxx (Safir format); anything else → null. */
+export function safirPhone(raw: string | null | undefined): string | null {
+  const d = String(raw ?? "").replace(/[۰-۹]/g, (x) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(x))).replace(/\D/g, "");
+  const m = d.match(/^(?:0098|98|0)?(9\d{9})$/); return m ? `98${m[1]}` : null;
+}
+export function customerSafirPhone(customerId: number | null | undefined): string | null {
+  if (!customerId) return null;
+  return safirPhone(queryRow<{ phone: string | null }>("SELECT phone FROM customers WHERE id=?", [customerId])?.phone);
+}
+function tehranDayStartIso(now = Date.now()): string {
+  const off = 3.5 * 3600_000, day = 86400_000; return new Date(Math.floor((now + off) / day) * day - off).toISOString();
+}
+export const paidAttemptsToday = () => Number(queryRow<{ n: number }>("SELECT COUNT(*) n FROM bale_bot_log WHERE action='send.paid' AND outcome='attempt' AND at>=?", [tehranDayStartIso()])?.n ?? 0);
+export function paidStatus() {
+  const r = paidKeyRow();
+  return { flagOn: paidRouteOn(), keySaved: !!r?.key_ct, keyUpdatedAt: r?.updated_at ?? null, dailyCap: paidDailyCap(), attemptsToday: paidAttemptsToday(),
+    sharedBotReady: !!sharedSendBot(), botIdKnown: !!sharedBotNumericId(), available: paidRouteAvailable() };
+}
+/** Placeholder chat row on the shared bot for a customer with no Bale chat yet (chat_id "tel:c<customerId>", no phone stored there). */
+export function ensurePaidChat(customerId: number): { chatRow: number; botId: number } | null {
+  const b = sharedSendBot(); if (!b) return null;
+  const cid = `tel:c${customerId}`;
+  const ex = queryRow<{ id: number }>("SELECT id FROM bale_bot_chats WHERE bot_id=? AND chat_id=?", [b.id, cid]);
+  if (ex) return { chatRow: Number(ex.id), botId: b.id };
+  const name = queryRow<{ name: string | null }>("SELECT name FROM customers WHERE id=?", [customerId])?.name ?? null;
+  const t = new Date().toISOString();
+  const id = execute("INSERT INTO bale_bot_chats(bot_id,chat_id,first_name,customer_id,link_method,linked_at,profile_checked,created_at) VALUES(?,?,?,?,'paid_phone',?,1,?)", [b.id, cid, name, customerId, t, t]);
+  bbLog({ botId: b.id, chatRow: Number(id), customerId, action: "paid.chat", outcome: "created" });
+  return { chatRow: Number(id), botId: b.id };
+}
+export const isPaidChatId = (chatId: string | null | undefined) => String(chatId ?? "").startsWith("tel:");
+const SAFIR_ERR: Record<number, string> = { 3: "rate_limited", 4: "paid_bad_input", 8: "invalid_phone", 17: "not_bale_user", 20: "payment_required", 21: "contact_limit", 2: "paid_server" };
+export type SafirResult = { ok: true; messageId: string; cost: number | null } | { ok: false; code: string; network?: boolean };
+export async function safirSend(key: string, botId: number, phone: string, text: string, markup: Record<string, unknown> | null, requestId: string): Promise<SafirResult> {
+  const message: Record<string, unknown> = { text }; if (markup) message.reply_markup = markup;
+  try {
+    const r = await fetchImpl(SAFIR_SEND_URL, { method: "POST", signal: AbortSignal.timeout(20_000), headers: { "api-access-key": key, "content-type": "application/json" },
+      body: JSON.stringify({ request_id: requestId, bot_id: botId, phone_number: phone, message_data: { message } }) } as any);
+    let j: any = null; try { j = await r.json(); } catch { j = null; }
+    const e = Array.isArray(j?.error_data) && j.error_data.length ? j.error_data[0] : (j?.error && typeof j.error === "object" ? j.error : null);
+    if (r.ok && j?.message_id && !e) {
+      const c = Number(j.cost ?? j.price ?? j.amount); return { ok: true, messageId: String(j.message_id), cost: Number.isFinite(c) ? c : null };
+    }
+    if (r.status === 401 || r.status === 403) return { ok: false, code: "paid_key_rejected" };
+    if (r.status === 429) return { ok: false, code: "rate_limited" };
+    return { ok: false, code: (e && SAFIR_ERR[Number(e.code)]) || `paid_http_${r.status}` };
+  } catch { return { ok: false, code: "network", network: true }; }
+}
+/** Safir only takes inline url / web_app / copy_text buttons: keep a markup only when every button is one of those. */
+function paidMarkup(mk: any): Record<string, unknown> | null {
+  const rows = mk?.inline_keyboard; if (!Array.isArray(rows) || !rows.length) return null;
+  const ok = rows.every((r: any) => Array.isArray(r) && r.every((b: any) => b && typeof b.text === "string" && (b.url || b.web_app || b.copy_text)));
+  return ok ? { inline_keyboard: rows.map((r: any[]) => r.map((b) => ({ text: b.text, ...(b.url ? { url: b.url } : b.web_app ? { web_app: b.web_app } : { copy_text: b.copy_text }) }))) } : null;
+}
+
 /** v1.3: an expert set to «ربات مشترک» in «مدیریت فروش» keeps the token but the own bot is paused (no poll, no send). No hook → never paused. */
 let botPausedHook: ((b: { id: number; user_id: number }) => boolean) | null = null;
 export const setBotPausedHook = (h: typeof botPausedHook) => { botPausedHook = h; };
@@ -387,10 +483,42 @@ const ERR_CODE = (r: Extract<ApiResult, { ok: false }>) => r.network ? "network"
 
 /** One attempt for one queued message. 429 → stays «sending» with retry_at; other errors → failed. */
 export async function attemptSend(msgId: number): Promise<void> {
-  const m = queryRow<any>("SELECT m.*, c.chat_id, c.bot_id FROM bale_bot_messages m JOIN bale_bot_chats c ON c.id=m.chat_row WHERE m.id=? AND m.dir='out' AND m.status='sending'", [msgId]);
+  const m = queryRow<any>("SELECT m.*, c.chat_id, c.bot_id, c.customer_id chat_customer_id FROM bale_bot_messages m JOIN bale_bot_chats c ON c.id=m.chat_row WHERE m.id=? AND m.dir='out' AND m.status='sending'", [msgId]);
   if (!m) return;
   const own = botById(m.bot_id);
   const fail = (code: string) => { executeChanges("UPDATE bale_bot_messages SET status='failed', error_code=?, retry_at=NULL WHERE id=?", [code, m.id]); bbLog({ botId: m.bot_id, chatRow: m.chat_row, action: "send", outcome: "failed", detail: { code } }); shSendHooks?.shOnOutboxSettled(m.id, "failed", code); };
+  const markupOf = () => {
+    if (m.keyboard === "contact") return null;
+    const sr = signReminder.srReplyMarkup(m.keyboard);
+    let mk = sr ?? customerBale.cbReplyMarkup(m.keyboard);
+    if (!mk && m.keyboard && shSendHooks) mk = shSendHooks.shReplyMarkup(m.keyboard) ?? mk;
+    return mk ?? null;
+  };
+  // t1007: paid business send by phone number (Safir). Returns true when it settled the row (sent / failed / rescheduled).
+  const paidSend = async (reason: string): Promise<boolean> => {
+    if (!paidRouteAvailable() || !routableViaShared(m)) return false; // only expert-initiated rows ever pay; bot-conversation / contact-ask rows never do
+    const sb = sharedSendBot()!; const botNum = sharedBotNumericId(); const key = paidKey();
+    if (!botNum || !key) return false;
+    if (m.kind !== "text" || !m.text) { fail("paid_text_only"); return true; }
+    const phone = customerSafirPhone(m.chat_customer_id); if (!phone) { fail("no_phone"); return true; }
+    if (paidAttemptsToday() >= paidDailyCap()) { bbLog({ botId: sb.id, chatRow: m.chat_row, action: "send.paid", outcome: "cap", detail: { cap: paidDailyCap() } }); fail("paid_cap"); return true; }
+    bbLog({ userId: m.author_user_id, botId: sb.id, chatRow: m.chat_row, customerId: m.chat_customer_id, action: "send.paid", outcome: "attempt", detail: { reason } });
+    executeChanges("UPDATE bale_bot_messages SET tries=tries+1 WHERE id=?", [m.id]);
+    const pr = await safirSend(key, botNum, phone, m.text, paidMarkup(markupOf()), `nafisvam-out-${m.id}`);
+    if (pr.ok) {
+      executeChanges("UPDATE bale_bot_messages SET status='sent', bale_message_id=NULL, sent_at=?, error_code=NULL, retry_at=NULL WHERE id=?", [now(), m.id]);
+      bbLog({ userId: m.author_user_id, botId: sb.id, chatRow: m.chat_row, customerId: m.chat_customer_id, action: "send", outcome: "sent", detail: { kind: m.kind, via: "business_paid", safirId: pr.messageId, cost: pr.cost } });
+      shSendHooks?.shOnOutboxSettled(m.id, "sent", null);
+      return true;
+    }
+    if (pr.code === "rate_limited" || pr.network) {
+      executeChanges("UPDATE bale_bot_messages SET error_code=?, retry_at=? WHERE id=?", [pr.code, new Date(Date.now() + 60_000).toISOString(), m.id]);
+      bbLog({ botId: sb.id, chatRow: m.chat_row, action: "send.paid", outcome: pr.code }); return true;
+    }
+    bbLog({ botId: sb.id, chatRow: m.chat_row, action: "send.paid", outcome: "failed", detail: { code: pr.code } });
+    fail(pr.code); return true;
+  };
+  if (isPaidChatId(m.chat_id)) { if (await paidSend("no_chat")) return; return fail("paid_off"); }
   const ownOk = !!own && botLive(own) && botSends(own);
   const shared = own && !isSharedCustomerBot(own) && sharedRouteOn() && routableViaShared(m) ? sharedSendBot() : undefined;
   const sharedToken = shared ? botToken(shared) : null;
@@ -448,6 +576,8 @@ export async function attemptSend(msgId: number): Promise<void> {
     return;
   }
   if (r.code === 401 || r.code === 404) markTokenRejected(bot!);
+  // t1007: the bot could not reach this user (not started / blocked) → paid business send by the customer's mobile, shared bot only.
+  if ((r.code === 403 || r.code === 400) && await paidSend(`bot_${r.code}`)) return;
   fail(ERR_CODE(r));
 }
 export function markTokenRejected(bot: BotRow) {
