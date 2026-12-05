@@ -8,7 +8,8 @@ import {
   shBuildRedirectPreview, shConnectView, shIsSuperAdmin, shParseCount, shRedirectCampaignDone, shRedirectDisabledReason, shRedirectReadyForStart, shRedirectStatus,
   shRetrySend, shDisconnectUnified, shSaveConnectToken, shStartRedirect, shStopRedirect, shTestConnectToken, shTestSavedToken,
 } from "../lib/social-hub-send";
-import { queryRow } from "../lib/crm-db";
+import { execute, queryRow } from "../lib/crm-db";
+import { BB_PAID_CAP_KEY, bbLog, paidStatus, savePaidKey } from "../lib/bale-bot";
 import { requireAuth, getAuthenticatedUser, type AuthUser } from "../lib/auth";
 import { elCustomerAccess, elFlagOn, elTarget } from "../lib/expert-lockdown";
 import { smcCanViewCustomer, smcCanEditCustomer } from "../lib/smc-access-scope";
@@ -139,6 +140,23 @@ router.get("/social-hub/redirect/status", requireAuth, user, hubOn, superAdm, (_
 void shParseCount;
 
 /* -- unknown caller → existing customer -- */
+/* t1007: paid Bale business send (Safir). Super-admin only. The key is write-only: GET never returns it, only keySaved. */
+router.get("/social-hub/paid-send", requireAuth, user, hubOn, superAdm, (_q, res) => run(res, () => paidStatus()));
+router.put("/social-hub/paid-send", requireAuth, user, hubOn, superAdm, express.json({ limit: "4kb" }), (req, res) => run(res, () => {
+  const b = req.body ?? {};
+  if (typeof b.key === "string" || b.clearKey === true) {
+    try { savePaidKey(b.clearKey === true ? "" : b.key, me(res).id); }
+    catch { throw new ShError(400, "bad_key", "کلید سفیر معتبر نیست (بدون فاصله، دست‌کم ۸ نویسه)."); }
+  }
+  if (b.dailyCap !== undefined) {
+    const n = Number(b.dailyCap);
+    if (!Number.isInteger(n) || n < 0 || n > 100000) throw new ShError(400, "bad_cap", "سقف روزانه باید عددی بین ۰ و ۱۰۰۰۰۰ باشد.");
+    execute("INSERT INTO call_queue_settings(key,value,updated_by,updated_at) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+      [BB_PAID_CAP_KEY, String(n), me(res).id, new Date().toISOString()]);
+    bbLog({ userId: me(res).id, action: "paid.cap", outcome: "saved", detail: { cap: n } });
+  }
+  return paidStatus();
+}));
 router.get("/social-hub/phone-attach/search", requireAuth, user, phoneOn, staff, (req, res) => run(res, () => ({ rows: shPhoneSearch(me(res), req.query.q) })));
 router.post("/social-hub/phone-attach", requireAuth, user, phoneOn, staff, express.json({ limit: "2kb" }), (req, res) => {
   const u = me(res); if (!u.permissions.includes("customers.update")) { fail(res, 403, "forbidden"); return; }

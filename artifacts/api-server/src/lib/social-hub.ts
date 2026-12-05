@@ -591,7 +591,7 @@ export function shSend(u: AuthUser, customerId: number, body: any, now = new Dat
     if (!r || (planId != null && r.plan_id != null && Number(r.plan_id) !== planId)) throw new ShError(400, "bad_doc", "فایل انتخاب‌شده معتبر نیست.", { field: "docIds" });
     if (Number(r.size_bytes) > maxFile) throw new ShError(409, "file_too_big", "حجم فایل برای ارسال در بله زیاد است.", { field: "docIds" });
   }
-  const gate = requireSend().shSendGate(u, customerId);
+  const gate = requireSend().shSendGate(u, customerId, { materialize: true });
   if (!gate.ok) throw new ShError(409, gate.error, gate.message, { botLink: shBotLink(), expertName: gate.expertName ?? null });
   if (requireSend().shRecentSend(customerId, Number(msg.id), now)) throw new ShError(409, "recent", "همین الان فرستاده شد؛ ارسال دوباره بعد از ۱۰ دقیقه.");
   const c = queryRow<{ name: string }>("SELECT name FROM customers WHERE id=?", [customerId]);

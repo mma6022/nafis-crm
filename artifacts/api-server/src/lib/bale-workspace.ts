@@ -321,7 +321,7 @@ export function parseAudience(raw: unknown): Audience {
 export function audienceChats(a: Audience): BwsChat[] {
   const rows = queryRows<BwsChat & { has_in: number }>(`SELECT c.id,c.bot_id,c.chat_id,c.customer_id,c.first_name,c.last_name,c.username,c.last_at,b.user_id owner_id,
       EXISTS(SELECT 1 FROM bale_bot_messages m WHERE m.chat_row=c.id AND m.dir='in') has_in
-    FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE b.user_id NOT IN (${[BWS_GHASEMI_USER_ID, ...BWS_NEVER_USER_IDS].join(",")}) ORDER BY c.id`);
+    FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE b.user_id NOT IN (${[BWS_GHASEMI_USER_ID, ...BWS_NEVER_USER_IDS].join(",")}) AND c.chat_id NOT LIKE 'tel:%' ORDER BY c.id`); // t1007: bulk scenarios never reach paid-phone placeholders
   const sendable = new Map<number, boolean>();
   return rows.filter(c => {
     if (!sendable.has(c.bot_id)) sendable.set(c.bot_id, bwsBotSendable(c.bot_id));
