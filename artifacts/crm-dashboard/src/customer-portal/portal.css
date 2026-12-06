@@ -11,7 +11,7 @@
   min-height: 100dvh;
   background: var(--cp-paper);
   color: var(--cp-ink);
-  font-family: Estedad, sans-serif;
+  font-family: Vazirmatn, Tahoma, "Segoe UI", system-ui, sans-serif;
   direction: rtl;
   line-height: 1.85;
 }
@@ -225,7 +225,7 @@
 .cp-tx-amt { font-size: 13px; white-space: nowrap; direction: ltr; } .cp-tx-amt.in { color: #286047; } .cp-tx-amt.out { color: #8a3a30; }
 .cp-ledger-foot { display: grid; justify-items: center; padding-top: 12px; min-height: 12px; }
 .cp-sheet-overlay { position: fixed; inset: 0; background: #102346b8; z-index: 100; }
-.cp-sheet { position: fixed; z-index: 101; inset: auto 0 0 0; max-width: 520px; margin-inline: auto; max-height: 90dvh; overflow-y: auto; background: var(--cp-surface); color: var(--cp-ink); border-radius: 22px 22px 0 0; padding: 10px 20px calc(22px + env(safe-area-inset-bottom)); box-shadow: 0 -20px 60px #101d3860; font-family: Estedad, sans-serif; line-height: 1.85; }
+.cp-sheet { position: fixed; z-index: 101; inset: auto 0 0 0; max-width: 520px; margin-inline: auto; max-height: 90dvh; overflow-y: auto; background: var(--cp-surface); color: var(--cp-ink); border-radius: 22px 22px 0 0; padding: 10px 20px calc(22px + env(safe-area-inset-bottom)); box-shadow: 0 -20px 60px #101d3860; font-family: Vazirmatn, Tahoma, "Segoe UI", system-ui, sans-serif; line-height: 1.85; }
 .cp-sheet * { box-sizing: border-box; } .cp-sheet button, .cp-sheet input { font: inherit; }
 .cp-sheet:focus { outline: none; } .cp-sheet :focus-visible { outline: 3px solid var(--cp-gold); outline-offset: 3px; }
 .cp-sheet-grip { width: 42px; height: 4px; border-radius: 4px; background: var(--cp-line); margin: 0 auto 12px; }

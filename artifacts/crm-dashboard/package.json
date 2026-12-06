@@ -49,7 +49,8 @@
     "test:t992-bale-enter-send": "node --experimental-strip-types scripts/t992-bale-enter-send-fixture.mjs",
     "test:t1017-inbox-filter-persist": "node --experimental-strip-types scripts/t1017-inbox-filter-persist-fixture.mjs",
     "test:t1022-merge-bb-chat-after": "node --experimental-strip-types scripts/t1022-merge-bb-chat-after-fixture.mjs",
-    "test:t1026-fonts-menu": "node scripts/t1026-fonts-menu-fixture.mjs"
+    "test:t1026-fonts-menu": "node scripts/t1026-fonts-menu-fixture.mjs",
+    "test:t1032-portal-font": "node scripts/t1032-portal-font-fixture.mjs"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",
