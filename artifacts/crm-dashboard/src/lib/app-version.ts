@@ -39,6 +39,22 @@ function reloadOnce(reason: string, servedEntry: string) {
   return true;
 }
 
+/** t1026: height of the fixed bottom bar (phone tab bar / hamburger bar / desktop dock), so the update banner sits ABOVE it.
+ *  The banner used to sit at bottom:12px over that bar and swallowed every tap on the hamburger («منو») / «بیشتر». */
+function bottomBarInset(): number {
+  const vh = window.innerHeight;
+  let inset = 0;
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>('.ss-tb, .ss-dock, .app-sidebar, .mobile-nav-items'))) {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const r = el.getBoundingClientRect();
+    // only a bar docked to the bottom edge (not the desktop side column)
+    if (r.height <= 0 || r.height > 160 || r.top < vh / 2 || r.bottom < vh - 40) continue;
+    inset = Math.max(inset, Math.round(vh - r.top));
+  }
+  return inset;
+}
+
 function showBanner(servedEntry: string) {
   if (document.getElementById('app-update-banner')) return;
   const bar = document.createElement('div');
@@ -46,9 +62,11 @@ function showBanner(servedEntry: string) {
   bar.setAttribute('role', 'status');
   bar.setAttribute('dir', 'rtl');
   bar.dataset.testid = 'app-update-banner';
-  bar.style.cssText = 'position:fixed;inset-inline:12px;bottom:12px;z-index:2147483000;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:#0f172a;color:#fff;font:500 13px/1.7 Vazirmatn,Tahoma,sans-serif;box-shadow:0 8px 24px rgba(15,23,42,.25);max-width:560px;margin-inline:auto';
+  bar.style.cssText = 'position:fixed;inset-inline:12px;bottom:12px;z-index:2147483000;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 12px;border-radius:12px;background:#0f172a;color:#fff;font:500 12.5px/1.6 Vazirmatn,Tahoma,sans-serif;box-shadow:0 8px 24px rgba(15,23,42,.25);max-width:560px;margin-inline:auto';
   const text = document.createElement('span');
-  text.textContent = 'نسخهٔ جدید پنل منتشر شده است. برای استفاده از آخرین تغییرات، صفحه را تازه کنید.';
+  const phoneW = window.innerWidth < 500; // phone: one short line next to the button, so it never grows into a tall card above the nav
+  text.textContent = phoneW ? 'نسخهٔ جدید پنل منتشر شد.' : 'نسخهٔ جدید پنل منتشر شده است. برای استفاده از آخرین تغییرات، صفحه را تازه کنید.';
+  if (phoneW) bar.style.flexWrap = 'nowrap';
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset.testid = 'button-app-update-reload';
@@ -57,6 +75,14 @@ function showBanner(servedEntry: string) {
   button.addEventListener('click', () => { try { sessionStorage.setItem(RELOAD_GUARD_KEY, servedEntry); } catch { /* ignore */ } window.location.reload(); });
   bar.append(text, button);
   document.body.appendChild(bar);
+  // Keep it clear of the bottom bar, and out of the way while the hamburger drawer / a dialog is open.
+  const place = () => {
+    bar.style.bottom = `${bottomBarInset() + 12}px`;
+    bar.style.display = (document.body.classList.contains('nf-drawer-open') || formOrDialogOpen()) ? 'none' : 'flex';
+  };
+  place();
+  window.addEventListener('resize', place);
+  window.setInterval(place, 800);
 }
 
 export function startAppVersionWatch() {
