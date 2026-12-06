@@ -48,7 +48,8 @@
     "test:t984-bale-fullheight": "node --experimental-strip-types scripts/t984-bale-fullheight-ui-fixture.mjs",
     "test:t992-bale-enter-send": "node --experimental-strip-types scripts/t992-bale-enter-send-fixture.mjs",
     "test:t1017-inbox-filter-persist": "node --experimental-strip-types scripts/t1017-inbox-filter-persist-fixture.mjs",
-    "test:t1022-merge-bb-chat-after": "node --experimental-strip-types scripts/t1022-merge-bb-chat-after-fixture.mjs"
+    "test:t1022-merge-bb-chat-after": "node --experimental-strip-types scripts/t1022-merge-bb-chat-after-fixture.mjs",
+    "test:t1026-fonts-menu": "node scripts/t1026-fonts-menu-fixture.mjs"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",

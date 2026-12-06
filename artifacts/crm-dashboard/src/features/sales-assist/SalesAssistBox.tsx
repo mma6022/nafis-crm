@@ -106,11 +106,13 @@ export function SalesAssistBox({ user, onCall }: { user: User; onCall: (customer
         <div className="meta">{meta}</div>
         {!loading && data?.p1Quota && data.p1Quota.quota > 0 ? <div className="sa-q" data-testid="sales-assist-p1-quota">سهمیه‌ی امروز اولویت ۱ بی‌تماس: {data.p1Quota.remaining ? <><b>{faNum(data.p1Quota.remaining)}</b> از {faNum(data.p1Quota.quota)} مانده</> : 'تمام شد'}{data.p1Quota.red ? <span className="rd"> · {faNum(data.p1Quota.red)} نفر بیش از {faNum(data.p1Quota.redDays)} روز</span> : null}</div> : null}
       </div>
-      {isAdmin && data?.previewable.length ? <select className="sa-sel" aria-label="پیش‌نمایش کارشناس" value={previewSp ?? ''} onChange={(e) => { setSlots([]); setPreviewSp(Number(e.target.value)); }} data-testid="sales-assist-preview">
-        {data.previewable.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select> : null}
-      {isAdmin ? <Link href="/sales-assist-settings" className="sa-tg" aria-label="تنظیمات دستیار فروش" title="تنظیمات دستیار فروش" data-testid="sales-assist-settings-link"><Settings2 className="i" /></Link> : null}
-      <button type="button" className={`sa-tg${collapsed ? ' dn' : ''}`} onClick={toggle} aria-expanded={!collapsed} aria-label={collapsed ? 'باز کردن' : 'جمع کردن'} data-testid="sales-assist-toggle"><ChevronUp className="i" /></button>
+      <div className="sa-tools">
+        {isAdmin && data?.previewable.length ? <select className="sa-sel" aria-label="پیش‌نمایش کارشناس" value={previewSp ?? ''} onChange={(e) => { setSlots([]); setPreviewSp(Number(e.target.value)); }} data-testid="sales-assist-preview">
+          {data.previewable.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select> : null}
+        {isAdmin ? <Link href="/sales-assist-settings" className="sa-tg" aria-label="تنظیمات دستیار فروش" title="تنظیمات دستیار فروش" data-testid="sales-assist-settings-link"><Settings2 className="i" /></Link> : null}
+        <button type="button" className={`sa-tg${collapsed ? ' dn' : ''}`} onClick={toggle} aria-expanded={!collapsed} aria-label={collapsed ? 'باز کردن' : 'جمع کردن'} data-testid="sales-assist-toggle"><ChevronUp className="i" /></button>
+      </div>
     </div>
     {collapsed ? (items.length ? <div className="sa-col">{items.map((i) => <span key={i.customerId} className="pp"><i className={PRI[i.priority ?? 0] ?? 'p0'} />{saName(i)}</span>)}</div> : null)
       : loading ? <div className="sa-g" aria-busy="true">{[0, 1, 2].map((k) => <div key={k} className="sac ld"><span className="sk w60" /><span className="sk w40" /><span className="sk h36" /><span className="sk h46" /></div>)}</div>

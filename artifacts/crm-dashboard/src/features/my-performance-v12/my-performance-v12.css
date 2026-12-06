@@ -41,9 +41,6 @@
 
 /* عملکرد من v1.2 — قواعد صفحه، زبانه، شاخص و تماس برای آدیتیا
    همراه منبع: src/mp.css در همین بسته. */
-@font-face{font-family:Vazirmatn;font-weight:400;font-style:normal;font-display:swap;src:url("fonts/Vazirmatn-Regular.ttf") format("truetype")}
-@font-face{font-family:Vazirmatn;font-weight:600;font-style:normal;font-display:swap;src:url("fonts/Vazirmatn-SemiBold.ttf") format("truetype")}
-@font-face{font-family:Vazirmatn;font-weight:800;font-style:normal;font-display:swap;src:url("fonts/Vazirmatn-ExtraBold.ttf") format("truetype")}
 :root{
   --nf-brand-50:#EEF0FA;--nf-brand-100:#DDE1F5;--nf-brand-200:#BCC3EC;--nf-brand-400:#5E6BC4;--nf-brand-600:rgb(41,54,155);--nf-brand-700:#212C85;--nf-brand-800:#18216A;--nf-brand-900:#0B1450;
   --nf-gold-50:#FEF8EA;--nf-gold-300:#F7D27F;--nf-gold-400:#F3BD47;--nf-gold-700:#8A6212;
