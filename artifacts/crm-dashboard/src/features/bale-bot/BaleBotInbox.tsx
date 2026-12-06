@@ -14,6 +14,7 @@ import { bbFetch, BbError, useBaleBotMe, bbListTime, bbTime, bbDay, bbDayKey, bb
 import { I, Ava, Nm, Cid, Ph, Uname, Unverified, useToast, Steps, Modal, copyText, FaPhones, faPhoneString } from './ui';
 import { handleBaleComposerEnter } from './composer-enter';
 import { bbChatAfterCursor, hasBbChatPending, mergeBbChatAfter } from './merge-bb-chat-after';
+import { markBbChatReadLocal } from './mark-bb-chat-read';
 import { inboxPath, mergeStickyChats, readInboxPrefs, stickyBag, writeInboxPrefs, type InboxFilter, type InboxPrefs } from './inbox-prefs';
 import { BaleTagFilter, BaleTagSummary, BaleChatTags, TagChips, tagQuery, type TagFilterState } from '@/features/consult-tags';
 import { CustomerNameEdit } from '@/features/customer-name-edit/CustomerNameEdit';
@@ -150,6 +151,8 @@ function Inbox({ me }: { me: BbMe }) {
     });
     return () => { on = false; if (t) clearTimeout(t); unsub(); };
   }, [sel, qc]);
+  // t1029: the moment a chat opens, drop the red/unread row style locally. The GET marks it read for everyone; other viewers see it on the next list poll.
+  useEffect(() => { if (sel != null) markBbChatReadLocal(qc, sel); }, [sel, qc]);
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['bb-chats'] }); void qc.invalidateQueries({ queryKey: ['bb-chat', sel] }); void qc.invalidateQueries({ queryKey: ['bale-bot-me'] }); };
   const chat = chatQ.data?.chat ?? null;
   // Keep a just-read (or otherwise dropped) chat visible in the current filter until the expert changes it, so the row does not jump away.
@@ -571,6 +574,7 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
   const send = async () => {
     if (!canSend || sendingRef.current) return; sendingRef.current = true; setBusy(true);
     try {
+      if (!edit) markBbChatReadLocal(qc, chat.id);
       if (edit) { await bbFetch(`/bale-bot/messages/${edit.id}/edit`, { body: { text } }); toast('پیام ویرایش شد'); }
       else if (file) {
         const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/chats/${chat.id}/files`, { raw: file.f, headers: { 'Content-Type': file.f.type || 'application/octet-stream', 'x-kind': file.kind, 'x-file-name': encodeURIComponent(file.f.name), 'x-caption': encodeURIComponent(text) } });

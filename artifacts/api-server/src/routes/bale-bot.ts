@@ -353,8 +353,10 @@ export function createBaleBotRouter(): IRouter {
     const hasMore = !after && (before
       ? msgs.length === limit
       : queryRow<{ n: number }>("SELECT COUNT(*) n FROM bale_bot_messages WHERE chat_row=?", [c.id])!.n > msgs.length);
-    if (c.owner_id === u.id && c.unread) executeChanges("UPDATE bale_bot_chats SET unread=0 WHERE id=?", [c.id]); // a manager opening it does not clear the expert's badge
-    const view = chatView({ ...c, unread: c.owner_id === u.id ? 0 : c.unread }, u);
+    // t1029: anyone who can open the chat (chatFor already scoped the viewer) marks it read for everyone.
+    // Shared unread on the chat row, not per-user. A later inbound increments unread again.
+    if (c.unread) executeChanges("UPDATE bale_bot_chats SET unread=0 WHERE id=?", [c.id]);
+    const view = chatView({ ...c, unread: 0 }, u);
     const signReminder = srFlagOn() ? await srChatView(c.id, u) : null;
     res.json({ chat: { ...view, signReminder }, messages: msgs.map(m => messageView(m, c.owner_id, { hidePhone: !!view.customer?.restricted && !view.customer?.phone })), hasMore });
   });
@@ -372,7 +374,7 @@ export function createBaleBotRouter(): IRouter {
     const id = execute(`INSERT INTO bale_bot_messages(chat_row,dir,kind,text,reply_to,keyboard,file_name,mime,size,file_path,file_state,send_as,status,author_user_id,created_at,retry_at)
       VALUES(?,'out',?,?,?,?,?,?,?,?,?,?,'sending',?,?,?)`, [c.id, o.kind, o.text, o.replyTo ?? null, o.keyboard ?? null, o.file?.name ?? null, o.file?.mime ?? null, o.file?.size ?? null,
       o.file?.rel ?? null, o.file ? "stored" : null, o.file?.sendAs ?? null, u.id, t(), o.holdUntil ?? null]);
-    executeChanges("UPDATE bale_bot_chats SET last_at=?, last_preview=?, last_out=1 WHERE id=?", [t(), o.text ? o.text.replace(/\s+/g, " ").slice(0, 80) : o.kind === "photo" ? "عکس" : "فایل", c.id]);
+    executeChanges("UPDATE bale_bot_chats SET last_at=?, last_preview=?, last_out=1, unread=0 WHERE id=?", [t(), o.text ? o.text.replace(/\s+/g, " ").slice(0, 80) : o.kind === "photo" ? "عکس" : "فایل", c.id]); // t1029: a reply also marks the thread read for everyone
     const ownerId = (c as any).owner_id as number;
     bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: c.customer_id, action: "send.queue", outcome: "ok", detail: { kind: o.kind, byOwner: ownerId === u.id } });
     if (ownerId !== u.id) bbNotice(ownerId, "mgr_wrote", { chatRow: c.id, actor: u.id }); // chat_mgr: the expert is told in-app
