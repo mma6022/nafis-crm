@@ -21,6 +21,7 @@ import { AttributionReview } from "@/components/loan-applications/AttributionRev
 import { RequestDraftsQueue } from "@/components/loan-applications/RequestDraftsQueue";
 import { canUseDrafts, useDraftCounts } from "@/lib/request-drafts";
 import { PersianDatePicker } from "@/components/PersianDatePicker";
+import { jalaliValueToGregorian } from "@/lib/jalali";
 import { ConfirmDialog, Sheet, jalaliDate, relativeTime, useMinWidth } from "./customers-ui";
 import { BUSINESS_STATUS_LABELS, ACTION_ROLE_NAMES, WIZARD_DISPLAY_STEPS, WIZARD_TOTAL_STEPS, loanBusinessStatus, loanStageLabel } from "@/lib/loan-labels";
 import { clearLoanDraft, listLoanDrafts, type LoanDraft } from "@/lib/loan-draft";
@@ -206,8 +207,8 @@ export default function LoanApplications() {
     status: statusParam,
     stage: stageParam,
     planId: planFilter ? Number(planFilter) : undefined,
-    dateFrom: dateFrom || undefined,
-    dateTo: dateTo || undefined,
+    dateFrom: jalaliValueToGregorian(dateFrom),
+    dateTo: jalaliValueToGregorian(dateTo),
     actionable: actionableOnly || undefined,
     caseScope,
     mode: boardView ? "board" : "list",

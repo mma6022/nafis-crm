@@ -10,6 +10,7 @@ import { isSalesManagerUser } from "./sales-manager";
 import { smcAccessScope } from "./smc-access-scope";
 import { buildXlsx } from "./customer-segments-xlsx";
 import { tehranJalaliFileDay } from "./jalali-file-day";
+import { inTehranDayRange } from "./call-report-filters";
 
 export const SEGMENTS_FLAG = "flag.customer_segments_v1";
 export const EXPORT_AUDIT_TABLE = "customer_segment_export_log";
@@ -1130,13 +1131,11 @@ export function matchesCondition(p: Profile, c: Condition): boolean {
     return true;
   }
   if (c.op === "date_range") {
-    const t = asDate(String(raw ?? ""));
-    if (t == null) return false;
-    const min = c.min == null || c.min === "" ? null : asDate(String(c.min));
-    const max = c.max == null || c.max === "" ? null : asDate(String(c.max));
-    if (min != null && t < min) return false;
-    if (max != null && t > max + 86_400_000 - 1) return false;
-    return true;
+    const stored = String(raw ?? "");
+    if (!stored.trim()) return false;
+    const min = c.min == null || String(c.min).trim() === "" ? null : String(c.min).slice(0, 10);
+    const max = c.max == null || String(c.max).trim() === "" ? null : String(c.max).slice(0, 10);
+    return inTehranDayRange(stored, min, max);
   }
   return true;
 }

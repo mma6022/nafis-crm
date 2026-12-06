@@ -464,14 +464,19 @@ function CustomerCard({ row, columns, byKey, manager, selected, onToggle, onActi
 
 function JalaliRange({ min, max, onChange }: { min?: string; max?: string; onChange: (min: string, max: string) => void }) {
   const show = (g?: string) => {
-    const j = gregorianToJalaliValue(g || '');
+    const ymd = (g || '').trim().slice(0, 10);
+    const j = gregorianToJalaliValue(ymd);
     return j ? faDigits(j) : '';
   };
   const [from, setFrom] = useState(show(typeof min === 'string' ? min : ''));
   const [to, setTo] = useState(show(typeof max === 'string' ? max : ''));
   const commit = (a: string, b: string) => {
     setFrom(a); setTo(b);
-    onChange(jalaliValueToGregorian(a) || '', jalaliValueToGregorian(b) || '');
+    // Incomplete typing must not wipe a previously applied bound (jalaliValueToGregorian is undefined mid-date).
+    const gFrom = !a.trim() ? '' : jalaliValueToGregorian(a);
+    const gTo = !b.trim() ? '' : jalaliValueToGregorian(b);
+    if (gFrom === undefined || gTo === undefined) return;
+    onChange(gFrom, gTo);
   };
   return (
     <div className="row">

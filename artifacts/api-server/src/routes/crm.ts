@@ -1867,13 +1867,21 @@ router.get(
       filters.push(sourceFilter.sql);
       params.push(...sourceFilter.params);
     }
-    if (dateFrom) {
-      filters.push("date(c.created_at) >= date(?)");
-      params.push(dateFrom);
-    }
-    if (dateTo) {
-      filters.push("date(c.created_at) <= date(?)");
-      params.push(dateTo);
+    // Tehran calendar days, inclusive of the end day (UTC date() misses 00:00–03:29 Tehran).
+    if (dateFrom || dateTo) {
+      try {
+        const days = callReportDateBounds({ from: dateFrom, to: dateTo });
+        if (days.start) {
+          filters.push("julianday(c.created_at) >= julianday(?)");
+          params.push(days.start);
+        }
+        if (days.endExclusive) {
+          filters.push("julianday(c.created_at) < julianday(?)");
+          params.push(days.endExclusive);
+        }
+      } catch {
+        filters.push("1=0");
+      }
     }
 
     const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
