@@ -6,6 +6,7 @@ import { queryRow, queryRows, execute, executeChanges } from "../src/lib/crm-db.
 import { setBaleBotFetch, setBaleBotEnv, ensureBaleBotSchema, _resetSchemaFlagForTests, attemptSend, savePaidKey, paidStatus, paidRouteAvailable, safirPhone, BB_PAID_CAP_KEY } from "../src/lib/bale-bot.ts";
 import { sealBotToken, baleBotAad } from "../src/lib/bale-bot-crypto.ts";
 import { shSendGate, shFailReasonFa } from "../src/lib/social-hub-send.ts";
+import { ensureSocialHubSchema } from "../src/lib/social-hub.ts";
 if (!process.env.CRM_DATABASE_PATH || /\/var\/lib\/nafisvam/.test(process.env.CRM_DATABASE_PATH)) throw new Error("scratch DB only");
 process.env.BALE_BOT_WORKER = "0";
 const failures = []; const check = async (n, f) => { try { await f(); console.log("  ok ", n); } catch (e) { failures.push(n); console.error("  FAIL", n, e?.message ?? e); } };
@@ -29,7 +30,7 @@ setBaleBotFetch(async (url, init) => {
   return J({ ok: true, result: { message_id: 7000 + calls.length } });
 });
 const setFlag = (k, v) => v == null ? executeChanges("DELETE FROM call_queue_settings WHERE key=?", [k]) : execute("INSERT INTO call_queue_settings(key,value,updated_by,updated_at) VALUES(?,?,NULL,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [k, v, "2026-12-05T00:00:00Z"]);
-_resetSchemaFlagForTests(); ensureBaleBotSchema();
+_resetSchemaFlagForTests(); ensureBaleBotSchema(); ensureSocialHubSchema();
 setFlag("flag.bale_bot", "1"); setFlag("flag.bale_send_via_shared_v1", "1");
 const seal = (botId, userId, tok) => { const s = sealBotToken(ENV, tok, baleBotAad(botId, userId)); executeChanges("UPDATE bale_bots SET token_ct=?, token_key_id=?, status='on' WHERE id=?", [s.value, s.keyId, botId]); };
 const shared = queryRow("SELECT * FROM bale_bots WHERE user_id=0"); const own = queryRow("SELECT * FROM bale_bots WHERE user_id=8");
@@ -61,8 +62,42 @@ await check("real send: placeholder chat on the shared bot, paid via Safir with 
   assert.equal(lastSafir.body.phone_number, "98" + P1.slice(1)); assert.equal(lastSafir.body.bot_id, 111222333); assert.equal(lastSafir.body.request_id, `nafisvam-out-${id}`);
   assert.match(lastSent(), /"via":"business_paid"/); assert.match(lastSent(), /"cost":2500/); assert.ok(!lastSent().includes("0912")); });
 await check("second materialize reuses the same placeholder", async () => { shSendGate(admin, noChat, { materialize: true }); assert.equal(placeholders(), 1); });
-await check("existing chat: shared 403 + own 403 → paid fallback, delivered", async () => { beh.shared = "forbidden"; beh.own = "forbidden"; calls.length = 0; const id = mk(chat.id); await attemptSend(id); beh = { shared: "ok", own: "ok", safir: "ok" };
-  assert.deepEqual(calls, ["shared", "own", "safir"]); assert.equal(row(id).status, "sent"); assert.equal(lastSafir.body.phone_number, "98" + P2.slice(1)); });
+await check("existing chat: shared 403 + own 403 → real forbidden, no Safir (t1024)", async () => {
+  beh.shared = "forbidden"; beh.own = "forbidden"; calls.length = 0; const id = mk(chat.id); await attemptSend(id);
+  beh = { shared: "ok", own: "ok", safir: "ok" };
+  assert.deepEqual(calls, ["shared", "own"]); assert.equal(row(id).status, "failed"); assert.equal(row(id).error_code, "forbidden");
+  assert.match(shFailReasonFa("forbidden"), /ربات|مسدود/);
+  assert.notEqual(shFailReasonFa("forbidden"), shFailReasonFa("no_phone"));
+});
+await check("t1024: unlinked pending-typed chat with inbound + 403 → forbidden, not no_phone", async () => {
+  const cid = "910000001";
+  const chatRow = Number(execute(
+    "INSERT INTO bale_bot_chats(bot_id,chat_id,bale_user_id,pending_typed_at,contact_asked_at,created_at,profile_checked) VALUES(?,?,?,?,?,?,1)",
+    [shared.id, cid, cid, "2026-12-06T12:45:00.000Z", "2026-12-06T12:40:00.000Z", "2026-12-06T12:40:00.000Z"]));
+  execute("INSERT INTO bale_bot_messages(chat_row,dir,kind,text,created_at) VALUES(?,'in','text','typed-phone',?)", [chatRow, "2026-12-06T12:45:00.000Z"]);
+  beh.shared = "forbidden"; calls.length = 0;
+  const id = mk(chatRow);
+  await attemptSend(id);
+  beh.shared = "ok";
+  assert.ok(!calls.includes("safir"), "Safir must not run when a real chat_id exists");
+  assert.equal(row(id).status, "failed");
+  assert.equal(row(id).error_code, "forbidden");
+});
+await check("t1024: tel: placeholder retargets to the customer's existing real chat", async () => {
+  const tel = `tel:c${chat.customer_id}`;
+  let phRow = queryRow("SELECT id FROM bale_bot_chats WHERE chat_id=?", [tel]);
+  if (!phRow) {
+    const idPh = execute("INSERT INTO bale_bot_chats(bot_id,chat_id,customer_id,link_method,created_at,profile_checked) VALUES(?,?,?,'paid_phone',?,1)",
+      [shared.id, tel, chat.customer_id, "2026-12-06T00:00:00.000Z"]);
+    phRow = { id: idPh };
+  }
+  beh = { shared: "ok", own: "ok", safir: "ok" }; calls.length = 0;
+  const id = mk(phRow.id);
+  await attemptSend(id);
+  assert.ok(!calls.includes("safir"));
+  assert.ok(calls.includes("shared") || calls.includes("own"));
+  assert.equal(row(id).status, "sent");
+});
 await check("bot-conversation reply (no author) 403 → never paid", async () => { beh.own = "forbidden"; calls.length = 0; const id = mk(chat.id, { author: null }); await attemptSend(id); beh.own = "ok"; assert.deepEqual(calls, ["own"]); assert.equal(row(id).status, "failed"); });
 await check("Safir 17 NotBaleUser → honest failure with Persian reason", async () => { beh.safir = "17"; const id = mk(ph); await attemptSend(id); beh.safir = "ok"; assert.equal(row(id).error_code, "not_bale_user"); assert.match(shFailReasonFa("not_bale_user"), /حساب ندارد/); });
 await check("Safir 20 PaymentRequired → payment_required", async () => { beh.safir = "20"; const id = mk(ph); await attemptSend(id); beh.safir = "ok"; assert.equal(row(id).error_code, "payment_required"); });

@@ -319,6 +319,17 @@ export function ensurePaidChat(customerId: number): { chatRow: number; botId: nu
   return { chatRow: Number(id), botId: b.id };
 }
 export const isPaidChatId = (chatId: string | null | undefined) => String(chatId ?? "").startsWith("tel:");
+/** Real (non-tel:) Bale chat for this customer, if any. Prefers a thread that already has inbound. */
+export function liveBaleChatForCustomer(customerId: number | null | undefined): { id: number; chat_id: string; bot_id: number } | null {
+  if (!customerId) return null;
+  return queryRow<{ id: number; chat_id: string; bot_id: number }>(
+    `SELECT c.id, c.chat_id, c.bot_id FROM bale_bot_chats c
+      WHERE c.customer_id=? AND c.chat_id IS NOT NULL AND c.chat_id NOT LIKE 'tel:%' AND trim(c.chat_id) != ''
+      ORDER BY EXISTS(SELECT 1 FROM bale_bot_messages m WHERE m.chat_row=c.id AND m.dir='in') DESC,
+               COALESCE(c.last_at,'') DESC, c.id DESC LIMIT 1`,
+    [customerId]) ?? null;
+}
+
 const SAFIR_ERR: Record<number, string> = { 3: "rate_limited", 4: "paid_bad_input", 8: "invalid_phone", 17: "not_bale_user", 20: "payment_required", 21: "contact_limit", 2: "paid_server" };
 export type SafirResult = { ok: true; messageId: string; cost: number | null } | { ok: false; code: string; network?: boolean };
 export async function safirSend(key: string, botId: number, phone: string, text: string, markup: Record<string, unknown> | null, requestId: string): Promise<SafirResult> {
@@ -494,6 +505,11 @@ const ERR_CODE = (r: Extract<ApiResult, { ok: false }>) => r.network ? "network"
 export async function attemptSend(msgId: number): Promise<void> {
   const m = queryRow<any>("SELECT m.*, c.chat_id, c.bot_id, c.customer_id chat_customer_id FROM bale_bot_messages m JOIN bale_bot_chats c ON c.id=m.chat_row WHERE m.id=? AND m.dir='out' AND m.status='sending'", [msgId]);
   if (!m) return;
+  // t1024: a tel: placeholder must not stay on Safir when this customer already has a real chat.
+  if (isPaidChatId(m.chat_id)) {
+    const real = liveBaleChatForCustomer(m.chat_customer_id);
+    if (real) { m.chat_id = real.chat_id; m.bot_id = real.bot_id; }
+  }
   const own = botById(m.bot_id);
   const fail = (code: string) => { executeChanges("UPDATE bale_bot_messages SET status='failed', error_code=?, retry_at=NULL WHERE id=?", [code, m.id]); bbLog({ botId: m.bot_id, chatRow: m.chat_row, action: "send", outcome: "failed", detail: { code } }); shSendHooks?.shOnOutboxSettled(m.id, "failed", code); };
   const markupOf = () => {
@@ -585,8 +601,8 @@ export async function attemptSend(msgId: number): Promise<void> {
     return;
   }
   if (r.code === 401 || r.code === 404) markTokenRejected(bot!);
-  // t1007: the bot could not reach this user (not started / blocked) → paid business send by the customer's mobile, shared bot only.
-  if ((r.code === 403 || r.code === 400) && await paidSend(`bot_${r.code}`)) return;
+  // t1007 + t1024: Safir only when there is still no real chat (tel: already handled above).
+  // A 403/400 on a live chat_id is reported as-is (often «forbidden»), not as no_phone.
   fail(ERR_CODE(r));
 }
 export function markTokenRejected(bot: BotRow) {
@@ -623,15 +639,22 @@ export class BaleBotWorker {
   async flushOutbox(): Promise<void> {
     await customerBale.cbDrainInbound();
     if (this.sending || !bbMasterOn()) return; this.sending = true;
+    let aborted = false;
     try {
       for (;;) {
         const m = queryRow<{ id: number }>("SELECT id FROM bale_bot_messages WHERE dir='out' AND status='sending' AND (retry_at IS NULL OR retry_at<=?) ORDER BY id LIMIT 1", [now()]);
         if (!m) break;
-        try { await attemptSend(m.id); } catch { break; } // retried on the next tick
+        try { await attemptSend(m.id); } catch { aborted = true; break; } // retried on the next tick
         const still = queryRow<{ status: string; retry_at: string | null }>("SELECT status,retry_at FROM bale_bot_messages WHERE id=?", [m.id]);
         if (still?.status === "sending" && still.retry_at) continue; // rate limited: others may still go
       }
     } finally { this.sending = false; }
+    // t1022: a kick() during this flush returns early (sending lock). If a new row landed, pick it up now
+    // instead of waiting for the 10s tick. Do not tight-loop when attemptSend threw.
+    if (!aborted) {
+      const more = queryRow<{ id: number }>("SELECT id FROM bale_bot_messages WHERE dir='out' AND status='sending' AND (retry_at IS NULL OR retry_at<=?) ORDER BY id LIMIT 1", [now()]);
+      if (more) setImmediate(() => { void this.flushOutbox(); });
+    }
   }
   private poll(botId: number): Poller {
     const ctl = { stop: () => { st.running = false; }, running: true }; const st = ctl;

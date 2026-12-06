@@ -13,6 +13,7 @@ import { bbFetch, BbError, useBaleBotMe, bbListTime, bbTime, bbDay, bbDayKey, bb
   type BbMe, type BbChat, type BbChats, type BbMessage } from './api';
 import { I, Ava, Nm, Cid, Ph, Uname, Unverified, useToast, Steps, Modal, copyText, FaPhones, faPhoneString } from './ui';
 import { handleBaleComposerEnter } from './composer-enter';
+import { bbChatAfterCursor, hasBbChatPending, mergeBbChatAfter } from './merge-bb-chat-after';
 import { inboxPath, mergeStickyChats, readInboxPrefs, stickyBag, writeInboxPrefs, type InboxFilter, type InboxPrefs } from './inbox-prefs';
 import { BaleTagFilter, BaleTagSummary, BaleChatTags, TagChips, tagQuery, type TagFilterState } from '@/features/consult-tags';
 import { CustomerNameEdit } from '@/features/customer-name-edit/CustomerNameEdit';
@@ -114,22 +115,40 @@ function Inbox({ me }: { me: BbMe }) {
     staleTime: 3_000,
   });
   // perf t1021: poll only new messages (after=last id) and merge, so a 4s tick does not re-download the whole thread.
+  // t1022: if a row is still «در صف», lower after= to include that id and patch its status (sending → sent/failed).
+  // Poll faster (~1s) while any loaded row is in-flight; kick sooner when the composer appends one.
   useEffect(() => {
     if (sel == null) return;
-    const t = setInterval(() => {
-      const cur = qc.getQueryData<{ chat: BbChat; messages: BbMessage[]; hasMore?: boolean }>(['bb-chat', sel]);
-      const last = cur?.messages?.[cur.messages.length - 1]?.id;
-      if (!last) return;
-      void bbFetch<{ chat: BbChat; messages: BbMessage[]; hasMore?: boolean }>(`/bale-bot/chats/${sel}?after=${last}`).then((d) => {
-        qc.setQueryData(['bb-chat', sel], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) => {
-          if (!old) return d;
-          const seen = new Set(old.messages.map((m) => m.id));
-          const extra = d.messages.filter((m) => !seen.has(m.id));
-          return extra.length ? { chat: d.chat, messages: [...old.messages, ...extra], hasMore: old.hasMore } : { ...old, chat: d.chat };
-        });
-      }).catch(() => undefined);
-    }, 4000);
-    return () => clearInterval(t);
+    let on = true;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    let inFlight = false;
+    type Page = { chat: BbChat; messages: BbMessage[]; hasMore?: boolean };
+    const poll = () => {
+      if (!on || inFlight) return;
+      const cur = qc.getQueryData<Page>(['bb-chat', sel]);
+      const after = bbChatAfterCursor(cur?.messages ?? []);
+      if (after == null) return;
+      inFlight = true;
+      void bbFetch<Page>(`/bale-bot/chats/${sel}?after=${after}`).then((d) => {
+        if (!on) return;
+        qc.setQueryData(['bb-chat', sel], (old: Page | undefined) => mergeBbChatAfter(old, d));
+      }).catch(() => undefined).finally(() => {
+        inFlight = false;
+        if (!on) return;
+        const now = qc.getQueryData<Page>(['bb-chat', sel]);
+        t = setTimeout(poll, hasBbChatPending(now?.messages) ? 1000 : 4000);
+      });
+    };
+    t = setTimeout(poll, 400);
+    const unsub = qc.getQueryCache().subscribe((ev) => {
+      if (!on) return;
+      const key = ev.query.queryKey;
+      if (key[0] !== 'bb-chat' || key[1] !== sel) return;
+      if (!hasBbChatPending((ev.query.state.data as Page | undefined)?.messages)) return;
+      if (t) clearTimeout(t);
+      t = setTimeout(poll, 400);
+    });
+    return () => { on = false; if (t) clearTimeout(t); unsub(); };
   }, [sel, qc]);
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['bb-chats'] }); void qc.invalidateQueries({ queryKey: ['bb-chat', sel] }); void qc.invalidateQueries({ queryKey: ['bale-bot-me'] }); };
   const chat = chatQ.data?.chat ?? null;
