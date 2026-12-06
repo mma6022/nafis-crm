@@ -429,7 +429,7 @@ a.csx-primary, a.csx-ghost, a.csx-call { text-decoration: none; }
 .csx-menu .pop a.csx-mi { text-decoration: none; }
 .csx-card .more.csx-menu-inline a.csx-mi { text-decoration: none; }
 .csx-table td.act { width: 1%; white-space: nowrap; }
-/* Design had `.asg` and every `td` nowrap; with the app font (Estedad) and real names that overflows the 1280 table by ~70px, so the phone and action cell stay on one line and the salesperson may break only before «(شما)»; cell padding stays at the existing 7px (design 9px). */
+/* Design had `.asg` and every `td` nowrap; with the app font (Vazirmatn) and real names that overflows the 1280 table by ~70px, so the phone and action cell stay on one line and the salesperson may break only before «(شما)»; cell padding stays at the existing 7px (design 9px). */
 .csx-table .phone { white-space: nowrap; }
 .csx-table .asg-txt > span { display: inline-block; white-space: nowrap; }
 .csx-table .phone { font-size: 15.5px; }

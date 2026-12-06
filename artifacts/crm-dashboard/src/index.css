@@ -10,7 +10,7 @@
   place-items: center;
   padding: 24px;
   background: linear-gradient(145deg, #f5f7fb, #eaf0f6);
-  font-family: Estedad, sans-serif;
+  font-family: Vazirmatn, Tahoma, "Segoe UI", system-ui, sans-serif;
   color: #172033;
 }
 .wallet-topup-card {
@@ -191,8 +191,8 @@
   --chart-4: 8 67% 63%;
   --chart-5: 220 13% 58%;
 
-  --app-font-sans: "Estedad", sans-serif;
-  --app-font-serif: "Estedad", sans-serif;
+  --app-font-sans: "Vazirmatn", Tahoma, "Segoe UI", system-ui, sans-serif;
+  --app-font-serif: "Vazirmatn", Tahoma, "Segoe UI", system-ui, sans-serif;
   --app-font-mono: var(--app-font-sans);
   --radius: 0.75rem;
   --shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0); /*replace with H S L */
