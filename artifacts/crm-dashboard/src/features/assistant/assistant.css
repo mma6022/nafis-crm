@@ -270,3 +270,17 @@
 .mgr-nums{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin-top:6px}
 .mgr-nums small{color:var(--nf-ink-muted)}
 .mgr-al{margin:8px 0 0;padding-inline-start:18px;font-size:13px;color:#7A1F1F;display:grid;gap:2px}
+
+/* t1026: on the phone the two assistant heads covered «مشتری جدید» and the suggestion-card actions. They collapse into one FAB; a tap opens a picker. */
+.nas-head .nas-avs-merge{align-items:center}
+.nas-head .nas-merge{width:56px;height:56px;min-height:56px;display:grid;place-items:center;padding:0}
+.nas-stack{position:relative;width:56px;height:56px;pointer-events:none}
+.nas-stack .nas-av{position:absolute;width:36px;height:36px}
+.nas-stack .nas-av:nth-child(1){top:0;inset-inline-end:0;z-index:1}
+.nas-stack .nas-av:nth-child(2){bottom:0;inset-inline-start:0;z-index:2;box-shadow:0 0 0 2px #fff;border-radius:50%}
+.nas-menu{direction:rtl;background:#fff;border-radius:18px;padding:8px;display:grid;gap:4px}
+.nas-mi{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 10px;border-radius:14px;width:100%}
+.nas-mi:hover,.nas-mi:focus-visible{background:var(--nf-brand-50,#EEF0FB)}
+.nas-mi .lb{flex:1;min-width:0;font-weight:800;font-size:15px;color:var(--nf-ink,#0B1450)}
+.nas-mi .bd{min-width:22px;height:22px;border-radius:999px;background:#B91C1C;color:#fff;font-size:12px;font-weight:800;display:grid;place-items:center;padding:0 6px;flex:none}
+.nas-mi .ty{font-size:12.5px;color:var(--nf-ink-muted,#5F6B85);font-weight:700;flex:none}

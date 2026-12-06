@@ -159,9 +159,12 @@ function headBounds(w: number, h: number, phone: boolean, dndBar: boolean): Boun
   }
   const minX = s.left + EDGE; const maxX = Math.max(minX, vw - s.right - EDGE - w);
   let bottom = vh - s.bottom;
-  if (phone) { // never over the phone bottom navigation
-    const nav = document.querySelector<HTMLElement>('.mobile-nav-items'); const r = nav?.getBoundingClientRect();
-    if (r && r.height > 0 && r.top > vh / 2) bottom = Math.min(bottom, r.top);
+  if (phone) { // never over the phone bottom navigation or the page's «مشتری جدید» FAB (t1026)
+    for (const sel of ['.mobile-nav-items', '.csx-fab', '.ss-tb']) {
+      const el = document.querySelector<HTMLElement>(sel);
+      const r = el?.getBoundingClientRect();
+      if (r && r.height > 0 && r.top > vh / 2) bottom = Math.min(bottom, r.top);
+    }
   }
   const maxY = Math.max(top, bottom - EDGE - h);
   return { minX, maxX, minY: top, maxY, vw, vh, top };
@@ -449,7 +452,8 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
   const [dragging, setDragging] = useState(false);
   const [headRect, setHeadRect] = useState<DOMRect | null>(null);
   const [bTop, setBTop] = useState(EDGE);
-  const drag = useRef<{ id: number; sx: number; sy: number; ox: number; oy: number; moved: boolean; thread: number | null } | null>(null);
+  const drag = useRef<{ id: number; sx: number; sy: number; ox: number; oy: number; moved: boolean; thread: number | null; merge: boolean } | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const place = useCallback((p: HeadPos | null) => {
     const el = headRef.current; const w = el?.offsetWidth || 56; const h = el?.offsetHeight || 56;
     const b = headBounds(w, h, phone, phone && dndBarRef.current); setBTop(b.top);
@@ -520,6 +524,7 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
   const modalBox = useModalBox(!phone && overlay);
   const shown = allowed && list.length > 0;
   const hidePhone = phone && formOpen; // phone form open: the «مزاحم نشو» bar speaks for the assistant; the head never covers form buttons
+  useEffect(() => { if (hidePhone || openId != null) setPickerOpen(false); }, [hidePhone, openId]);
   useLayoutEffect(() => { if (shown && uid && !shellV2) place(loadHead(uid)); }, [shown, uid, place, list.length, dndBar, hidePhone, shellV2]);
   useEffect(() => {
     if (!shown || !uid || shellV2) return;
@@ -539,7 +544,8 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
   const onDown = (e: RPointerEvent<HTMLDivElement>) => {
     if (!pos || (e.pointerType === 'mouse' && e.button !== 0)) return;
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-thread]');
-    drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: pos.x, oy: pos.y, moved: false, thread: t ? Number(t.dataset.thread) : null };
+    const merge = Boolean((e.target as HTMLElement).closest('[data-merge]'));
+    drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: pos.x, oy: pos.y, moved: false, thread: t ? Number(t.dataset.thread) : null, merge };
     e.currentTarget.setPointerCapture(e.pointerId);
     if (e.pointerType === 'mouse') e.preventDefault(); // no text selection; focus stays where it was
   };
@@ -547,7 +553,7 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
     const d = drag.current; if (!d || d.id !== e.pointerId) return;
     const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
     if (!d.moved && Math.hypot(dx, dy) < DRAG_PX) return;
-    if (!d.moved) { d.moved = true; setDragging(true); }
+    if (!d.moved) { d.moved = true; setDragging(true); setPickerOpen(false); }
     e.preventDefault();
     const el = headRef.current!; const b = headBounds(el.offsetWidth, el.offsetHeight, phone, dndBar);
     setPos(p => ({ side: p?.side ?? 'left', x: clampN(d.ox + dx, b.minX, b.maxX), y: clampN(d.oy + dy, b.minY, b.maxY) }));
@@ -556,8 +562,9 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
     const d = drag.current; if (!d || d.id !== e.pointerId) return; drag.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     if (e.type === 'pointercancel') { setDragging(false); place(loadHead(uid)); return; }
-    if (!d.moved) { if (d.thread) tap(d.thread); return; }
+    if (!d.moved) { if (d.merge) { setPickerOpen((o) => !o); return; } if (d.thread) tap(d.thread); return; }
     setDragging(false);
+    setPickerOpen(false);
     const el = headRef.current!; const b = headBounds(el.offsetWidth, el.offsetHeight, phone, dndBar);
     const x = clampN(d.ox + e.clientX - d.sx, b.minX, b.maxX); const y = clampN(d.oy + e.clientY - d.sy, b.minY, b.maxY);
     const p: HeadPos = { side: x + el.offsetWidth / 2 < b.vw / 2 ? 'left' : 'right', y };
@@ -570,6 +577,19 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
     const p = { ...m[e.key], y: clampN(m[e.key].y, b.minY, b.maxY) }; saveHead(uid, p); place(p);
   };
 
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') setPickerOpen(false); };
+    const onPtr = (e: PointerEvent) => {
+      const n = e.target as Node;
+      if (headRef.current?.contains(n)) return;
+      if ((e.target as HTMLElement).closest?.('[data-testid="assistant-menu"]')) return;
+      setPickerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPtr);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('pointerdown', onPtr); };
+  }, [pickerOpen]);
   // AR30 «سؤال از کارشناس» popup: only Bale-eligible experts (never 29/trainees); shown even when no dock assistant is listed.
   const askPop = uid && baleCanConnect(user) ? <AskExpertPopup uid={uid} /> : null;
   if (!shown) return askPop;
@@ -588,7 +608,21 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
         <button type="button" className="open" onClick={() => { setOpenId(bubble!.threadId); setBubble(null); }}>باز کردن گفتگو</button>
       </div> : typingA && !overlay ? <div className="nas-bub ty" data-testid="assistant-typing-bubble"><span className="dots"><i /><i /><i /></span>{typingA.label} در حال نوشتن…</div> : null;
   const active = list.some(a => a.unread > 0 || threads[a.threadId]?.typing);
-  const avatars = <div className="nas-avs">
+  const mergePhone = phone && list.length > 1;
+  const anyTyping = list.some((a) => threads[a.threadId]?.typing);
+  const avatars = mergePhone ? <div className="nas-avs nas-avs-merge">
+        <button type="button" className="nas-fav nas-merge" data-merge="1" aria-haspopup="menu" aria-expanded={pickerOpen}
+          aria-label={`دستیارها${unreadTotal ? ` — ${faNum(unreadTotal)} پیام تازه` : ''}${anyTyping ? ' — در حال نوشتن' : ''} — برای فهرست بزنید، برای جابه‌جایی بکشید`}
+          data-testid="button-assistant-menu">
+          <span className="nas-stack" aria-hidden="true">{list.slice(0, 2).map((a) => {
+            const t = threads[a.threadId];
+            return <AssistantAvatar key={a.id} slug={a.slug} kind={a.kind} typing={Boolean(t?.typing)} state={prefsNow.dnd || overlay ? 'dnd' : t?.typing ? 'think' : 'idle'} size={36} robot={a.unread > 0 || Boolean(t?.typing) ? 'active' : 'idle'} />;
+          })}</span>
+          {unreadTotal > 0 ? <b className="bd2" data-testid="assistant-unread-merged">{faNum(unreadTotal)}</b> : null}
+          {anyTyping ? <span className="tyb" data-testid="assistant-typing-dot-merged"><i /><i /><i /></span> : null}
+          {prefsNow.dnd || overlay ? <span className="moon"><Moon size={12} /></span> : null}
+        </button>
+      </div> : <div className="nas-avs">
         {list.map(a => {
           const t = threads[a.threadId]; const st: AvState = prefsNow.dnd || overlay ? 'dnd' : t?.typing ? 'think' : bubble?.threadId === a.threadId ? 'attn' : 'idle';
           const online = t?.online ?? a.online; const hot = a.unread > 0 || Boolean(t?.typing);
@@ -603,6 +637,20 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
         })}
       </div>;
   const side = pos?.side ?? 'left';
+  const picker = !dragging && !hidePhone && pickerOpen && mergePhone && headRect ? <HeadPop head={headRect} side={side} phone={phone} top={bTop} testid="assistant-menu">
+    <div className="nas-menu" role="menu" aria-label="دستیارها">
+      {list.map((a) => {
+        const t = threads[a.threadId];
+        const st: AvState = prefsNow.dnd || overlay ? 'dnd' : t?.typing ? 'think' : 'idle';
+        return <button key={a.id} type="button" role="menuitem" className={`nas-mi${a.kind === 'manager' ? ' mgr' : ''}`} data-testid={`button-assistant-${a.slug}`}
+          onClick={() => { setPickerOpen(false); tap(a.threadId); }}>
+          <AssistantAvatar slug={a.slug} kind={a.kind} typing={Boolean(t?.typing)} state={st} size={44} robot={a.unread > 0 || Boolean(t?.typing) ? 'active' : 'idle'} />
+          <span className="lb">{a.label}</span>
+          {t?.typing ? <span className="ty">در حال نوشتن…</span> : a.unread > 0 ? <b className="bd">{faNum(a.unread)}</b> : null}
+        </button>;
+      })}
+    </div>
+  </HeadPop> : null;
   // AR30c: desktop + modal open → the head moves into a free gutter beside the modal (or hides), the card fits that gutter.
   const safe = !phone && overlay && !dragging ? modalSafe(headRect, side, modalBox) : { x: null, hidden: false, side, gutter: null };
   const headX = safe.x ?? pos?.x ?? 0; const effSide = safe.side;
@@ -629,6 +677,7 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
       {avatars}
     </div> : null}
     {!dragging && !hidePhone && pop ? <HeadPop head={headRect} side={side} phone={phone} top={bTop} testid="assistant-pop">{pop}</HeadPop> : null}
+    {picker}
     {!dragging && !phone && overlay && !formOwn && !safe.hidden && !mcForm ? (modalBox ? (effHead && safe.gutter ? <DndCard head={effHead} side={effSide} gutter={safe.gutter}><div className="nas-dndc"><Moon size={14} /> <span><b>مزاحم نشو</b> تا این پنجره باز است{queued ? `، ${faNum(queued)} پیام در صف` : ''}</span></div></DndCard> : null)
       : <HeadPop head={headRect} side={side} phone={false} top={bTop} testid="assistant-dnd-card"><div className="nas-dndc"><Moon size={14} /> <span><b>مزاحم نشو</b> تا این پنجره باز است{queued ? `، ${faNum(queued)} پیام در صف` : ''}</span></div></HeadPop>) : null}
     {dndBar && !shellV2 ? <SsInflow><div className="nas-dndbar" role="status" aria-live="polite" dir="rtl" data-testid="assistant-dnd-bar">
