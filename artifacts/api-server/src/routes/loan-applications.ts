@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { customerSearchSql } from "../lib/customer-id-search";
+import { callReportDateBounds } from "../lib/call-report-filters";
 import { conditionAcceptsCreditRank } from "../lib/credit-rank-eligibility";
 import { loanCreditRankOverrideError, loanCreditRankOverrideReason, loanRankOverrideSnapshot } from "../lib/loan-credit-rank-override";
 import { guarantorGradeAllows, guarantorGradeVerdict } from "../lib/guarantor-grade-rule";
@@ -1441,8 +1442,23 @@ router.get("/loan-applications", requirePermission("loan_applications.view"), (r
     filters.push(clause.sql); params.push(...clause.params);
   }
   const loanRank = loanIdSearch?.orderPrefix("current_customer.id") ?? { sql: "", params: [] };
-  if (req.query.dateFrom) add("a.created_at>=?", String(req.query.dateFrom));
-  if (req.query.dateTo) add("a.created_at<=?", String(req.query.dateTo));
+  // Accept YYYY-MM-DD only (the UI used to send Jalali, which never matched ISO timestamps).
+  // Inclusive Tehran days; string "<=" on a date-only bound dropped the whole end day.
+  if (req.query.dateFrom || req.query.dateTo) {
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.dateFrom ?? "")) ? String(req.query.dateFrom) : undefined;
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.dateTo ?? "")) ? String(req.query.dateTo) : undefined;
+    if ((req.query.dateFrom && !from) || (req.query.dateTo && !to)) {
+      add("1=0", 1);
+    } else {
+      try {
+        const days = callReportDateBounds({ from, to });
+        if (days.start) add("julianday(a.created_at)>=julianday(?)", days.start);
+        if (days.endExclusive) add("julianday(a.created_at)<julianday(?)", days.endExclusive);
+      } catch {
+        add("1=0", 1);
+      }
+    }
+  }
   const source = `FROM loan_applications a JOIN customers c ON c.id=a.customer_id LEFT JOIN customer_merge_audit merge_audit ON merge_audit.source_customer_id=c.id AND merge_audit.survivor_customer_id=c.merged_into_customer_id JOIN customers current_customer ON current_customer.id=CASE WHEN c.merged_into_customer_id IS NULL THEN c.id ELSE merge_audit.survivor_customer_id END AND current_customer.merged_into_customer_id IS NULL LEFT JOIN salespersons cs ON cs.id=current_customer.salesperson_id LEFT JOIN loan_plans p ON p.id=COALESCE(a.plan_id,CASE WHEN json_valid(a.plan_ids) THEN CAST(json_extract(a.plan_ids,'$[0]') AS INTEGER) ELSE CAST(a.plan_ids AS INTEGER) END) WHERE a.deleted_at IS NULL${where}${filters.length ? ` AND ${filters.join(" AND ")}` : ""}`;
   const total = queryRow<{n:number}>(`SELECT COUNT(*) n ${source}`,params)?.n??0;
   const activity = `MAX(COALESCE(julianday(a.updated_at),julianday(a.created_at),0),
