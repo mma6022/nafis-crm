@@ -12,6 +12,21 @@
 .sa-h .sa-tg .i{transition:transform .15s}
 .sa-h .sa-tg.dn .i{transform:rotate(180deg)}
 .sa-sel{height:44px;border-radius:14px;border:1px solid var(--nf-line, #E3E6F0);background:#fff;font:inherit;font-weight:700;color:var(--nf-ink, #0B1450);padding:0 10px;max-width:150px}
+.sa-tools{display:flex;align-items:center;gap:8px;flex:none;min-width:0}
+/* t1026: below 640px the expert select + icon buttons sat in the title row and forced «پیشنهاد دستیار فروش» to wrap one word per line. */
+@media (max-width:640px){
+  .sa-h{flex-wrap:wrap;align-items:flex-start}
+  .sa-h .tt{flex:1 1 0;min-width:0}
+  .sa-tools{flex:1 1 100%;width:100%;justify-content:flex-start;margin-top:8px}
+  .sa-sel{max-width:none;flex:1 1 auto}
+}
+/* t1026: at 1280 the 3-column cards are ~295px and «الان نه» is clipped; stack the two actions when the card is that narrow. Wider (phone 1-col) stays side by side. */
+.sac{container-type:inline-size}
+@container (max-width: 300px){
+  .ac{flex-direction:column;align-items:stretch}
+  .sa-btn{width:100%}
+  .sa-btn.pri{flex:none}
+}
 .sa-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
 .sac{border:1px solid var(--nf-line, #E3E6F0);border-radius:18px;padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px;background:#fff;position:relative;min-width:0}
 .sac .r1{display:flex;align-items:center;gap:6px;min-width:0}
