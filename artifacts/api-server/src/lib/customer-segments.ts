@@ -1276,19 +1276,33 @@ export function preview(q: SegmentQuery, actor: AuthUser, page = 1, pageSize = 2
   return { total: all.length, page: safePage, pageSize: size, columns: unique, rows, scope: scope.kind === "all" ? "all" : "own" };
 }
 
+/**
+ * Columns written to the Excel file.
+ * The wizard locks phone/nationalCode out of `q.columns` in step 1 («در مرحلهٔ ۴ تعیین می‌شود»).
+ * The step-4 checkbox (includePhones) must add them; they were previously only stripped, never inserted,
+ * so ticking «شماره تماس و کد ملی هم در فایل باشد» left those columns missing (t1027u).
+ */
+export function columnsForExport(q: SegmentQuery, includePhones: boolean): string[] {
+  const requested = q.columns && q.columns.length ? q.columns : [...DEFAULT_COLUMNS, "canReferRetiree", "creditRank", "amountRange"];
+  const base = requested.filter((k) => {
+    const f = FIELDS.find((x) => x.key === k);
+    return Boolean(f) && f.sensitive !== "phone" && f.sensitive !== "national";
+  });
+  const fallback = DEFAULT_COLUMNS.filter((k) => k !== "phone" && k !== "nationalCode");
+  const cols = [...new Set(base.length ? base : fallback)];
+  if (!includePhones) return cols;
+  const out = [...cols];
+  const after = out.includes("customerId") ? "customerId" : out.includes("name") ? "name" : null;
+  const idx = after ? out.indexOf(after) + 1 : 0;
+  out.splice(idx, 0, "phone", "nationalCode");
+  return [...new Set(out)];
+}
+
 export function exportXlsx(q: SegmentQuery, actor: AuthUser, includePhones: boolean): { buffer: Buffer; filename: string; rowCount: number; columns: string[] } {
   const scope = actorScope(actor);
   if (!scope) throw new SegmentScopeError("این گزارش فقط برای مدیر، مدیر فروش و کارشناس است.");
   assertQueryScope(q, scope);
-  const wanted = q.columns && q.columns.length ? q.columns : [...DEFAULT_COLUMNS, "canReferRetiree", "creditRank", "amountRange"];
-  const columns = wanted.filter((k) => {
-    const f = FIELDS.find((x) => x.key === k);
-    if (!f) return false;
-    if (f.sensitive === "phone" && !includePhones) return false;
-    if (f.sensitive === "national" && !includePhones) return false;
-    return true;
-  });
-  const unique = [...new Set(columns.length ? columns : DEFAULT_COLUMNS)];
+  const unique = columnsForExport(q, includePhones);
   const all = filterProfiles(loadProfiles(), q, scope);
   const headers = unique.map((k) => FIELDS.find((f) => f.key === k)?.label ?? k);
   // Add a source column after fields that have sources, as a single «منبع مقدار» summary? Keep one «منبع شغل» etc. for key fields.
