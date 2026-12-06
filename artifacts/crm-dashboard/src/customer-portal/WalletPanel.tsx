@@ -5,14 +5,14 @@ import { Link } from 'wouter';
 import { AlertCircle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, Plus, Receipt as ReceiptIcon, RefreshCw } from 'lucide-react';
 import { portalApi, PortalApiError, type WalletTransaction } from './api';
 import { BottomSheet } from './BottomSheet';
-import { Icon } from './PortalUi';
+import { Icon, fa, moneyAmount } from './PortalUi';
 import { Crumb, HelpCard, Toman } from './Portal2Ui';
 import { findFeeDraft } from './fee-draft';
 import { tehranClock, tehranDayLabel } from './receipt-time';
 
 const digits = (v: string) => v.replace(/[۰-۹]/g, c => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g, c => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[,\s٬]/g, '');
 const msg = (e: unknown) => e instanceof Error ? e.message : 'درخواست انجام نشد.';
-const money = (v: string | number | null | undefined) => { try { return v == null ? '—' : BigInt(String(v)).toLocaleString('fa-IR'); } catch { return '—'; } };
+const money = (v: string | number | null | undefined) => moneyAmount(v);
 const num = (v: string | number | null | undefined) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const kindLabels: Record<string, string> = { top_up: 'شارژ آنلاین', transfer_in: 'انتقال دریافتی', transfer_out: 'انتقال ارسالی', filing_fee: 'هزینه تشکیل پرونده' };
 const newKey = () => crypto.randomUUID();
@@ -154,7 +154,7 @@ export function WalletPanel() {
     <h1 className="nfp-h1">کیف پول</h1>
     <div className="nfp-w-grid"><div className="nfp-stack">
       {bal}
-      {receipt && <div className="nfp-alert nfp-ok" role="status" data-testid="panel-transfer-receipt"><Icon icon={Check} small /><span><b>انتقال انجام شد.</b> {money(receipt.amount)} تومان به {receipt.name} · رسید شماره {Number(receipt.id).toLocaleString('fa-IR')}</span>
+      {receipt && <div className="nfp-alert nfp-ok" role="status" data-testid="panel-transfer-receipt"><Icon icon={Check} small /><span><b>انتقال انجام شد.</b> {money(receipt.amount)} تومان به {receipt.name} · رسید شماره {fa(receipt.id)}</span>
         <button type="button" className="nf-btn nf-btn--text nf-btn--sm" onClick={() => setReceipt(null)} data-testid="button-dismiss-receipt">بستن</button></div>}
       {wallet.isSuccess && <FeeCard />}
       {!wallet.isError && <Ledger />}

@@ -7,7 +7,7 @@ import { AlertCircle, ArrowLeft, ArrowRight, Ban, Check, ChevronLeft, CreditCard
 import { portalApi, PortalApiError } from './api';
 import { useLoanSelection } from './use-loan-selection';
 import { readPaymentDraft } from './payment-return';
-import { ErrorBox, Icon, Sep, SkeletonCards, fa } from './PortalUi';
+import { ErrorBox, Icon, Sep, SkeletonCards, fa, moneyAmount } from './PortalUi';
 import { Crumb, ExpertLink, Toman, moneyWords } from './Portal2Ui';
 
 const digits = (v: string) => v.replace(/[۰-۹]/g, c => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g, c => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[,\s٬،]/g, '');
@@ -66,7 +66,7 @@ export function WalletTopUpWizard() {
   const amountBig = big(amount);
   const err = !amount ? 'مبلغ را وارد کنید.' : amountBig == null || amountBig <= 0n ? 'مبلغ شارژ را درست وارد کنید.' : '';
   const cash = big(wallet.data?.cashBalanceToman);
-  const shown = amountBig != null ? Number(amountBig).toLocaleString('fa-IR') : raw;
+  const shown = amountBig != null ? moneyAmount(amountBig) : raw;
   const cached = cachedCheckoutAmount(me.data?.id);
 
   const start = (a: string) => {
@@ -113,7 +113,7 @@ export function WalletTopUpWizard() {
         <div className="nfp-wz-foot">
           {problem === 'active' && cached
             ? <button type="button" className="nf-btn nf-btn--primary nf-btn--block" disabled={pay.isPending} onClick={() => start(cached)} data-testid="button-topup-resume">{pay.isPending ? <><Icon icon={RefreshCw} small />در حال اتصال به درگاه…</> : 'ادامه‌ی پرداخت نیمه‌تمام'}</button>
-            : <button type="button" className="nf-btn nf-btn--primary nf-btn--block" disabled={pay.isPending} onClick={() => start(amount)} data-testid="button-topup-pay">{pay.isPending ? <><Icon icon={RefreshCw} small />در حال اتصال به درگاه…</> : <><Icon icon={Lock} small />پرداخت {Number(amountBig ?? 0n).toLocaleString('fa-IR')} تومان</>}</button>}
+            : <button type="button" className="nf-btn nf-btn--primary nf-btn--block" disabled={pay.isPending} onClick={() => start(amount)} data-testid="button-topup-pay">{pay.isPending ? <><Icon icon={RefreshCw} small />در حال اتصال به درگاه…</> : <><Icon icon={Lock} small />پرداخت {moneyAmount(amountBig ?? 0n)} تومان</>}</button>}
           <p className="nfp-trust"><Icon icon={ShieldCheck} small />بعد از پرداخت، خودکار به همین صفحه برمی‌گردید.</p></div>
       </section>}
     </div>
@@ -204,7 +204,7 @@ export function WalletFeePage() {
     : noMatch ? <Link className="nf-btn nf-btn--primary nf-btn--block" href="/customer/advice/finder" data-testid="link-fee-finder">کمک در انتخاب طرح</Link>
     : noConfig ? null
     : !hasDraft ? <Link className="nf-btn nf-btn--primary nf-btn--block" href={toApply} data-testid="link-fee-choose">انتخاب مبلغ و اقساط</Link>
-    : short != null ? <button type="button" className="nf-btn nf-btn--primary nf-btn--block" onClick={() => navigate(topUpHref)} data-testid="button-fee-topup"><Icon icon={CreditCard} small />شارژ {Number(short).toLocaleString('fa-IR')} تومان و پرداخت</button>
+    : short != null ? <button type="button" className="nf-btn nf-btn--primary nf-btn--block" onClick={() => navigate(topUpHref)} data-testid="button-fee-topup"><Icon icon={CreditCard} small />شارژ {moneyAmount(short)} تومان و پرداخت</button>
     : <button type="button" className="nf-btn nf-btn--primary nf-btn--block" disabled={charge.isPending} onClick={() => void payFee()} data-testid="button-fee-pay">{charge.isPending ? <><Icon icon={RefreshCw} small />در حال پرداخت…</> : <><Icon icon={Lock} small />پرداخت از کیف پول</>}</button>;
   return frame(<>
     <section className="nfp-card nfp-stack">

@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { portalApi, publicPlansApi, type LoanOption } from './api';
 import { parseCalculatorAmount } from './plan-calculator-values';
+import { faNum } from '@/features/my-performance-v12/format';
 
-const fa = (v: number) => Math.round(v).toLocaleString('fa-IR');
+const fa = (v: number) => faNum(Math.round(v));
 
 export type CalculatorSummary = { cash: number | null; installment: number | null; months: number };
 

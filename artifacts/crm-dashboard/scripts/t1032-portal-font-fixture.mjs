@@ -30,3 +30,34 @@ if (!html.includes("vazirmatn-arabic-84a382e4.woff2") || !html.includes('rel="pr
 }
 
 console.log("t1032-portal-font-fixture ok");
+
+// Amounts: Persian thousands separator U+066C via the CRM faNum helper.
+import { readdirSync } from "node:fs";
+const formatSrc = readFileSync(join(root, "src/features/my-performance-v12/format.ts"), "utf8");
+if (!formatSrc.includes("export const FA_THOUSANDS = '\\u066C'") && !formatSrc.includes('export const FA_THOUSANDS = "\\u066C"')) {
+  if (!formatSrc.includes("FA_THOUSANDS = '\\u066C'")) fail("CRM faNum is missing FA_THOUSANDS U+066C");
+}
+const ui = readFileSync(join(root, "src/customer-portal/PortalUi.tsx"), "utf8");
+if (!ui.includes("from '@/features/my-performance-v12/format'")) fail("PortalUi does not import the CRM faNum helper");
+if (!ui.includes("export const money = (value: number) => faNum(Math.round(value))")) fail("PortalUi.money is not wired to faNum");
+if (ui.includes("toLocaleString('fa-IR')")) fail("PortalUi.money still uses toLocaleString('fa-IR')");
+
+const portalDir = join(root, "src/customer-portal");
+const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+  const p = join(d, e.name);
+  return e.isDirectory() ? walk(p) : [p];
+});
+for (const file of walk(portalDir)) {
+  if (!/\.(ts|tsx)$/.test(file)) continue;
+  const src = readFileSync(file, "utf8");
+  if (src.includes("toLocaleString('fa-IR')")) fail(`${file.replace(root + "/", "")} still formats numbers with toLocaleString('fa-IR')`);
+}
+
+// faNum output for the amounts Armita quoted
+const { faNum, FA_THOUSANDS } = await import("../src/features/my-performance-v12/format.ts");
+if (FA_THOUSANDS !== "\u066C") fail(`FA_THOUSANDS is ${JSON.stringify(FA_THOUSANDS)}, expected U+066C`);
+if (faNum(160_000_000) !== "۱۶۰٬۰۰۰٬۰۰۰") fail(`faNum(160000000)=${faNum(160_000_000)}`);
+if (faNum(10_474_661) !== "۱۰٬۴۷۴٬۶۶۱") fail(`faNum(10474661)=${faNum(10_474_661)}`);
+if (faNum(160_000_000).includes(",") || faNum(160_000_000).includes("\u060C")) fail("faNum still contains a Latin or Arabic comma");
+
+console.log("t1032-portal-amounts ok");

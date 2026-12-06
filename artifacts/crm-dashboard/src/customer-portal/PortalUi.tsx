@@ -11,10 +11,28 @@ import {
   isCompleted, stageCopy, stageLabel, terminalOf, type DocTone,
 } from './customer-stage-map';
 import { ExpertPickerButton } from './ExpertPicker';
+import { FA_THOUSANDS, faDigits, faNum } from '@/features/my-performance-v12/format';
 
 const DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 export const fa = (value: string | number) => String(value).replace(/\d/g, d => DIGITS[Number(d)]);
-export const money = (value: number) => Math.round(value).toLocaleString('fa-IR');
+/** Grouped amount with U+066C, via the CRM's faNum. */
+export const money = (value: number) => faNum(Math.round(value));
+/** Wallet/string amounts: faNum when the value is a safe integer, otherwise the same U+066C grouping. */
+export function moneyAmount(value: string | number | bigint | null | undefined): string {
+  if (value == null || value === '') return '—';
+  if (typeof value === 'number') return Number.isFinite(value) ? faNum(value) : '—';
+  try {
+    const raw = String(value).trim().replace(/[\u002C\u066C\u060C\s]/g, '');
+    if (!/^-?\d+$/.test(raw)) return '—';
+    const neg = raw.startsWith('-');
+    const digits = raw.replace(/^-/, '').replace(/^0+(?=\d)/, '');
+    const signed = (neg ? '-' : '') + digits;
+    if (digits.length <= 15 && Number.isSafeInteger(Number(signed))) return faNum(Number(signed));
+    return faDigits((neg ? '−' : '') + digits.replace(/\B(?=(\d{3})+(?!\d))/g, FA_THOUSANDS));
+  } catch {
+    return '—';
+  }
+}
 const persianDate = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit' });
 export const day = (value?: string | null) => { if (!value) return '—'; const d = new Date(value); return Number.isNaN(d.getTime()) ? '—' : persianDate.format(d); };
 export const formatMobile = (value: string) => fa(value.replace(/^(\d{4})(\d{3})(\d{0,4})$/, '$1 $2 $3').trim());

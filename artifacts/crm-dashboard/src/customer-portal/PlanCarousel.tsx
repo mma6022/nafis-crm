@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { ChevronLeft, ChevronRight, Landmark } from 'lucide-react';
 import type { LoanOption, PublicPlan } from './api';
+import { faNum } from '@/features/my-performance-v12/format';
 
-const fa = (v: number) => v.toLocaleString('fa-IR');
+const fa = (v: number) => faNum(v);
 /** Largest server-computed «مبلغ واریزی» of the plan's terms (unknown if any term is unknown). */
 const maxTermPayout = (p: PublicPlan): number | null => {
   const payouts = p.installmentTerms.map(t => t.payout);

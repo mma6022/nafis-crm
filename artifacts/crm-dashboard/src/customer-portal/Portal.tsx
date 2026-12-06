@@ -24,7 +24,7 @@ import { usePresence } from '@/chat/Presence';
 import { CHAT_HREF, isFinished, stageCopy } from './customer-stage-map';
 import {
   ActionBar, DocsBlock, EmptyBox, ErrorBox, ExpertBlock, Icon, MoneyBlock, NextCard, NotFoundBox, PhaseBlock, Pill,
-  SignatureBlock, SkeletonCards, Sep, day, fa, initials,
+  SignatureBlock, SkeletonCards, Sep, day, fa, initials, moneyAmount,
 } from './PortalUi';
 import logoUrl from './assets/nafis-logo-full.svg';
 import './portal.css';
@@ -33,7 +33,7 @@ import './nfp2.css';
 import { CustomerLogin } from './CustomerLogin';
 import { ExpertPickerButton } from './ExpertPicker';
 
-const number = (value: string | number | null | undefined) => value == null || value === '' ? '—' : Number(value).toLocaleString('fa-IR');
+const number = (value: string | number | null | undefined) => moneyAmount(value);
 const date = (value?: string) => value ? new Date(value).toLocaleDateString('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran' }) : '—';
 const digits = (value: string) => value.replace(/[۰-۹]/g, c => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g, c => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));
 const message = (error: unknown) => error instanceof Error ? error.message : 'درخواست انجام نشد. دوباره تلاش کنید.';
