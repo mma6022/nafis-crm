@@ -19,6 +19,7 @@
     "test:assistant-thread-poll": "bash scripts/run-assistant-thread-poll-fixture.sh",
     "test:signature-refresh-backoff": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/signature-refresh-backoff-fixture.mjs",
     "test:ct-chat": "node scripts/ct-chat-fixture.mjs",
+    "test:t1026-nopriority": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1026-nopriority-fixture.mjs",
     "test:cs-fields": "node scripts/run-bundled-fixture.mjs scripts/cs-fields-fixture.mjs",
     "test:daily-customer-inline": "node scripts/run-bundled-fixture.mjs scripts/daily-customer-inline-fixture.mjs && node scripts/run-bundled-fixture.mjs scripts/daily-customer-inline-wiring-fixture.mjs",
     "test:inquiry-yes-no": "node --experimental-strip-types scripts/inquiry-yes-no-fixture.mjs",

@@ -1853,9 +1853,9 @@ router.get(
       filters.push("c.priority = ?");
       params.push(priority);
     } else if (hasPriority === false) {
-      filters.push("c.priority IS NULL");
+      filters.push("(c.priority IS NULL OR TRIM(CAST(c.priority AS TEXT)) = '')");
     } else if (hasPriority === true) {
-      filters.push("c.priority IS NOT NULL");
+      filters.push("(c.priority IS NOT NULL AND TRIM(CAST(c.priority AS TEXT)) != '')");
     }
     if (salespersonId !== undefined && (user.customerScope !== "assigned" || smcCanViewSalesperson(user, salespersonId, "customers"))) {
       filters.push("c.salesperson_id = ?");

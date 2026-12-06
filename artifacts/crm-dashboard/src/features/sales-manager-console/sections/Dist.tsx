@@ -6,7 +6,7 @@ import { smcApi, type Cond, type DistDoc, type DistRule, type Method, type Route
 import { c, clone, fa, I, Chip, Kw, Pick, Stp, Tok, uid, latin } from '../ui';
 
 export const FIELDS: [string, string, [string, string][]][] = [
-  ['priority', 'اولویت', [['1', 'اولویت ۱'], ['2', 'اولویت ۲'], ['3', 'اولویت ۳']]],
+  ['priority', 'اولویت', [['1', 'اولویت ۱'], ['2', 'اولویت ۲'], ['3', 'اولویت ۳'], ['none', 'بدون اولویت']]],
   ['status', 'وضعیت', [['new_lead', 'لید تازه'], ['followup', 'پیگیری'], ['returning', 'مشتری قبلی']]],
   ['credit_rank', 'رتبه‌ی اعتباری', [['A', 'A'], ['B', 'B'], ['C', 'C'], ['D', 'D'], ['E', 'E'], ['?', 'نمی‌دونه']]],
   ['amount', 'مبلغ درخواست', []],

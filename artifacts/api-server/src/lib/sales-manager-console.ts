@@ -810,7 +810,8 @@ export type Lead = Partial<Record<"priority" | "status" | "credit_rank" | "amoun
 export const DIST_FIELDS = ["priority", "status", "credit_rank", "amount", "job", "docs", "retired_intro", "bounced_check", "need_time", "city", "source", "plan", "registrar", "reg_source"] as const;
 function condHit(c: Cond, lead: Lead): boolean {
   if ((c.field === "registrar" || c.field === "reg_source") && c.values.map(String).includes("*")) return true;
-  const v = lead[c.field as keyof Lead];
+  let v = lead[c.field as keyof Lead];
+  if (c.field === "priority" && (v == null || String(v).trim() === "")) v = "none";
   if (v == null || v === "") return false;
   if (c.field === "amount") {
     const n = Number(toLatin(v)); const op = c.values[0]; const lim = Number(toLatin(c.values[1]));

@@ -188,7 +188,7 @@ export const LABELS = {
   docs: { payslip: "فیش حقوقی", salary_deduction_cert: "گواهی کسر از حقوق", sayadi_cheque: "چک صیادی", guarantor: "ضامن", none: "هیچ‌کدام", national_card: "کارت ملی", birth_cert: "شناسنامه", retirement_decree: "حکم بازنشستگی", sayadi_or_promissory: "چک صیادی یا سفته" } as Record<string, string>,
   docsReady: { all: "کامل", partial: "ناقص", none: "هیچ‌کدام" } as Record<string, string>,
   status: { in_progress: "در جریان", cancelled: "لغو شده", completed: "تکمیل شده" } as Record<string, string>,
-  priority: { "1": "اولویت ۱", "2": "اولویت ۲", "3": "اولویت ۳", P1: "اولویت ۱", P2: "اولویت ۲", P3: "اولویت ۳" } as Record<string, string>,
+  priority: { none: "بدون اولویت", "1": "اولویت ۱", "2": "اولویت ۲", "3": "اولویت ۳", P1: "اولویت ۱", P2: "اولویت ۲", P3: "اولویت ۳" } as Record<string, string>,
   verification: { unverified: "تأیید نشده", verified: "تأیید شده", failed: "ناموفق" } as Record<string, string>,
   leadSource: { site: "سایت", inbound_call: "تماس ورودی", instagram: "اینستاگرام", other: "سایر", none: "نامشخص" } as Record<string, string>,
   regSource: { site_lead: "سرنخ سایت", staff_form: "فرم کارشناس", portal: "پورتال" } as Record<string, string>,
@@ -254,7 +254,7 @@ export const FIELDS: FieldCatalog[] = [
   { key: "city", label: "شهر", group: "profile", type: "text", ops: ["contains", "in", "exists", "not_exists"], defaultColumn: true },
   { key: "ownerId", label: "کارشناس مالک", group: "profile", type: "enum", ops: ["in", "exists", "not_exists"], defaultColumn: true },
   { key: "status", label: "وضعیت مشتری", group: "profile", type: "enum", ops: ["in"], options: opt(LABELS.status), defaultColumn: true },
-  { key: "priority", label: "اولویت", group: "profile", type: "enum", ops: ["in"], options: opt(LABELS.priority), defaultColumn: true },
+  { key: "priority", label: "اولویت", group: "profile", type: "enum", ops: ["in"], options: [{ value: "none", label: "بدون اولویت" }, { value: "1", label: "اولویت ۱" }, { value: "2", label: "اولویت ۲" }, { value: "3", label: "اولویت ۳" }], defaultColumn: true },
   { key: "isUrgent", label: "فوری", group: "profile", type: "yn", ops: ["in"], options: opt(LABELS.yn) },
   { key: "tags", label: "برچسب", group: "profile", type: "multi_enum", ops: ["in", "exists", "not_exists"] },
   { key: "leadSource", label: "منبع جذب", group: "profile", type: "enum", ops: ["in", "exists", "not_exists"], options: opt(LABELS.leadSource) },
@@ -657,6 +657,13 @@ export function fieldValues(
         .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "fa"))
         .slice(0, 200),
     };
+    if (field.key === "priority" && !skipList) {
+      if (!rec.values.some((v) => v.value === "none")) {
+        rec.values.push({ value: "none", label: "بدون اولویت", count: empty });
+      }
+      const rank: Record<string, number> = { "1": 1, "2": 2, "3": 3, none: 4 };
+      rec.values.sort((a, b) => (rank[a.value] ?? 9) - (rank[b.value] ?? 9) || a.label.localeCompare(b.label, "fa"));
+    }
     if (isRankField(field.key)) rec.values = rankValueOptions(rows, field.key);
     if (field.type === "number" && nums.length) {
       rec.min = Math.min(...nums);
@@ -1086,6 +1093,10 @@ export function matchesCondition(p: Profile, c: Condition): boolean {
     if (Array.isArray(raw)) return raw.some((v) => set.has(String(v)));
     // credit rank: letter A matches A1–A3 too when the user picked a bare letter
     const val = String(raw ?? "");
+    if (field.key === "priority") {
+      const isNone = !nonempty(raw) || val === "none";
+      return isNone ? set.has("none") : set.has(val);
+    }
     if (set.has(val)) return true;
     if (field.key.startsWith("credit") || field.key === "guarantorRank") {
       if (val && set.has(val[0]) && /^[A-E][1-3]$/.test(val)) return true;

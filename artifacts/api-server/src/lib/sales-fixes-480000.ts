@@ -137,7 +137,7 @@ export function sf480MyCustomers(u: U, rawQ: unknown, rawOffset: unknown, rawExt
     let filtered = short;
     const st = String(extras.status ?? "");
     if (st === "in_progress" || st === "completed" || st === "cancelled") filtered = filtered.filter((r) => String(r.status ?? "in_progress") === st);
-    if (String(extras.hasPriority ?? "") === "false") filtered = filtered.filter((r) => r.priority == null);
+    if (String(extras.hasPriority ?? "") === "false") filtered = filtered.filter((r) => r.priority == null || String(r.priority).trim() === "");
     else {
       const p = Number(extras.priority);
       if (p === 1 || p === 2 || p === 3) filtered = filtered.filter((r) => Number(r.priority) === p);
