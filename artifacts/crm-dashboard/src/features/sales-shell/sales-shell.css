@@ -17,7 +17,6 @@ html.ssv2-on{--nf-gold-300:#F7D27F;--nf-gold-400:#F3BD47;--nf-brand-900:#0B1450;
 .ss-stx{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--nf-success,#1F7A4D);font-weight:600;white-space:nowrap}
 .ss-stx::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
 .ss-stx.chk{color:var(--nf-ink-muted)}
-.ss-dndchip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border-radius:var(--nf-radius-pill);background:var(--nf-brand-50);color:var(--nf-brand-900);font-size:14px;font-weight:600;white-space:nowrap}
 .ss-lkchip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border-radius:var(--nf-radius-sm,8px);background:var(--nf-surface-2);color:var(--nf-ink);font-size:14px;font-weight:700;white-space:nowrap}
 .ss-asttop{display:none}
 .ss-asttop .ss-ic{width:36px;height:36px;border-radius:50%;margin:0;font-size:15px}
@@ -82,13 +81,6 @@ html.ssv2-on{--nf-gold-300:#F7D27F;--nf-gold-400:#F3BD47;--nf-brand-900:#0B1450;
 /* assistant bubble in v2 (no floating head) */
 .ss-apop{position:fixed;z-index:42;direction:rtl}
 .ss-apop .nas-pop{position:static!important}
-/* «مزاحم نشو» inside a form: in-flow, right under the form header, never fixed (spec §5) */
-.ss-dnd-host{position:static}
-.ss-dnd{display:flex;align-items:center;gap:10px;margin:12px 0 0;padding:8px 8px 8px 14px;border-radius:14px;background:var(--nf-brand-900);color:#fff;font-size:14px;font-weight:600;position:static;direction:rtl}
-.ss-dnd>svg{color:var(--nf-gold-300);flex:none}
-.ss-dnd span{flex:1;min-width:0;line-height:1.7}
-.ss-dnd .btn{min-height:44px;background:rgba(255,255,255,.14);color:#fff;font-size:14px;padding:0 12px;border:0;flex:none}
-.rmm-x .ss-dnd-host{margin:0 0 10px}
 
 /* ---------- pages: cust_locked / rem_locked ---------- */
 .ss-page{max-width:1240px;margin:0 auto}
@@ -154,11 +146,10 @@ html.ssv2-on{--nf-gold-300:#F7D27F;--nf-gold-400:#F3BD47;--nf-brand-900:#0B1450;
  .ss-rgrp ul{grid-template-columns:minmax(0,1fr)}
  .ss-seg{display:flex;flex-wrap:nowrap;overflow-x:auto;max-width:100%;scrollbar-width:none}.ss-seg button{padding:0 11px}
  .ss-top .ss-lkchip .lt{display:none}.ss-top .ss-lkchip{min-width:32px;justify-content:center;padding:0 7px}
- .ss-dnd{margin:10px 0 0}
 }
 .ss-tb-p .ss-pf{display:none}
 @media (min-width:700px) and (max-width:1023px){.ss-tb-p .ss-pf{display:inline}.ss-tb-p .ss-ps{display:none}}
-@media (max-width:380px){.ss-tb-ic{width:48px}.ss-dndchip .dl{display:none}.ss-dndchip{padding:0 10px}.ss-seg button{padding:0 12px}}
+@media (max-width:380px){.ss-tb-ic{width:48px}.ss-seg button{padding:0 12px}}
 
 /* floating «گزارش خطا» pill: keep it above the dock / tab bar (never under it) */
 html.ssv2-on .diag-floating{bottom:calc(var(--ss-dock-h) + 28px + env(safe-area-inset-bottom,0px)) !important;left:18px;right:auto}

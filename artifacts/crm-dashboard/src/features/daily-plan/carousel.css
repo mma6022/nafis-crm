@@ -100,7 +100,6 @@
 body:has(.iw-dlg) .diag-floating,body:has(.ts-wz) .diag-floating{display:none!important}
 @media (max-width:640px){body:has(.iw-big) .diag-floating{display:none!important}}
 /* incoming2-59: the full-screen wizard starts below the phone «مزاحم نشو» bar so its × / back buttons stay clickable */
-@media (max-width:640px){html.nas-dnd-on .tc-ov:has(.iw-dlg){top:44px}html.nas-dnd-on .tc-ov .iw-dlg{height:calc(100dvh - 44px)}}
 /* incoming2-59: wizard footer buttons never wrap word-by-word on phones (stack full-width instead) */
 @media (max-width:640px){.iw-dlg .tc-foot{flex-direction:column}.iw-dlg .tc-foot .btn{width:100%;justify-content:center;white-space:nowrap;min-height:48px}}
 .iw-links{display:block;margin-top:3px;font-size:12px}.iw-links a{color:#1d4ed8;text-decoration:underline}

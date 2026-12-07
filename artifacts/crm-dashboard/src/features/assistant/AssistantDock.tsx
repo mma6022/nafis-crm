@@ -90,10 +90,7 @@ function QuickReminder({ m, onClose, onFull }: { m: AsMessage; onClose: () => vo
 const OVERLAY_SEL = '[aria-modal="true"],[role="dialog"],[role="alertdialog"],.modal-backdrop,.call-sheet-backdrop,.ch-backdrop,.ic-sheet,.mobile-nav-overlay,[vaul-drawer]';
 function useForeignOverlay() {
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState(false); // v3: a form/modal (not the phone nav menu) — drives the phone «مزاحم نشو» bar
-  const [own, setOwn] = useState(false); // bale v1.1: Bale forms ([data-bbdnd]) render their own in-flow «مزاحم نشو» bar → no CRM bar/pill
-  const [nodnd, setNodnd] = useState(false); // SIMOTEL-132 c: every open form is marked data-nodnd (flag-on VoIP forms/sheets) → no «مزاحم نشو» bar
-  const [mc, setMc] = useState(false); // multi-case wizard / picker: the bar is in-flow, never a fixed strip
+  const [form, setForm] = useState(false); // a form/modal (not the phone nav menu) — messages queue; the head stays off the form
   useEffect(() => {
     let f = 0;
     const check = () => {
@@ -106,9 +103,6 @@ function useForeignOverlay() {
       setOpen(shown.length > 0);
       const forms = shown.filter(el => !el.closest('.mobile-nav-overlay,.mobile-nav-drawer,.sn-panel'));
       setForm(forms.length > 0);
-      setNodnd(forms.length > 0 && forms.every(el => !!el.closest('[data-nodnd]')));
-      setOwn(forms.length > 0 && forms.every(el => !!el.closest('[data-bbdnd]')));
-      setMc(forms.some(el => !!el.closest('[data-testid="create-loan-application-wizard"], [data-testid="case-context-picker"]')));
     };
     const sch = () => { if (!f) f = requestAnimationFrame(check); };
     const mo = new MutationObserver(sch);
@@ -116,7 +110,7 @@ function useForeignOverlay() {
     sch();
     return () => { mo.disconnect(); if (f) cancelAnimationFrame(f); };
   }, []);
-  return { open, form, nodnd, own, mc };
+  return { open, form };
 }
 const typingInField = () => { const el = document.activeElement as HTMLElement | null; return Boolean(el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit'].includes((el as HTMLInputElement).type)) || el.isContentEditable) && !el.closest('.nas-chw')); };
 type Anchor = { top: number; bottom: number; left: number; right: number; cx: number };
@@ -147,15 +141,14 @@ function safeInsets() {
   d.remove(); return r;
 }
 type Bounds = { minX: number; maxX: number; minY: number; maxY: number; vw: number; vh: number; top: number };
-/** Where the head may sit: inside the viewport and safe areas; on phone never over the top bar (sticky on customer/job pages) or the «مزاحم نشو» bar. */
-function headBounds(w: number, h: number, phone: boolean, dndBar: boolean): Bounds {
+/** Where the head may sit: inside the viewport and safe areas; on phone never over the top bar (sticky on customer/job pages). */
+function headBounds(w: number, h: number, phone: boolean): Bounds {
   const vw = window.innerWidth; const vh = window.innerHeight; const s = safeInsets();
   let top = s.top + EDGE;
   if (phone) {
     const tb = document.querySelector<HTMLElement>('.app-main>.topbar');
     const tbh = tb ? Math.max(tb.getBoundingClientRect().height, tb.getBoundingClientRect().bottom) : 68;
     top = Math.max(top, Math.min(tbh, 120) + EDGE);
-    if (dndBar) top = Math.max(top, s.top + 44 + EDGE);
   }
   const minX = s.left + EDGE; const maxX = Math.max(minX, vw - s.right - EDGE - w);
   let bottom = vh - s.bottom;
@@ -190,44 +183,6 @@ function SsPop({ phone, children }: { phone: boolean; children: ReactNode }) {
   }, [phone]);
   return createPortal(<div className="ss-apop" dir="rtl" style={st ? { left: st.left, top: st.top, bottom: st.bottom, width: st.width } : { visibility: 'hidden' }} data-testid="assistant-pop">{children}</div>, document.body);
 }
-const SS_FORM_SEL = '[aria-modal="true"],[role="dialog"],[role="alertdialog"]';
-/** SALES-SHELL v2: mounts its children in-flow right under the header of the top-most open form (ReminderMust first). Never fixed. */
-function SsInflow({ children }: { children: ReactNode }) {
-  const [host, setHost] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    let cur: HTMLElement | null = null; let f = 0;
-    const find = () => {
-      f = 0;
-      const ds = Array.from(document.querySelectorAll<HTMLElement>(SS_FORM_SEL)).filter(el => {
-        if (el.closest('.nas-chw,.nas-qr,.ss-more,.diag-layer-content,.diag-backdrop,.sn-panel,.mobile-nav-overlay')) return false;
-        if (el.parentElement?.closest(SS_FORM_SEL)) return false; // the outer dialog only
-        const r = el.getBoundingClientRect(); if (!r.width && !r.height) return false;
-        return getComputedStyle(el).visibility !== 'hidden';
-      });
-      const d = ds.find(el => el.closest('.rmm-x')) ?? ds[ds.length - 1];
-      if (!d) { if (cur) { cur.remove(); cur = null; setHost(null); } return; }
-      const h = cur && d.contains(cur) ? cur : document.createElement('div');
-      if (h !== cur) h.className = 'ss-dnd-host';
-      const mcTitle = d.querySelector<HTMLElement>('.mc-wbody h2');
-      if (mcTitle) {
-        if (cur === h && mcTitle.nextElementSibling === h) return;
-        if (mcTitle.nextElementSibling !== h) mcTitle.insertAdjacentElement('afterend', h);
-      } else if (cur && d.contains(cur)) return;
-      else {
-        const head = d.querySelector<HTMLElement>('.modal-head, .rmm-h, header');
-        if (head && head.parentElement && head.closest(SS_FORM_SEL) === d) head.insertAdjacentElement('afterend', h); else d.prepend(h);
-      }
-      if (cur && cur !== h) cur.remove();
-      cur = h; setHost(h);
-    };
-    const sch = () => { if (!f) f = requestAnimationFrame(find); };
-    const mo = new MutationObserver(sch);
-    mo.observe(document.body, { childList: true, subtree: true });
-    find();
-    return () => { mo.disconnect(); if (f) cancelAnimationFrame(f); if (cur) cur.remove(); };
-  }, []);
-  return host ? createPortal(children, host) : null;
-}
 function HeadPop({ head, side, phone, top, children, testid }: { head: DOMRect | null; side: Side; phone: boolean; top: number; children: ReactNode; testid: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [st, setSt] = useState<{ left: number; top: number; width: number; maxH: number; dir: 'h' | 'up' | 'down'; tail: number } | null>(null);
@@ -258,7 +213,7 @@ function HeadPop({ head, side, phone, top, children, testid }: { head: DOMRect |
     style={{ left: st?.left ?? -9999, top: st?.top ?? 0, width: st?.width, maxHeight: st?.maxH, visibility: st ? 'visible' : 'hidden', ['--tail' as string]: `${Math.round(st?.tail ?? 24)}px` }}>{children}</div>;
 }
 
-/** AR30c: the open modal's own box (desktop) — the head and the «مزاحم نشو» card must never sit on top of it (e.g. the
+/** AR30c: the open modal's own box (desktop) — the head must never sit on top of it (e.g. the
  *  «سؤال از کارشناس» popup's «بفرست» at 1280). Largest visible dialog that is not a full-screen backdrop; re-measured on DOM / size changes. */
 const MODAL_BOX_SEL = '.modal,[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
 function useModalBox(active: boolean): DOMRect | null {
@@ -286,7 +241,7 @@ function useModalBox(active: boolean): DOMRect | null {
 }
 const hits = (a: { left: number; top: number; right: number; bottom: number }, b: DOMRect, pad = 6) => a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
 type Gutter = { left: number; right: number };
-/** Desktop with a modal open: keep the head in a free side gutter (or hide it when there is none) and fit the DND card in that gutter. */
+/** Desktop with a modal open: keep the head in a free side gutter (or hide it when there is none). */
 function modalSafe(head: DOMRect | null, side: Side, m: DOMRect | null): { x: number | null; hidden: boolean; side: Side; gutter: Gutter | null } {
   if (!head || !m) return { x: null, hidden: false, side, gutter: null };
   const vw = window.innerWidth; const s = safeInsets();
@@ -297,30 +252,6 @@ function modalSafe(head: DOMRect | null, side: Side, m: DOMRect | null): { x: nu
   if (w(k) < head.width) return { x: null, hidden: true, side, gutter: null };
   return { x: k === 'left' ? g.left.left : g.right.right - head.width, hidden: false, side: k, gutter: g[k] };
 }
-/** The desktop «مزاحم نشو» card, inside the head's gutter: beside the head when it fits, else stacked above/below it; never over the modal. */
-function DndCard({ head, side, gutter, children }: { head: DOMRect; side: Side; gutter: Gutter; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [st, setSt] = useState<{ left: number; top: number; width: number } | null>(null);
-  useLayoutEffect(() => {
-    const el = ref.current; if (!el) return;
-    const m = () => {
-      const vh = window.innerHeight; const beside = side === 'left' ? gutter.right - (head.right + 12) : (head.left - 12) - gutter.left;
-      if (beside >= 200) {
-        const width = Math.min(360, beside); el.style.width = `${width}px`; const ph = el.offsetHeight;
-        const top = clampN(head.top + head.height / 2 > vh / 2 ? head.bottom - ph : head.top, EDGE, vh - ph - EDGE);
-        setSt({ left: side === 'left' ? head.right + 12 : head.left - 12 - width, top, width }); return;
-      }
-      const gw = gutter.right - gutter.left; if (gw < 150) { setSt(null); return; }
-      const width = Math.min(360, gw); el.style.width = `${width}px`; const ph = el.offsetHeight;
-      const up = head.top - 10 - ph >= EDGE; const top = up ? head.top - 10 - ph : Math.min(head.bottom + 10, vh - ph - EDGE);
-      setSt({ left: side === 'left' ? gutter.left : gutter.right - width, top, width });
-    };
-    m(); const ro = new ResizeObserver(m); ro.observe(el); return () => ro.disconnect();
-  }, [head.left, head.top, head.width, head.height, side, gutter.left, gutter.right]);
-  return <div ref={ref} className={`nas-pop fl d-h s-${side}`} data-testid="assistant-dnd-card" data-fit={st ? '1' : '0'}
-    style={{ left: st?.left ?? -9999, top: st?.top ?? 0, width: st?.width, visibility: st ? 'visible' : 'hidden' }}>{children}</div>;
-}
-
 const sleep = (ms: number, signal: AbortSignal) => new Promise<void>(r => { const t = setTimeout(r, ms); signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
 
 /** Lightweight poll of one thread (wait=0 + since-cursor). Backs off when the server answers instantly with nothing new. */
@@ -391,29 +322,17 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
   const openRef = useRef(openId); openRef.current = openId;
   const prefsNow = prefs ?? mine.data?.prefs ?? EMPTY.prefs;
   const prefsRef = useRef(prefsNow); prefsRef.current = prefsNow;
-  const { open: overlay, form: formOpen, nodnd: formNodnd, own: formOwn, mc: mcForm } = useForeignOverlay();
+  const { open: overlay, form: formOpen } = useForeignOverlay();
   const overlayRef = useRef(overlay); overlayRef.current = overlay;
   // Messages that arrived while a form was open / the user was typing (by id, so re-delivered messages count once).
   const queueRef = useRef(new Map<number, AsMessage>());
-  const [queued, setQueued] = useState(0);
   // When the form closes, show the most important queued message once (unless DND or its chat is already open).
   useEffect(() => {
     if (overlay || !queueRef.current.size) return;
-    const list = [...queueRef.current.values()]; queueRef.current.clear(); setQueued(0);
+    const list = [...queueRef.current.values()]; queueRef.current.clear();
     const top = list.find(m => m.priority === 'high') ?? list[list.length - 1];
     if (top && !prefsRef.current.dnd && openRef.current !== top.threadId) setBubble(top);
   }, [overlay]);
-  // v3 phone «مزاحم نشو» bar (HANDOFF §1 / shot 12): shown while a form is open; «خاموش کن» hides it for this form only (messages keep queueing).
-  const [barOff, setBarOff] = useState(false);
-  useEffect(() => { if (!overlay) setBarOff(false); }, [overlay]);
-  // SALES-SHELL v2: the bar lives IN-FLOW under the open form's header on every width (never fixed; no nas-dnd-on offsets).
-  const dndBar = (shellV2 || phone) && formOpen && !formNodnd && !formOwn && !barOff;
-  const dndBarRef = useRef(dndBar); dndBarRef.current = dndBar;
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle('nas-dnd-on', dndBar && !shellV2 && !mcForm);
-    return () => root.classList.remove('nas-dnd-on');
-  }, [dndBar, shellV2, mcForm]);
   // v3 bell: «باز کردن گفتگو» on an assistant row opens that chat (only if it is one of this user's threads).
   useEffect(() => {
     // Sidebar «چت دستیار» sends { first: true } (no threadId): open this user's first assistant chat.
@@ -456,7 +375,7 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
   const [pickerOpen, setPickerOpen] = useState(false);
   const place = useCallback((p: HeadPos | null) => {
     const el = headRef.current; const w = el?.offsetWidth || 56; const h = el?.offsetHeight || 56;
-    const b = headBounds(w, h, phone, phone && dndBarRef.current); setBTop(b.top);
+    const b = headBounds(w, h, phone); setBTop(b.top);
     const side = p?.side ?? 'left'; const y = clampN(p?.y ?? (b.vh - bottomOffset - h), b.minY, b.maxY);
     setPos({ side, x: side === 'left' ? b.minX : b.maxX, y });
   }, [phone, bottomOffset]);
@@ -480,7 +399,7 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
     const top = loud.find(m => m.priority === 'high') ?? loud[loud.length - 1];
     if (p.sound && (!p.quiet || top.priority === 'high') && claimOnce('as-chime:' + top.id)) chime(top.priority === 'high');
     // A form / full-screen window is open or the user is typing: queue (the avatar's unread count shows it) instead of popping up.
-    if (overlayRef.current || typingInField()) { for (const m of loud) queueRef.current.set(m.id, m); setQueued(queueRef.current.size); return; }
+    if (overlayRef.current || typingInField()) { for (const m of loud) queueRef.current.set(m.id, m); return; }
     if (openRef.current !== id) setBubble(top);
   }, [qc]);
 
@@ -523,9 +442,9 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
 
   const modalBox = useModalBox(!phone && overlay);
   const shown = allowed && list.length > 0;
-  const hidePhone = phone && formOpen; // phone form open: the «مزاحم نشو» bar speaks for the assistant; the head never covers form buttons
+  const hidePhone = phone && formOpen; // phone form open: the head never covers form buttons; messages still queue
   useEffect(() => { if (hidePhone || openId != null) setPickerOpen(false); }, [hidePhone, openId]);
-  useLayoutEffect(() => { if (shown && uid && !shellV2) place(loadHead(uid)); }, [shown, uid, place, list.length, dndBar, hidePhone, shellV2]);
+  useLayoutEffect(() => { if (shown && uid && !shellV2) place(loadHead(uid)); }, [shown, uid, place, list.length, hidePhone, shellV2]);
   useEffect(() => {
     if (!shown || !uid || shellV2) return;
     const f = () => { if (!drag.current) place(loadHead(uid)); };
@@ -555,7 +474,7 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
     if (!d.moved && Math.hypot(dx, dy) < DRAG_PX) return;
     if (!d.moved) { d.moved = true; setDragging(true); setPickerOpen(false); }
     e.preventDefault();
-    const el = headRef.current!; const b = headBounds(el.offsetWidth, el.offsetHeight, phone, dndBar);
+    const el = headRef.current!; const b = headBounds(el.offsetWidth, el.offsetHeight, phone);
     setPos(p => ({ side: p?.side ?? 'left', x: clampN(d.ox + dx, b.minX, b.maxX), y: clampN(d.oy + dy, b.minY, b.maxY) }));
   };
   const onUp = (e: RPointerEvent<HTMLDivElement>) => {
@@ -565,7 +484,7 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
     if (!d.moved) { if (d.merge) { setPickerOpen((o) => !o); return; } if (d.thread) tap(d.thread); return; }
     setDragging(false);
     setPickerOpen(false);
-    const el = headRef.current!; const b = headBounds(el.offsetWidth, el.offsetHeight, phone, dndBar);
+    const el = headRef.current!; const b = headBounds(el.offsetWidth, el.offsetHeight, phone);
     const x = clampN(d.ox + e.clientX - d.sx, b.minX, b.maxX); const y = clampN(d.oy + e.clientY - d.sy, b.minY, b.maxY);
     const p: HeadPos = { side: x + el.offsetWidth / 2 < b.vw / 2 ? 'left' : 'right', y };
     saveHead(uid, p); place(p);
@@ -573,7 +492,7 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
   const onKeys = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!pos) return; const step = e.shiftKey ? 48 : 16;
     const m: Record<string, HeadPos> = { ArrowUp: { side: pos.side, y: pos.y - step }, ArrowDown: { side: pos.side, y: pos.y + step }, ArrowLeft: { side: 'left', y: pos.y }, ArrowRight: { side: 'right', y: pos.y } };
-    if (!(e.key in m)) return; e.preventDefault(); const el = headRef.current!; const b = headBounds(el.offsetWidth, el.offsetHeight, phone, dndBar);
+    if (!(e.key in m)) return; e.preventDefault(); const el = headRef.current!; const b = headBounds(el.offsetWidth, el.offsetHeight, phone);
     const p = { ...m[e.key], y: clampN(m[e.key].y, b.minY, b.maxY) }; saveHead(uid, p); place(p);
   };
 
@@ -653,17 +572,11 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
   </HeadPop> : null;
   // AR30c: desktop + modal open → the head moves into a free gutter beside the modal (or hides), the card fits that gutter.
   const safe = !phone && overlay && !dragging ? modalSafe(headRect, side, modalBox) : { x: null, hidden: false, side, gutter: null };
-  const headX = safe.x ?? pos?.x ?? 0; const effSide = safe.side;
-  const effHead = headRect && safe.x != null ? new DOMRect(safe.x, headRect.top, headRect.width, headRect.height) : headRect;
+  const headX = safe.x ?? pos?.x ?? 0;
   const chatSent = (m: AsMessage) => setThreads(prev => { const t = prev[m.threadId] ?? EMPTY; if (t.messages.some(x => x.id === m.id)) return prev; return { ...prev, [m.threadId]: { ...t, messages: [...t.messages, m], lastId: Math.max(t.lastId, m.id) } }; });
-  const dndText = <><b>مزاحم نشو</b> — تا این فرم باز است؛ {queued ? `${faNum(queued)} پیام در صف` : 'پیام‌ها در صف می‌مانند'}</>;
   if (shellV2) return <>
     {pollers}
     {pop && !dragging ? <SsPop phone={phone}>{pop}</SsPop> : null}
-    {dndBar ? <SsInflow><div className="ss-dnd" role="status" aria-live="polite" dir="rtl" data-testid="assistant-dnd-bar">
-      <Moon size={20} aria-hidden="true" /><span>{dndText}</span>
-      <button type="button" className="btn" onClick={() => setBarOff(true)} data-testid="button-assistant-dnd-bar-off">خاموش کن</button>
-    </div></SsInflow> : null}
     {openA ? <ChatPanel a={openA} t={openThread ?? EMPTY} prefs={prefsNow} phone={phone} customerId={ctxCustomer} onClose={() => setOpenId(null)} onAct={act} onPrefs={savePrefs} onDecided={decided} onSent={chatSent} /> : null}
     {quickFor ? <QuickReminder m={quickFor} onClose={() => setQuickFor(null)} onFull={() => { setRemindFor(quickFor); setQuickFor(null); }} /> : null}
     {remindFor ? <CreateReminderForm onClose={() => setRemindFor(null)} /> : null}
@@ -678,12 +591,6 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
     </div> : null}
     {!dragging && !hidePhone && pop ? <HeadPop head={headRect} side={side} phone={phone} top={bTop} testid="assistant-pop">{pop}</HeadPop> : null}
     {picker}
-    {!dragging && !phone && overlay && !formOwn && !safe.hidden && !mcForm ? (modalBox ? (effHead && safe.gutter ? <DndCard head={effHead} side={effSide} gutter={safe.gutter}><div className="nas-dndc"><Moon size={14} /> <span><b>مزاحم نشو</b> تا این پنجره باز است{queued ? `، ${faNum(queued)} پیام در صف` : ''}</span></div></DndCard> : null)
-      : <HeadPop head={headRect} side={side} phone={false} top={bTop} testid="assistant-dnd-card"><div className="nas-dndc"><Moon size={14} /> <span><b>مزاحم نشو</b> تا این پنجره باز است{queued ? `، ${faNum(queued)} پیام در صف` : ''}</span></div></HeadPop>) : null}
-    {dndBar && !shellV2 ? <SsInflow><div className="nas-dndbar" role="status" aria-live="polite" dir="rtl" data-testid="assistant-dnd-bar">
-      <Moon size={18} aria-hidden="true" /><span className="t"><b>مزاحم نشو</b> — تا این فرم باز است؛ {queued ? `${faNum(queued)} پیام در صف` : 'پیام‌ها در صف می‌مانند'}</span>
-      <button type="button" onClick={() => setBarOff(true)} data-testid="button-assistant-dnd-bar-off">خاموش کن</button>
-    </div></SsInflow> : null}
     {openA ? <ChatPanel a={openA} t={openThread ?? EMPTY} prefs={prefsNow} phone={phone} customerId={ctxCustomer} onClose={() => setOpenId(null)} onAct={act} onPrefs={savePrefs} onDecided={decided} onSent={chatSent} /> : null}
     {quickFor ? <QuickReminder m={quickFor} onClose={() => setQuickFor(null)} onFull={() => { setRemindFor(quickFor); setQuickFor(null); }} /> : null}
     {remindFor ? <CreateReminderForm onClose={() => setRemindFor(null)} /> : null}

@@ -72,23 +72,6 @@
 [data-testid="modal-doc-resend-wizard"] .gp-wiz-bar { margin-bottom: 14px; }
 [data-testid="modal-doc-resend-wizard"] .gp-wiz-body { padding-top: 4px; }
 
-/* Optional 1: DND banner is a one-line chip, and only on step 1, with a gap from the step title. */
-[data-testid="modal-doc-resend-wizard"] .ss-dnd-host { display: none; }
-[data-testid="modal-doc-resend-wizard"]:has(.gp-wiz[data-step="0"]) .ss-dnd-host {
-  display: block; margin: 0 0 10px;
-}
-[data-testid="modal-doc-resend-wizard"] .ss-dnd {
-  margin: 0; min-height: 36px; padding: 6px 8px 6px 10px;
-  font-size: 12px; line-height: 1.4; gap: 8px; border-radius: 14px;
-  height: auto; white-space: normal; align-items: flex-start;
-}
-[data-testid="modal-doc-resend-wizard"] .ss-dnd span {
-  white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.4;
-}
-[data-testid="modal-doc-resend-wizard"] .ss-dnd .btn {
-  min-height: 32px; padding: 0 10px; font-size: 12px;
-}
-
 @media (min-width: 800px) {
   .dr-kv { grid-template-columns: 88px minmax(0, 1fr); gap: 8px 16px; align-items: baseline; }
 }

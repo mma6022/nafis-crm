@@ -108,7 +108,7 @@
 
 /* ---- R2 ---- */
 /* mobile overlap: while a call-queue modal is open, body-level overlays step aside */
-body.cq-lock-open .nas-dndbar, body.cq-lock-open [data-testid="assistant-dnd-card"], body.cq-lock-open [data-testid="due-reminder"],
+body.cq-lock-open [data-testid="due-reminder"],
 body.cq-lock-open .sn-toasts.sn-top, body.cq-lock-open [data-testid="status-after-call"], body.cq-lock-open .cq-stack,
 body.cq-lock-open #root .modal-backdrop { display: none !important; }
 /* #root is inert while a CQ modal is open, so any legacy modal there (e.g. the VoIP «نتیجه تماس» popup) is unusable: hide it until the CQ modal closes. */

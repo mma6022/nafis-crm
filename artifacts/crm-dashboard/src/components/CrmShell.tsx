@@ -61,7 +61,7 @@ import { ShDrawerTools, shMobileTitle } from '@/features/social-hub/ShellTools';
 import { openSfSearch } from '@/features/sales-fixes/api';
 import { useDiagnostics } from '@/diagnostics/DiagnosticsProvider';
 import { useBaleBotMe } from '@/features/bale-bot/api';
-import { useSalesShellV2, useNavBadges, ssRequestIncoming, tehranHm } from '@/features/sales-shell/api';
+import { useSalesShellV2, useNavBadges, ssRequestIncoming } from '@/features/sales-shell/api';
 import { useBottomNavV2 } from '@/features/bottom-nav-v2/api';
 import { BaleIcon } from '@/features/bottom-nav-v2/BaleIcon';
 import { bnv2Slots, bnv2Rest } from '@/features/bottom-nav-v2/layout';
@@ -578,7 +578,6 @@ export function CrmShell({ children }: { children: ReactNode }) {
     const astUnread = (asMine.data?.assistants ?? []).reduce((a, x) => a + (x.unread ?? 0), 0);
     const astDnd = Boolean(asMine.data?.prefs?.dnd || dndUntil);
     const openAst = () => window.dispatchEvent(new CustomEvent('nafis:assistant-open', { detail: { first: true } }));
-    const dndOff = async () => { try { await asFetch('/assistant/prefs', { method: 'PUT', body: { dndMinutes: 0 } }); } catch { /* chip stays; the chat panel has the same toggle */ } void queryClient.invalidateQueries({ queryKey: ['nav-badges'] }); void queryClient.invalidateQueries({ queryKey: ['assistant-mine'] }); };
     const guard = elPending ? <div className="el-page" role="status" aria-busy="true" data-testid="el-pending" />
       : ssLockedPage ?? (elLocked && !elPageAllowed(elMe, location) ? <LockdownNotice />
       : cqRestricted && !cqAllowed(location) ? <div className="cq-page" data-testid="cq-restricted-guard"><div className="cq-restricted" role="alert"><b>پنل محدود شد</b> · {faNum(cqCfg?.restriction?.overdue ?? 0)} یادآور عقب‌افتاده داری. تا وقتی به {faNum(cqCfg?.restriction?.threshold ?? 0)} یا کمتر برسد فقط یادآورهای عقب‌افتاده باز است.</div><Link className="btn btn-primary" href={dpOnForMe ? '/today' : '/my-queue'}>{dpOnForMe ? 'رفتن به کارهای امروز' : 'رفتن به صف تماس من'}</Link></div>
@@ -598,7 +597,6 @@ export function CrmShell({ children }: { children: ReactNode }) {
             <VcHeaderBadge />
             <VoipAnywhereFirstFormHost />
             {elLocked && !shCompact ? <span className="ss-lkchip" role="note" aria-label="پنل محدود" data-testid="ss-lkchip"><Lock size={16} aria-hidden="true" /><span className="lt" aria-hidden="true">پنل محدود</span></span> : null}
-            {dndUntil ? <button type="button" className="ss-dndchip" aria-label={`مزاحم نشو روشن است تا ${tehranHm(dndUntil)}؛ برای خاموش کردن بزن`} onClick={() => void dndOff()} data-testid="ss-dndchip"><Moon size={18} aria-hidden="true" /><span className="dl">مزاحم نشو </span>تا {tehranHm(dndUntil)}</button> : null}
             <span className={`ss-stx${health?.status === 'ok' ? '' : ' chk'}`} title="پشتیبانی تیم" data-testid="ss-health">{health?.status === 'ok' ? 'در دسترس' : 'در حال بررسی'}</span>
             {shCompact ? null : <DiagnosticsButton />}
             {canRem ? <button type="button" className="icon-button ss-rembtn" aria-label="ثبت یادآور" title="ثبت یادآور" onClick={headerReminder.open} data-testid="button-header-reminder"><Bell size={20} /></button> : null}
