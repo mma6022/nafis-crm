@@ -11,7 +11,7 @@ import {
 import { execute, queryRow } from "../lib/crm-db";
 import { BB_PAID_CAP_KEY, bbLog, paidStatus, savePaidKey } from "../lib/bale-bot";
 import {
-  CsError, csBackfill, csCancelLogin, csClearMap, csDisconnect, csFlagOn, csSaveSettings, csStartLogin, csStatus, csSubmitCode, csSubmitPassword, csSuggestions,
+  CsError, csAcceptSuggestion, csBackfill, csCancelLogin, csClearMap, csDisconnect, csDismissSuggestion, csFlagOn, csSaveSettings, csStartLogin, csStatus, csSubmitCode, csSubmitPassword, csSuggestions,
 } from "../lib/bale-contact-sync";
 import { requireAuth, getAuthenticatedUser, type AuthUser } from "../lib/auth";
 import { elCustomerAccess, elFlagOn, elTarget } from "../lib/expert-lockdown";
@@ -186,6 +186,14 @@ router.post("/social-hub/contact-sync/clear-map", requireAuth, user, hubOn, supe
   csClearMap(me(res).id); return csStatus();
 }));
 router.get("/social-hub/contact-sync/suggestions", requireAuth, user, hubOn, superAdm, csOn, (_q, res) => csRun(res, () => ({ rows: csSuggestions() })));
+router.post("/social-hub/contact-sync/suggestions/:id/link", requireAuth, user, hubOn, superAdm, csOn, csJson, (req, res) => csRun(res, () => {
+  csAcceptSuggestion(me(res).id, id(req.params.id), Number(req.body?.customerId));
+  return { rows: csSuggestions(), status: csStatus() };
+}));
+router.post("/social-hub/contact-sync/suggestions/:id/dismiss", requireAuth, user, hubOn, superAdm, csOn, (req, res) => csRun(res, () => {
+  csDismissSuggestion(me(res).id, id(req.params.id));
+  return { rows: csSuggestions(), status: csStatus() };
+}));
 router.get("/social-hub/phone-attach/search", requireAuth, user, phoneOn, staff, (req, res) => run(res, () => ({ rows: shPhoneSearch(me(res), req.query.q) })));
 router.post("/social-hub/phone-attach", requireAuth, user, phoneOn, staff, express.json({ limit: "2kb" }), (req, res) => {
   const u = me(res); if (!u.permissions.includes("customers.update")) { fail(res, 403, "forbidden"); return; }

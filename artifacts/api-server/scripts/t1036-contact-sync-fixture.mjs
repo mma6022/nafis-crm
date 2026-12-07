@@ -9,7 +9,7 @@ import { storeUpdate, ensureBaleBotSchema, _resetSchemaFlagForTests, setBaleBotF
 import { BC_FLAG, BC_ASK_FIRST, BC_ASK_FIRST_SHARED, ensureBaleContactSchema, _resetBcSchemaFlagForTests, bcSourceLine } from "../src/lib/bale-contact.ts";
 import {
   CS_FLAG, CsSidecarError, csSetClock, csSetEnv, csSetSidecar, csTestReset, csResetCaches, csFlagOn, csOnInbound, csBackfill, csTick, csStatus, csSuggestions,
-  csStartLogin, csSubmitCode, csSubmitPassword, csSaveSettings, csDisconnect, csClearMap, createHttpCsSidecar, CsError,
+  csStartLogin, csSubmitCode, csSubmitPassword, csSaveSettings, csDisconnect, csClearMap, csAcceptSuggestion, csDismissSuggestion, createHttpCsSidecar, CsError,
 } from "../src/lib/bale-contact-sync.ts";
 
 if (!process.env.CRM_DATABASE_PATH) throw new Error("CRM_DATABASE_PATH required (scratch copy only)");
@@ -140,7 +140,7 @@ await check("login needs the flag, code, optional 2FA; secrets never stored in c
   assert.equal(csStatus().login, null);
 });
 await check("importing is NOT automatic after connecting (explicit switch, defaults capped)", async () => {
-  const s = csStatus(); assert.equal(s.settings.importEnabled, false); assert.equal(s.settings.dailyCap, 500); assert.equal(s.settings.batchSize, 10);
+  const s = csStatus(); assert.equal(s.settings.importEnabled, false); assert.equal(s.settings.dailyCap, 500); assert.equal(s.settings.batchSize, 10); assert.equal(s.testDone, false);
   const before = mock.calls.filter(c => c === "resolve").length;
   assert.equal(await csTick(), "import_off"); assert.equal(mock.calls.filter(c => c === "resolve").length, before);
   assert.throws(() => csSaveSettings(1, { batchSize: 99 }), (e) => e.code === "bad_setting");
@@ -161,7 +161,7 @@ await check("batch size / gap / total cap are enforced, labels carry no names, o
   advance(16); assert.equal(await csTick(), "imported");
   advance(16); assert.equal(await csTick(), "imported");
   advance(16); assert.equal(await csTick(), "cap_reached", "max total (12) reached");
-  const s = csStatus(); assert.equal(s.contacts.imported, 12); assert.equal(s.contacts.found, 7);
+  const s = csStatus(); assert.equal(s.contacts.imported, 12); assert.equal(s.contacts.found, 7); assert.equal(s.testDone, true, "a finished capped run marks the 5-number test as done");
 });
 await check("the non-standard stored phone (+98 912 …) is normalised before import", () => {
   const r = queryRow("SELECT * FROM bale_contact_ids WHERE phone=?", [ph(5)]); assert.equal(r?.status, "found"); assert.equal(r.bale_user_id, U[5]);
@@ -222,6 +222,32 @@ await check("typed number that AGREES with the map links and clears the pending 
 await check("already linked chats are never overwritten", () => {
   const id = insChat(kazemi, U[1], { cust: C[11], chatId: "keep-1" });
   assert.equal(csOnInbound(id), null); assert.equal(queryRow("SELECT customer_id FROM bale_bot_chats WHERE id=?", [id]).customer_id, C[11]);
+});
+
+console.log("== suggestion pick / dismiss ==");
+await check("accepting a suggestion links that customer, is audit-logged, and sends nothing", () => {
+  const before = outTotal();
+  const r = csAcceptSuggestion(1, preAmb, C[6]);
+  assert.equal(r.customerId, C[6]);
+  const c = queryRow("SELECT customer_id, link_method, linked_by FROM bale_bot_chats WHERE id=?", [preAmb]);
+  assert.equal(c.customer_id, C[6]); assert.equal(c.link_method, "contact_sync"); assert.equal(c.linked_by, 1);
+  assert.equal(queryRow("SELECT outcome FROM bale_contact_audit WHERE chat_row=? AND source='contact_sync' AND outcome='linked_picked'", [preAmb]).outcome, "linked_picked");
+  assert.equal(outTotal(), before);
+  assert.ok(!csSuggestions().some(s => s.chatRow === preAmb));
+  assert.throws(() => csAcceptSuggestion(1, preAmb, C[6]), (e) => e.code === "not_found" || e.code === "already_linked");
+});
+await check("dismissing a suggestion leaves the chat unlinked and a later backfill does not reopen it", () => {
+  const chat = chatOf(kazemi, U[8]); assert.equal(chat.customer_id, null);
+  const before = csSuggestions().length;
+  csDismissSuggestion(1, chat.id);
+  assert.equal(queryRow("SELECT customer_id FROM bale_bot_chats WHERE id=?", [chat.id]).customer_id, null);
+  assert.equal(queryRow("SELECT outcome FROM bale_contact_audit WHERE chat_row=? AND outcome='dismissed'", [chat.id]).outcome, "dismissed");
+  assert.ok(!csSuggestions().some(s => s.chatRow === chat.id));
+  const n = csBackfill();
+  assert.equal(queryRow("SELECT customer_id FROM bale_bot_chats WHERE id=?", [chat.id]).customer_id, null);
+  assert.ok(!csSuggestions().some(s => s.chatRow === chat.id), "same case stays dismissed");
+  assert.ok(csSuggestions().length <= before);
+  void n;
 });
 
 console.log("== failures, pause, disconnect ==");

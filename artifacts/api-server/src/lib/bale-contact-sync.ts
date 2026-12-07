@@ -25,6 +25,7 @@ const K_BATCH = "bale_contact_sync.batch_size";
 const K_INTERVAL = "bale_contact_sync.interval_s";
 const K_CAP = "bale_contact_sync.daily_cap";
 const K_MAX = "bale_contact_sync.max_total";
+const K_TEST = "bale_contact_sync.test_done";
 const AAD = "bale-contact-sync-session:v1";
 export const CS_LIMITS = { batchMax: 25, intervalMin: 15, intervalMax: 3600, capMax: 5000, maxTotalMax: 100_000 } as const;
 export const CS_DEFAULTS = { batch: 10, intervalS: 45, dailyCap: 500, maxTotal: 0 } as const;
@@ -238,7 +239,7 @@ export function csEvaluate(chat: ChatRow): CsOutcome {
 function recordSuggestion(chat: ChatRow, o: Extract<CsOutcome, { kind: "suggest" }>) {
   const ids = JSON.stringify(o.customerIds);
   const prev = queryRow<{ customer_ids: string; reason: string; resolved_at: string | null }>("SELECT * FROM bale_contact_sync_suggestions WHERE chat_row=?", [chat.id]);
-  if (prev && prev.customer_ids === ids && prev.reason === o.reason && !prev.resolved_at) return false;
+  if (prev && prev.customer_ids === ids && prev.reason === o.reason) return false; // dismissed stays dismissed until the reason or the candidates change
   execute(`INSERT INTO bale_contact_sync_suggestions(chat_row,customer_ids,reason,created_at,resolved_at) VALUES(?,?,?,?,NULL)
     ON CONFLICT(chat_row) DO UPDATE SET customer_ids=excluded.customer_ids, reason=excluded.reason, created_at=excluded.created_at, resolved_at=NULL`, [chat.id, ids, o.reason, nowIso()]);
   bcAudit({ chatRow: chat.id, botId: chat.bot_id, baleUserId: chat.bale_user_id, source: "contact_sync", outcome: "suggested", detail: { reason: o.reason, candidates: o.customerIds.length } });
@@ -425,6 +426,7 @@ export async function csTick(): Promise<string> {
         [r.phone, ok ? r.baleUserId : null, st, r.via ?? null, asked.get(r.phone)!, at, at]);
     }
     cfgSet({ last_error: null });
+    if (s.maxTotal > 0 && mappedTotal() >= s.maxTotal) putSetting(K_TEST, "1");
     bbLog({ action: "contact.sync.import", outcome: "ok", detail: { asked: items.length, found, notFound } });
     if (ids.length) csBackfill(ids);
     return "imported";
@@ -443,6 +445,7 @@ function afterError(code: string, retryAfterS?: number): string {
 /** Admin: forget the whole phone→id map (and nothing else). */
 export function csClearMap(userId: number): number {
   ensureCsSchema(); const n = executeChanges("DELETE FROM bale_contact_ids");
+  putSetting(K_TEST, "0");
   bbLog({ userId, action: "contact.sync.map", outcome: "cleared", detail: { rows: n } });
   return n;
 }
@@ -466,6 +469,7 @@ export function csStatus() {
       suggestions: count("SELECT COUNT(*) n FROM bale_contact_sync_suggestions WHERE resolved_at IS NULL AND chat_row IN (SELECT id FROM bale_bot_chats WHERE customer_id IS NULL)"),
     },
     lastBatchAt: cfg?.last_batch_at ?? null, pausedUntil: cfg?.paused_until && Date.parse(cfg.paused_until) > clock() ? cfg.paused_until : null,
+    testDone: setting(K_TEST) === "1",
   };
 }
 const REASON_FA: Record<string, string> = { many_chats: "این شناسه روی چند پرونده وصل است", conflict: "دفترچه و گفتگوی دیگر با هم نمی‌خوانند", shared_phone: "این شماره روی چند پرونده ثبت شده", conflict_typed: "شماره‌ی تایپ‌شده با دفترچه نمی‌خواند" };
@@ -479,4 +483,40 @@ export function csSuggestions(limit = 100) {
     chatName: [r.first_name, r.last_name].filter(Boolean).join(" ") || null,
     candidates: (JSON.parse(r.customer_ids) as number[]).map(id => ({ id, name: queryRow<{ name: string }>("SELECT name FROM customers WHERE id=?", [id])?.name ?? "" })),
   }));
+}
+
+/** Super-admin picks one of the suggestion's candidates. Links the still-unlinked chat; audit-logged. Never sends a message. */
+export function csAcceptSuggestion(userId: number, chatRow: number, customerId: number): { customerId: number } {
+  requireFlag(); ensureCsSchema(); ensureBaleContactSchema();
+  if (!Number.isSafeInteger(chatRow) || chatRow <= 0 || !Number.isSafeInteger(customerId) || customerId <= 0) throw new CsError("bad_request", 400, "درخواست نامعتبر است.");
+  const sug = queryRow<{ customer_ids: string }>("SELECT customer_ids FROM bale_contact_sync_suggestions WHERE chat_row=? AND resolved_at IS NULL", [chatRow]);
+  if (!sug) throw new CsError("not_found", 404, "این مورد دیگر در فهرست بررسی نیست.");
+  let ids: number[] = [];
+  try { ids = (JSON.parse(sug.customer_ids) as unknown[]).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0); } catch { ids = []; }
+  if (!ids.includes(customerId)) throw new CsError("not_candidate", 422, "این پرونده در میان گزینه‌های همین گفتگو نیست.");
+  const chat = queryRow<ChatRow>("SELECT id,bot_id,chat_id,bale_user_id,customer_id,pending_typed_phone FROM bale_bot_chats WHERE id=?", [chatRow]);
+  if (!chat) throw new CsError("not_found", 404, "گفتگو پیدا نشد.");
+  if (chat.customer_id) throw new CsError("already_linked", 409, "این گفتگو از قبل وصل است.");
+  if (!queryRow("SELECT id FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [customerId])) throw new CsError("not_found", 404, "این پرونده پیدا نشد.");
+  const at = nowIso();
+  const n = executeChanges(
+    `UPDATE bale_bot_chats SET customer_id=?, link_method='contact_sync', link_source='contact_sync', linked_at=?, linked_by=?, match_note=NULL,
+       pending_typed_phone=NULL, pending_typed_at=NULL WHERE id=? AND customer_id IS NULL`, [customerId, at, userId, chat.id]);
+  if (!n) throw new CsError("already_linked", 409, "این گفتگو از قبل وصل است.");
+  executeChanges("UPDATE bale_contact_sync_suggestions SET resolved_at=? WHERE chat_row=? AND resolved_at IS NULL", [at, chat.id]);
+  bcAudit({ chatRow: chat.id, customerId, botId: chat.bot_id, userId, baleUserId: chat.bale_user_id, source: "contact_sync", outcome: "linked_picked" });
+  bbLog({ botId: chat.bot_id, chatRow: chat.id, customerId, userId, action: "contact.sync", outcome: "linked_picked" });
+  return { customerId };
+}
+
+/** Super-admin dismisses an ambiguous suggestion. The chat stays unlinked; a later backfill will not reopen the same case. */
+export function csDismissSuggestion(userId: number, chatRow: number): void {
+  requireFlag(); ensureCsSchema();
+  if (!Number.isSafeInteger(chatRow) || chatRow <= 0) throw new CsError("bad_request", 400, "درخواست نامعتبر است.");
+  const at = nowIso();
+  const n = executeChanges("UPDATE bale_contact_sync_suggestions SET resolved_at=? WHERE chat_row=? AND resolved_at IS NULL", [at, chatRow]);
+  if (!n) throw new CsError("not_found", 404, "این مورد دیگر در فهرست بررسی نیست.");
+  const chat = queryRow<ChatRow>("SELECT id,bot_id,bale_user_id,customer_id,chat_id,pending_typed_phone FROM bale_bot_chats WHERE id=?", [chatRow]);
+  bcAudit({ chatRow, botId: chat?.bot_id ?? null, userId, baleUserId: chat?.bale_user_id ?? null, source: "contact_sync", outcome: "dismissed" });
+  bbLog({ userId, botId: chat?.bot_id ?? null, chatRow, action: "contact.sync", outcome: "dismissed" });
 }

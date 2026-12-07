@@ -17,7 +17,7 @@ class Ops(T.FakeOps):
 
 class Login(T.FakeLoginClient):
     async def validate_code(self, code, tx):
-        if os.environ.get("BALE_FAKE_2FA") == "1" and code == "424242":
+        if code == "424242":
             return T.AE.PASSWORD_NEEDED
         return await super().validate_code("111111" if code == "424242" else code, tx)
     async def validate_password(self, pw, tx):
