@@ -434,6 +434,7 @@ export function tehranClock(iso: string | null | undefined): string {
 }
 
 export function bcSourceLine(c: { link_source?: string | null; linked_at?: string | null; linked_by?: number | null; link_method?: string | null }): string | null {
+  if (c.link_method === "contact_sync") { const tm = tehranClock(c.linked_at); return `منبع: شناسایی خودکار از دفترچه‌ی بله${tm ? `، امروز ${tm}` : ""}`; }
   const src = (c.link_source === "typed" || c.link_source === "manual" || c.link_source === "share")
     ? c.link_source
     : c.link_method === "contact" || c.link_method === "contact_other" ? "share"

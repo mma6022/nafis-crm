@@ -1,0 +1,39 @@
+# Nafis Vam Bale contact-sync service (loopback only). Installed DISABLED by install.sh; started only by hand after Mohammad's go-ahead.
+# It holds ONE dedicated Bale account in memory, imports customer phones as contacts and reads back each phone's Bale user id.
+# It has no send route and no message client (see CONTRACT.md "No-send guarantee").
+[Unit]
+Description=Nafis Vam Bale contact-sync (dedicated account, read-only, loopback only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nafisbalesync
+Group=nafisbalesync
+WorkingDirectory=/opt/nafisvam/bale-contact-sync
+LoadCredential=sync.token:/etc/nafisvam/bale-sync.token
+Environment=BALE_SYNC_HOST=127.0.0.1
+Environment=BALE_SYNC_PORT=18471
+Environment=BALE_SYNC_TOKEN_FILE=%d/sync.token
+Environment=BALE_SYNC_VENDOR=/opt/nafisvam/bale-contact-sync/vendor
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/nafisvam/bale-contact-sync/venv/bin/python /opt/nafisvam/bale-contact-sync/sync.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+UMask=0077
+MemoryMax=384M
+
+[Install]
+WantedBy=multi-user.target

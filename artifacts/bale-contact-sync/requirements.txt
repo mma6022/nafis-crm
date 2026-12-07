@@ -1,0 +1,9 @@
+# Pinned runtime deps for the Bale contact-sync service. aiobale itself is NOT copied here: install.sh reuses the vendored tree of
+# the existing sidecar (/opt/nafisvam/bale-sidecar/vendor/aiobale, unmodified 0.3.10). Same pins as artifacts/bale-sidecar.
+aiohttp==3.13.2
+aiofiles==23.2.1
+colorama==0.4.6
+pydantic==2.12.3
+typing_extensions==4.15.0
+blackboxprotobuf==1.0.1
+magic-filter==1.0.12

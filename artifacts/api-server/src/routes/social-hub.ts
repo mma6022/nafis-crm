@@ -10,6 +10,9 @@ import {
 } from "../lib/social-hub-send";
 import { execute, queryRow } from "../lib/crm-db";
 import { BB_PAID_CAP_KEY, bbLog, paidStatus, savePaidKey } from "../lib/bale-bot";
+import {
+  CsError, csBackfill, csCancelLogin, csClearMap, csDisconnect, csFlagOn, csSaveSettings, csStartLogin, csStatus, csSubmitCode, csSubmitPassword, csSuggestions,
+} from "../lib/bale-contact-sync";
 import { requireAuth, getAuthenticatedUser, type AuthUser } from "../lib/auth";
 import { elCustomerAccess, elFlagOn, elTarget } from "../lib/expert-lockdown";
 import { smcCanViewCustomer, smcCanEditCustomer } from "../lib/smc-access-scope";
@@ -56,7 +59,7 @@ router.get("/social-hub/plans", requireAuth, user, hubOn, staff, (_q, res) => ru
 function botsBody(res: Response) {
   const d = shRedirectCampaignDone();
   const connect = shConnectView();
-  const body = { ...shBots(), connect, isSuperAdmin: shIsSuperAdmin(me(res)), redirectDone: d.done, redirectDoneAt: d.finishedAt, redirectDisabledReason: shRedirectDisabledReason() };
+  const body = { ...shBots(), connect, isSuperAdmin: shIsSuperAdmin(me(res)), contactSync: shIsSuperAdmin(me(res)) && csFlagOn(), redirectDone: d.done, redirectDoneAt: d.finishedAt, redirectDisabledReason: shRedirectDisabledReason() };
   body.bots = body.bots.map((b) => (b.unified && b.network === "bale"
     ? { ...b, status: connect.status, handle: connect.username }
     : b));
@@ -157,6 +160,32 @@ router.put("/social-hub/paid-send", requireAuth, user, hubOn, superAdm, express.
   }
   return paidStatus();
 }));
+/* t1036u: «همگام‌سازی دفترچه‌ی بله» (flag.bale_contact_sync_v1, default OFF → 404). Super-admin only. Codes / 2FA passwords are only relayed to the
+ * local sidecar (never stored, never logged); GET status returns counts and a masked account tail, never phones, ids or tokens. Nothing here sends a message. */
+const csOn = (_q: Request, res: Response, next: NextFunction) => { if (!csFlagOn()) { fail(res, 404, "not_found"); return; } next(); };
+function csRun(res: Response, fn: () => Promise<unknown> | unknown) {
+  void Promise.resolve().then(fn).then((v) => res.json(v)).catch((e) => {
+    if (e instanceof CsError) { fail(res, e.http, e.code, e.message); return; }
+    console.error("[contact-sync]", (e as Error)?.message); fail(res, 500, "unknown", "انجام نشد؛ دوباره امتحان کنید.");
+  });
+}
+const csJson = express.json({ limit: "2kb" });
+router.get("/social-hub/contact-sync", requireAuth, user, hubOn, superAdm, csOn, (_q, res) => csRun(res, () => csStatus()));
+router.put("/social-hub/contact-sync/settings", requireAuth, user, hubOn, superAdm, csOn, csJson, (req, res) => csRun(res, () => {
+  const b = req.body ?? {}; csSaveSettings(me(res).id, { importEnabled: typeof b.importEnabled === "boolean" ? b.importEnabled : undefined, batchSize: b.batchSize, intervalS: b.intervalS, dailyCap: b.dailyCap, maxTotal: b.maxTotal });
+  return csStatus();
+}));
+router.post("/social-hub/contact-sync/login/start", requireAuth, user, hubOn, superAdm, csOn, csJson, (req, res) => csRun(res, async () => { await csStartLogin(me(res).id, String(req.body?.phone ?? "")); return csStatus(); }));
+router.post("/social-hub/contact-sync/login/code", requireAuth, user, hubOn, superAdm, csOn, csJson, (req, res) => csRun(res, async () => { await csSubmitCode(me(res).id, String(req.body?.code ?? "")); return csStatus(); }));
+router.post("/social-hub/contact-sync/login/password", requireAuth, user, hubOn, superAdm, csOn, csJson, (req, res) => csRun(res, async () => { await csSubmitPassword(me(res).id, String(req.body?.password ?? "")); return csStatus(); }));
+router.post("/social-hub/contact-sync/login/cancel", requireAuth, user, hubOn, superAdm, csOn, (_q, res) => csRun(res, async () => { await csCancelLogin(); return csStatus(); }));
+router.post("/social-hub/contact-sync/disconnect", requireAuth, user, hubOn, superAdm, csOn, (_q, res) => csRun(res, async () => { await csDisconnect(me(res).id); return csStatus(); }));
+router.post("/social-hub/contact-sync/rematch", requireAuth, user, hubOn, superAdm, csOn, (_q, res) => csRun(res, () => ({ result: csBackfill(), status: csStatus() })));
+router.post("/social-hub/contact-sync/clear-map", requireAuth, user, hubOn, superAdm, csOn, csJson, (req, res) => csRun(res, () => {
+  if (req.body?.confirm !== true) throw new CsError("confirm_needed", 400, "تأیید لازم است.");
+  csClearMap(me(res).id); return csStatus();
+}));
+router.get("/social-hub/contact-sync/suggestions", requireAuth, user, hubOn, superAdm, csOn, (_q, res) => csRun(res, () => ({ rows: csSuggestions() })));
 router.get("/social-hub/phone-attach/search", requireAuth, user, phoneOn, staff, (req, res) => run(res, () => ({ rows: shPhoneSearch(me(res), req.query.q) })));
 router.post("/social-hub/phone-attach", requireAuth, user, phoneOn, staff, express.json({ limit: "2kb" }), (req, res) => {
   const u = me(res); if (!u.permissions.includes("customers.update")) { fail(res, 403, "forbidden"); return; }

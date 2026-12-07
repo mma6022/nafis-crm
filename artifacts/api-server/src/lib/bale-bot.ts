@@ -28,6 +28,7 @@ import { isSalesManagerUser, roleSql } from "./sales-manager";
 import { baleBotAad, openBotToken, sealBotToken, type BotKeyEnv } from "./bale-bot-crypto";
 import * as baleContact from "./bale-contact";
 import * as customerBale from "./customer-bale";
+import * as contactSync from "./bale-contact-sync";
 import { cbMakeIdentityFn } from "./customer-bale-identity";
 import * as signReminder from "./bale-sign-reminder";
 import { isTraineeSalesperson } from "./multi-team";
@@ -435,6 +436,9 @@ export function storeUpdate(bot: BotRow, u: any): number[] {
     VALUES(?,'in',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [c.id, m.message_id ?? null, p.kind, p.text, p.fileId ?? null, p.fileName ?? null, p.mime ?? null, p.size ?? null, p.duration ?? null, fileState,
     p.contact?.phone ?? null, p.contact?.name ?? null, own, p.lat ?? null, p.lng ?? null, replyTo, t]);
   executeChanges("UPDATE bale_bot_chats SET unread=unread+1, last_at=?, last_preview=?, last_out=0 WHERE id=?", [t, preview(p.kind, p.text), c.id]);
+  // t1036u (flag.bale_contact_sync_v1, default OFF): an unlinked chat whose bale user id is in the synced contact map (or already linked on
+  // another bot) is linked here, BEFORE the first-ask below, so the «اشتراک شماره» prompt is skipped for it. Never sends; never throws.
+  if (!c.customer_id) contactSync.csOnInbound(c.id);
   // bale-contact v1.1 (flag.bale_contact_v1): when ON, first-ask / typed-pending / auto-lead replace this block.
   // When the flag is OFF this block is unchanged (parity with today's inbox).
   if (baleContact.bcFlagOn()) {
@@ -630,6 +634,7 @@ export class BaleBotWorker {
     await this.flushOutbox();
     try { shSendHooks?.shRedirectTick(); } catch { /* social-hub optional */ }
     await this.flushOutbox();
+    void contactSync.csTick().catch(() => { /* t1036u: flag OFF → one settings read; never awaited, never delays the outbox */ });
     if (baleContact.bcFlagOn()) {
       baleContact.ensureBaleContactSchema();
       baleContact.bcTickReminders();
