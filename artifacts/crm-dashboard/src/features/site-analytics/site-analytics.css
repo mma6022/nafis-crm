@@ -68,7 +68,9 @@ html.nvsa-page .app-shell .nvsa { padding-bottom: 240px; }
 .nvsa .nvsa-bars .plot i { display: block; width: 100%; max-width: 28px; background: #BCC3EC; border-radius: 6px 6px 2px 2px; }
 .nvsa .nvsa-bars .b.hi .plot i { background: var(--gold); }
 .nvsa .nvsa-bars .b:hover .plot i { background: var(--navy); }
-.nvsa .nvsa-bars .lb { font-size: 11px; line-height: 16px; color: var(--mut); margin-top: 4px; white-space: nowrap; height: 16px; overflow: hidden; text-align: center; }
+.nvsa .nvsa-bars .lb { font-size: 11px; line-height: 16px; color: var(--mut); margin-top: 4px; white-space: nowrap; height: 16px; overflow: visible; text-align: center; }
+/* first/last labels («۱۱ آذر») must never be cut by the chart edge or sit under the left-edge floating buttons */
+.nvsa .nvsa-bars .b:first-of-type .lb { text-align: left; }
 .nvsa .nvsa-heat-wrap { overflow-x: auto; direction: ltr; }
 .nvsa .nvsa-tblwrap { overflow-x: auto; }
 .nvsa .nvsa-heat { border-collapse: separate; border-spacing: 3px; width: 100%; min-width: 620px; table-layout: fixed; direction: ltr; }
@@ -131,3 +133,10 @@ html.nvsa-page .app-shell .nvsa { padding-bottom: 240px; }
 /* RTL link arrow: «←» then the (isolated LTR) target, so in RTL the arrow sits on the right and points left. */
 .nvsa .nvsa-tbl td.pg .tgt { display: inline-flex; align-items: center; gap: 4px; direction: rtl; }
 .nvsa .nvsa-tbl td.pg .tgt .arw { color: var(--navy); }
+
+/* Top-bar title of this page stays on one line (ellipsis) on phones — scoped, the shared top bar is untouched elsewhere. */
+@media (max-width: 900px) {
+  html.nvsa-page .topbar { flex-wrap: wrap; row-gap: 6px; }
+  html.nvsa-page .topbar > div:first-child { flex: 1 0 100%; max-width: 100%; min-width: 0; }
+  html.nvsa-page .topbar > div:first-child h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 30px; }
+}

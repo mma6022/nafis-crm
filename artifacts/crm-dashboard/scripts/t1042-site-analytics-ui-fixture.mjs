@@ -47,4 +47,10 @@ assert.ok(!tsx.includes("→ {e.target"));
 assert.match(css, /\.nvsa \.nvsa-chips \{ flex-wrap: wrap; overflow: visible;/);
 ok("RTL «←» link arrow; range chips wrap at 390");
 
+// v2.1: bar labels never clipped by the plot; phone top-bar title is one line with an ellipsis (scoped to this page)
+assert.match(css, /\.nvsa-bars \.lb \{[^}]*overflow: visible;/);
+assert.match(css, /html\.nvsa-page \.topbar > div:first-child h1 \{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis;/);
+assert.match(css, /html\.nvsa-page \.topbar \{ flex-wrap: wrap;/);
+ok("bar labels not clipped; phone title single-line + ellipsis");
+
 console.log(`t1042 site-analytics UI: ${pass} checks passed`);
