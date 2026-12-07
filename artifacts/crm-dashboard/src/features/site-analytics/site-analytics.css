@@ -5,20 +5,22 @@ html.nvsa-page .app-main, html.nvsa-page .app-shell.ssv2 .app-main { padding-inl
   html.nvsa-page .app-main, html.nvsa-page .app-shell.ssv2 .app-main { padding-inline: 16px; }
   html.nvsa-page .app-shell.ssv2 .topbar.ss-top { margin-inline: -16px; }
 }
-html.nvsa-page .app-shell:not(.ssv2) .nvsa { padding-bottom: 160px; }
+/* Clear the floating assistant bots + «گزارش خطا» (fixed, bottom-left): the last card («موبایل و دسکتاپ») must scroll above them. */
+html.nvsa-page .app-shell .nvsa { padding-bottom: 240px; }
 .nvsa { --navy: #29369B; --navy-d: #0B1450; --gold: #E0A42A; --gold-l: #FEF8EA; --ink: #1F2937; --mut: #5F6B85; --line: #E3E6F0; --tint: #EEF0FA; --ok: #067647; --bad: #B42318; --r: 16px;
-  direction: rtl; color: var(--ink); box-sizing: border-box; width: 100%; max-width: 1200px; margin-inline: auto; padding: 32px 0 48px;
+  direction: rtl; color: var(--ink); box-sizing: border-box; width: 100%; max-width: 1200px; margin-inline: auto; padding: 16px 0 240px;
   font-family: Vazirmatn, "Vazirmatn", Tahoma, sans-serif; font-size: 14px; line-height: 24px; }
 .nvsa *, .nvsa *::before, .nvsa *::after { box-sizing: border-box; }
 .nvsa .mut { color: var(--mut); font-size: 13px; margin: 0; }
-.nvsa .nvsa-ph { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-.nvsa h1 { margin: 0; font-size: 28px; line-height: 36px; font-weight: 700; color: var(--navy-d); }
-.nvsa .nvsa-ph p { margin: 4px 0 0; color: var(--mut); }
 .nvsa .nvsa-livepill { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 999px; background: #fff; border: 1px solid var(--line); font-weight: 700; color: var(--navy-d); white-space: nowrap; }
 .nvsa .dot { width: 10px; height: 10px; border-radius: 50%; background: #12B76A; box-shadow: 0 0 0 0 rgba(18,183,106,.5); animation: sa-pulse 1.8s infinite; flex: none; }
 @keyframes sa-pulse { 0% { box-shadow: 0 0 0 0 rgba(18,183,106,.5); } 70% { box-shadow: 0 0 0 8px rgba(18,183,106,0); } 100% { box-shadow: 0 0 0 0 rgba(18,183,106,0); } }
 @media (prefers-reduced-motion: reduce) { .nvsa .dot { animation: none; } }
-.nvsa .nvsa-filters { margin-top: 20px; background: #fff; border: 1px solid var(--line); border-radius: var(--r); padding: 12px 16px; }
+.nvsa .nvsa-toprow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.nvsa .nvsa-livepill { height: 36px; }
+.nvsa .nvsa-siteline { font-size: 12px; line-height: 18px; color: var(--mut); }
+.nvsa .nvsa-toprow .nvsa-livepill { margin-inline-start: auto; }
+.nvsa .nvsa-filters { margin-top: 0; background: #fff; border: 1px solid var(--line); border-radius: var(--r); padding: 12px 16px; }
 .nvsa .nvsa-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .nvsa .nvsa-chips button { height: 40px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: #fff; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
 .nvsa .nvsa-chips button.on { background: var(--navy); border-color: var(--navy); color: #fff; }
@@ -55,13 +57,18 @@ html.nvsa-page .app-shell:not(.ssv2) .nvsa { padding-bottom: 160px; }
 .nvsa .nvsa-livelist .nm { grid-area: nm; font-weight: 600; } .nvsa .nvsa-livelist .pth { grid-area: pth; color: var(--mut); font-size: 12px; text-align: end; justify-self: start; }
 .nvsa .nvsa-livelist b { grid-area: b; align-self: center; color: var(--navy); font-size: 16px; }
 .nvsa .empty { color: var(--mut); text-align: center; padding: 16px; }
-.nvsa .nvsa-bars { display: flex; align-items: stretch; gap: 3px; height: 200px; padding-top: 18px; direction: ltr; }
-.nvsa .nvsa-bars .b { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
-.nvsa .nvsa-bars .b i { display: block; width: 100%; max-width: 28px; background: #BCC3EC; border-radius: 6px 6px 2px 2px; }
-.nvsa .nvsa-bars .b.hi i { background: var(--gold); }
-.nvsa .nvsa-bars .b:hover i { background: var(--navy); }
-.nvsa .nvsa-bars .val { font-size: 10px; line-height: 14px; color: var(--mut); white-space: nowrap; }
-.nvsa .nvsa-bars .lb { font-size: 11px; line-height: 16px; color: var(--mut); margin-top: 4px; white-space: nowrap; height: 16px; overflow: hidden; }
+.nvsa .nvsa-chart { padding-left: 44px; }
+.nvsa .nvsa-bars { position: relative; display: flex; align-items: stretch; gap: 3px; height: 220px; direction: ltr; }
+.nvsa .nvsa-grid { position: absolute; inset: 0 0 20px 0; pointer-events: none; }
+.nvsa .nvsa-grid .gl { position: absolute; left: 0; right: 0; border-top: 1px dashed #B9C0D8; }
+.nvsa .nvsa-grid .gl.base { border-top: 1px solid #C9CEDF; }
+.nvsa .nvsa-grid .gl span { position: absolute; left: -44px; top: -10px; width: 38px; text-align: right; font-size: 12px; line-height: 18px; color: #3D4A6B; font-weight: 600; background: #fff; }
+.nvsa .nvsa-bars .b { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; position: relative; z-index: 1; }
+.nvsa .nvsa-bars .plot { flex: 1 1 auto; min-height: 0; display: flex; align-items: flex-end; justify-content: center; }
+.nvsa .nvsa-bars .plot i { display: block; width: 100%; max-width: 28px; background: #BCC3EC; border-radius: 6px 6px 2px 2px; }
+.nvsa .nvsa-bars .b.hi .plot i { background: var(--gold); }
+.nvsa .nvsa-bars .b:hover .plot i { background: var(--navy); }
+.nvsa .nvsa-bars .lb { font-size: 11px; line-height: 16px; color: var(--mut); margin-top: 4px; white-space: nowrap; height: 16px; overflow: hidden; text-align: center; }
 .nvsa .nvsa-heat-wrap { overflow-x: auto; direction: ltr; }
 .nvsa .nvsa-tblwrap { overflow-x: auto; }
 .nvsa .nvsa-heat { border-collapse: separate; border-spacing: 3px; width: 100%; min-width: 620px; table-layout: fixed; direction: ltr; }
@@ -106,16 +113,21 @@ html.nvsa-page .app-shell:not(.ssv2) .nvsa { padding-bottom: 160px; }
 @media (max-width: 1180px) { .nvsa .nvsa-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .nvsa .nvsa-grid3 { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 900px) {
   .nvsa { padding-top: 16px; }
-  .nvsa h1 { font-size: 22px; line-height: 32px; }
-  .nvsa .nvsa-ph { flex-direction: column; gap: 8px; }
   .nvsa .nvsa-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .nvsa .nvsa-kpi .v { font-size: 20px; line-height: 30px; }
   .nvsa .nvsa-share.cols { grid-template-columns: minmax(0, 1fr); }
   .nvsa .nvsa-grid2, .nvsa .nvsa-grid3 { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .nvsa .nvsa-card { padding: 14px; }
-  .nvsa .nvsa-chips { flex-wrap: nowrap; overflow-x: auto; margin-inline: -4px; padding: 2px 4px; scrollbar-width: none; }
-  .nvsa .nvsa-chips button { flex: none; height: 36px; padding: 0 12px; }
-  .nvsa .nvsa-bars { height: 160px; gap: 2px; }
-  .nvsa .nvsa-bars .val { display: none; }
+  .nvsa .nvsa-chips { flex-wrap: wrap; overflow: visible; gap: 6px; }
+  .nvsa .nvsa-chips button { flex: 0 0 auto; height: 36px; padding: 0 12px; }
+  .nvsa .nvsa-toprow { flex-wrap: nowrap; align-items: center; gap: 8px; }
+  .nvsa .nvsa-toprow .nvsa-siteline { flex: 1 1 auto; min-width: 0; font-size: 11px; line-height: 16px; }
+  .nvsa .nvsa-bars { height: 180px; gap: 2px; }
+  .nvsa .nvsa-chart { padding-left: 34px; }
+  .nvsa .nvsa-grid .gl span { left: -34px; width: 30px; font-size: 10px; }
   .nvsa .nvsa-bars .lb { font-size: 10px; }
 }
+
+/* RTL link arrow: «←» then the (isolated LTR) target, so in RTL the arrow sits on the right and points left. */
+.nvsa .nvsa-tbl td.pg .tgt { display: inline-flex; align-items: center; gap: 4px; direction: rtl; }
+.nvsa .nvsa-tbl td.pg .tgt .arw { color: var(--navy); }

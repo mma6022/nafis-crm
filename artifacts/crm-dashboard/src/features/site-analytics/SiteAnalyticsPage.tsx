@@ -127,17 +127,32 @@ function LivePanel({ live }: { live: SaReport["live"] }) {
   );
 }
 
+/** Round an axis maximum up to 1/2/5 × 10^k so the top guide line is a readable number. */
+export function niceMax(v: number): number {
+  if (!(v > 0)) return 1;
+  const p = 10 ** Math.floor(Math.log10(v));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+
+/** Bar chart whose heights are proportional to the value against a nice axis maximum (top guide line). */
 function Bars({ data, labels, highlight, testId, unit }: { data: number[]; labels: string[]; highlight?: number; testId: string; unit: string }) {
-  const max = Math.max(1, ...data);
+  const top = niceMax(Math.max(0, ...data));
   return (
-    <div className="nvsa-bars" data-testid={testId} role="img" aria-label={unit}>
-      {data.map((v, i) => (
-        <div key={i} className={`b${i === highlight ? " hi" : ""}`} title={`${labels[i]}: ${faNum(v)} ${unit}`}>
-          <span className="val">{v ? faNum(v) : ""}</span>
-          <i style={{ height: `${Math.max(v ? 4 : 0, (v / max) * 100)}%` }} />
-          <span className="lb">{labels[i]}</span>
+    <div className="nvsa-chart" data-testid={testId}>
+      <div className="nvsa-bars" role="img" aria-label={`${unit}؛ بیشترین محور ${faNum(top)}`}>
+        <div className="nvsa-grid" aria-hidden="true">
+          {[1, 0.5, 0].map((f) => (
+            <div key={f} className={`gl${f === 0 ? " base" : ""}`} style={{ bottom: `${f * 100}%` }}><span>{faNum(Math.round(top * f))}</span></div>
+          ))}
         </div>
-      ))}
+        {data.map((v, i) => (
+          <div key={i} className={`b${i === highlight ? " hi" : ""}`} title={`${labels[i]}: ${faNum(v)} ${unit}`} data-value={v}>
+            <div className="plot"><i style={{ height: `${(v / top) * 100}%` }} data-testid="sa-bar" /></div>
+            <span className="lb">{labels[i]}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -201,15 +216,11 @@ function Board() {
 
   return (
     <div className="nvsa" dir="rtl" data-testid="page-site-analytics">
-      <div className="nvsa-ph">
-        <div>
-          <h1>آمار بازدید سایت</h1>
-          <p>nafisvam.com · همه‌ی صفحه‌ها، کلیک‌ها و منبع بازدید · ساعت‌ها به وقت تهران</p>
-        </div>
-        <div className="nvsa-livepill" data-testid="sa-livepill"><span className="dot" />{faNum((live ?? r?.live)?.visitors ?? 0)} نفر هم‌اکنون</div>
-      </div>
-
       <section className="nvsa-filters" aria-label="بازه‌ی گزارش">
+        <div className="nvsa-toprow" data-testid="sa-toprow">
+          <span className="nvsa-siteline" data-testid="sa-siteline">nafisvam.com · همه‌ی صفحه‌ها، کلیک‌ها و منبع بازدید · ساعت‌ها به وقت تهران</span>
+          <div className="nvsa-livepill" data-testid="sa-livepill"><span className="dot" aria-hidden="true" />{faNum((live ?? r?.live)?.visitors ?? 0)} نفر هم‌اکنون</div>
+        </div>
         <div className="nvsa-chips" role="tablist">
           {PRESETS.map((p) => (
             <button key={p.id} type="button" role="tab" aria-selected={preset === p.id} className={preset === p.id ? "on" : ""} data-testid={`sa-range-${p.id}`} onClick={() => setPreset(p.id)}>{p.label}</button>
@@ -284,7 +295,7 @@ function Board() {
                     <tbody>{r.clickMap.elements.length ? r.clickMap.elements.map((e, i) => (
                       <tr key={`${e.label}|${e.target}|${e.kind}`}>
                         <td>{faNum(i + 1)}</td>
-                        <td className="pg"><b>{e.label}</b>{e.target ? <span dir="ltr">→ {e.target === "tel" ? "تماس" : e.target}</span> : null}</td>
+                        <td className="pg"><b>{e.label}</b>{e.target ? <span className="tgt"><span className="arw" aria-hidden="true">←</span> <bdi dir="ltr">{e.target === "tel" ? "تماس" : e.target}</bdi></span> : null}</td>
                         <td>{e.section ?? "—"}</td><td><span className={`nvsa-kind k-${e.kind}`}>{KINDS[e.kind] ?? e.kind}</span></td>
                         <td>{faNum(e.clicks)}</td><td>{pct(e.ctr)}</td><td>{e.clicks ? `${faNum((e.mobile / e.clicks) * 100)}٪` : "—"}</td>
                       </tr>
