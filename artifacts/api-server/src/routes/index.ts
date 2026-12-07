@@ -78,6 +78,7 @@ import planAdvisorRouter from "./plan-advisor";
 import fileDetailV1Router from "./file-detail-v1";
 import { ensureReminderFollowSchema } from "../lib/reminder-follow";
 import linkPageRouter from "./link-page";
+import siteAnalyticsRouter from "./site-analytics";
 import salesTeamsRouter from "./sales-teams";
 import salesPerformanceRouter from "./sales-performance";
 import salesKpiRouter from "./sales-kpi";
@@ -185,6 +186,7 @@ router.use(accountingRouter);
 router.use(glReportsRouter);
 router.use(instagramRouter);
 router.use(createSiteNotificationRouter());
+router.use(siteAnalyticsRouter); // t1042 «آمار بازدید سایت» (flag.site_analytics_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴)
 router.use(linkPageRouter); // links v1.0 (flag.links_page, OFF → falls through)
 router.use(salesManagerConsoleRouter); // «مدیریت تیم فروش» v1.1 (flag.sales_manager_console_v1, OFF → falls through = 404; ON: sales manager + admin only)
 router.use(smcValidityRouter);

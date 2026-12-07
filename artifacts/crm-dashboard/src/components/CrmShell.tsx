@@ -3,7 +3,7 @@ import { VcHeaderBadge } from '@/features/voip-call/VoipCall';
 import { VoipAnywhereFirstFormHost } from '@/features/voip-call/VoipAnywhere';
 import { useRmConfig } from '@/features/reminder-must/api';
 import { CustomerName } from '@/components/customer/CustomerName';
-import { Moon, Lock, AudioLines, BarChart3, Bot, Banknote, Bell, BellRing, ChevronDown, ClipboardList, Contact, FileSignature, Filter, HandCoins, Headset, Landmark, Layers, LayoutDashboard, Link2, LifeBuoy, LogOut, Menu, MessageCircle, MoreHorizontal, Sparkles, MessagesSquare, MessageSquare, Pencil, Phone, PhoneCall, PhoneIncoming, PieChart, Radar, Receipt, Rocket, Save, Send, Settings, ShieldAlert, ShieldCheck, ShoppingBag, SlidersHorizontal, Smartphone, Store, UserCog, UserPlus, UsersRound, Wallet, Building2, Coins, Instagram, Calculator, X, ListChecks, Share2, Search, Bug, type LucideIcon } from 'lucide-react';
+import { Activity, Moon, Lock, AudioLines, BarChart3, Bot, Banknote, Bell, BellRing, ChevronDown, ClipboardList, Contact, FileSignature, Filter, HandCoins, Headset, Landmark, Layers, LayoutDashboard, Link2, LifeBuoy, LogOut, Menu, MessageCircle, MoreHorizontal, Sparkles, MessagesSquare, MessageSquare, Pencil, Phone, PhoneCall, PhoneIncoming, PieChart, Radar, Receipt, Rocket, Save, Send, Settings, ShieldAlert, ShieldCheck, ShoppingBag, SlidersHorizontal, Smartphone, Store, UserCog, UserPlus, UsersRound, Wallet, Building2, Coins, Instagram, Calculator, X, ListChecks, Share2, Search, Bug, type LucideIcon } from 'lucide-react';
 import { UserAvatar, AvatarPicker } from '@/components/UserAvatar';
 import { useHealthCheck, getHealthCheckQueryKey, useGetAuthSession, useLogout, useUpdateAuthProfile, useListReminders, useAcknowledgeReminder, getListRemindersQueryKey, getGetAuthSessionQueryKey, type CrmUser, type Reminder } from '@workspace/api-client-react';
 import { Link, useLocation } from 'wouter';
@@ -54,6 +54,7 @@ import { useSalesTeamsMe } from '@/features/sales-teams/api';
 import { useSmcMe } from '@/features/sales-manager-console/api';
 import { useSalesPerformanceMe } from '@/features/sales-performance/api';
 import { useSalesKpiMe } from '@/features/sales-kpi/api';
+import { useSiteAnalyticsMe } from '@/features/site-analytics/api';
 import { useMyWorkFlags, useMyWorkMe } from '@/features/my-performance-v11/api';
 import { applyMyWorkDock, MY_WORK_HREF } from '@/features/my-performance-v11/dock';
 import { useShMe } from '@/features/social-hub/api';
@@ -77,7 +78,7 @@ import { useTabState } from '@/lib/tab-coordinator';
 
 const nafissLogoUrl = `${import.meta.env.BASE_URL}nafiss-financial-logo.png`;
 
-type NavItem = { href: string; label: string; icon: LucideIcon; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; salesKpi?: boolean; mpWork?: boolean; sh?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean };
 
 // Routes and permission rules are unchanged; only grouping, order, labels of groups and icons are new.
 const allNavItems: NavItem[] = [
@@ -117,6 +118,7 @@ const allNavItems: NavItem[] = [
   { href: '/customer-segments', label: 'گزارش مشتریان', icon: Filter, segments: true },
   { href: '/sales-performance', label: 'گزارش عملکرد فروش', icon: BarChart3, spPerf: true },
   { href: '/sales-kpi', label: 'شاخص‌های فروش', icon: BarChart3, salesKpi: true },
+  { href: '/site-analytics', label: 'آمار بازدید سایت', icon: Activity, siteAnalytics: true },
   { href: '/my-work', label: 'عملکرد من', icon: BarChart3, mpWork: true },
   { href: '/social-monitor-reports', label: 'گزارش پیام‌رسان‌ها', icon: Radar, adminOnly: true },
   { href: '/voice-notes-usage', label: 'مصرف تبدیل صدا به متن', icon: AudioLines, adminOnly: true },
@@ -150,7 +152,7 @@ const navGroups: NavGroup[] = [
   { id: 'goods', label: 'خرید کالا', icon: Store, hrefs: ['/goods-purchases', '/sales-commissions', '/my-performance', '/my-wallet'] },
   { id: 'finance', label: 'مالی و پرداخت', icon: Banknote, hrefs: ['/payment-orders', '/wallet-management', '/bank-accounts', '/accounting'] },
   { id: 'comms', label: 'پیام‌ها و تلفن', icon: Headset, hrefs: ['/chat', '/internal-chat', '/messengers', '/settings/bale', '/bale/autoreply', '/instagram-inbox', '/social-hub', '/mobile-calls', '/phone', '/call-center'] },
-  { id: 'reports', label: 'گزارش‌ها', icon: PieChart, hrefs: ['/sales-reports', '/customer-segments', '/sales-performance', '/sales-kpi', '/social-monitor-reports', '/voice-notes-usage', '/call-queue-events', '/call-queue-discipline', '/daily-plans'] },
+  { id: 'reports', label: 'گزارش‌ها', icon: PieChart, hrefs: ['/sales-reports', '/customer-segments', '/sales-performance', '/sales-kpi', '/site-analytics', '/social-monitor-reports', '/voice-notes-usage', '/call-queue-events', '/call-queue-discipline', '/daily-plans'] },
   { id: 'admin', label: 'مدیریت و تنظیمات', icon: SlidersHorizontal, hrefs: ['/users', '/sales-teams', '/sales-team-admin', '/sales-admin', '/settings/notifications', '/settings/assistants', '/settings/default-owner', '/settings/links', '/call-queue-events', '/settings/call-queue', '/settings/releases'] },
 ];
 
@@ -305,6 +307,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   // phase 2: a «بستن» on any page (bespoke routes have no PermissionRoute) sends the person home; flag OFF / admins → paDecide is null.
   useEffect(() => { if (paDecide(paMe, location, [], true) === false) { setLocation('/'); toast({ description: 'به این صفحه دسترسی ندارید' }); } }, [paMe, location, setLocation]);
   const skMe = useSalesKpiMe(Boolean(user)).data; // t886 sales KPI
+  const saMe = useSiteAnalyticsMe(Boolean(user)).data; // t1042 site analytics
   const mpFlags = useMyWorkFlags(user ? Number(user.id) : null, Boolean(user) && !panelMode);
   const mpOn = Boolean(mpFlags.data?.on);
   const mpMe = useMyWorkMe(Boolean(user) && mpOn).data;
@@ -349,6 +352,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     if (item.sam) return samOn;
     if (item.spPerf) return Boolean(spMe?.canView);
     if (item.salesKpi) return Boolean(skMe?.canView);
+    if (item.siteAnalytics) return Boolean(saMe?.canView);
     if (item.mpWork) return Boolean(mpOn && mpMe?.canView);
     if (item.sh) return Boolean(shMeNav?.enabled && shMeNav.manager);
     if (item.ct) return Boolean(ctCfg?.enabled && (ctCfg.manager || ctCfg.viewer)); // t742s2933: plain admin keeps the report (read-only)

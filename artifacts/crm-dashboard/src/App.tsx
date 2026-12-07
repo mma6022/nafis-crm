@@ -97,6 +97,7 @@ const SalesReports = lazy(() => import('@/pages/SalesReports'));
 const CustomerSegmentsPage = lazy(() => import('@/features/customer-segments/CustomerSegmentsPage'));
 const SalesPerformancePage = lazy(() => import('@/features/sales-performance/SalesPerformancePage'));
 const SalesKpiPage = lazy(() => import('@/features/sales-kpi/SalesKpiPage'));
+const SiteAnalyticsPage = lazy(() => import('@/features/site-analytics/SiteAnalyticsPage'));
 const MyWorkPage = lazy(() => import('@/features/my-performance-v11/MyWorkPage'));
 const SocialHubPage = lazy(() => import('@/features/social-hub/SocialHubPage').then(m => ({ default: m.SocialHubPage })));
 const SocialHubAccessRoute = lazy(() => import('@/features/social-hub/SocialHubPage').then(m => ({ default: m.SocialHubAccessRoute })));
@@ -313,6 +314,7 @@ function AppWithRoutes() {
                     <Route path="/sales-performance/expert/:id"><SalesPerformancePage /></Route>
                     <Route path="/sales-performance"><SalesPerformancePage /></Route>
                     <Route path="/sales-kpi"><SalesKpiPage /></Route>
+                    <Route path="/site-analytics"><SiteAnalyticsPage /></Route>
                     <Route path="/my-work"><MyWorkPage /></Route>
                     <Route path="/social-hub/bots/:id/access">{(params) => <SocialHubAccessRoute params={params as { id: string }} />}</Route>
                     <Route path="/social-hub"><SocialHubPage /></Route>
