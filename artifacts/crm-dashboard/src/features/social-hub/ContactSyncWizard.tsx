@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fa, faDateTime, messageError, shApi } from './api';
+import { etaText } from './contact-sync-eta';
 import { Wizard } from './ui';
 import { CustomerName } from '@/components/customer/CustomerName';
 
@@ -29,16 +30,6 @@ function FaDigitsInput({ value, onChange, max, kind, testId, placeholder }: { va
     maxLength={max} placeholder={placeholder} value={toFa(value)} onChange={(e) => onChange(digitsOf(e.target.value).slice(0, max))} data-testid={testId} />;
 }
 
-/** Remaining work as a spoken duration. No word «تخمینی». */
-export function etaText(remaining: number, batch: number, intervalS: number, { prefix = '', suffix = ' مانده' }: { prefix?: string; suffix?: string } = {}): string {
-  if (remaining <= 0) return 'تمام شده';
-  const sec = Math.ceil(remaining / Math.max(1, batch)) * Math.max(1, intervalS);
-  if (sec < 60) return `${prefix}کمتر از ۱ دقیقه${suffix}`;
-  const m = Math.round(sec / 60);
-  if (m < 60) return `${prefix}${fa(m)} دقیقه${suffix}`;
-  const h = Math.floor(m / 60), r = m % 60;
-  return r ? `${prefix}${fa(h)} ساعت و ${fa(r)} دقیقه${suffix}` : `${prefix}${fa(h)} ساعت${suffix}`;
-}
 const rateText = (s: { batchSize: number; intervalS: number; dailyCap: number }) =>
   `${fa(s.batchSize)} شماره هر ${fa(s.intervalS)} ثانیه، حداکثر ${fa(s.dailyCap)} در روز`;
 
@@ -86,7 +77,7 @@ export function ContactSyncWizard({ onClose, toast }: { onClose: () => void; toa
     return <><Wizard title="شناسایی خودکار از دفترچه‌ی بله" steps={STEPS} cur={cur} onClose={close} testId="sh-cs" foot={foot}>
     <div className="sh-stack sh-cs">
       {confirmFull ? <div data-testid="sh-cs-full-confirm">
-        <p className="sh-sub" style={{ margin: 0 }} data-testid="sh-cs-full-count">{fa(c.remaining)} شماره وارد می‌شود، با آهنگ {rateText(s)}. {etaText(c.remaining, s.batchSize, s.intervalS, { prefix: 'حدود ', suffix: ' طول می‌کشد' })}.</p>
+        <p className="sh-sub" style={{ margin: 0 }} data-testid="sh-cs-full-count">{fa(c.remaining)} شماره وارد می‌شود، با آهنگ {rateText(s)}. {etaText(c.remaining, s.batchSize, s.intervalS, { prefix: 'حدود ', suffix: ' طول می‌کشد', dailyCap: s.dailyCap, importedToday: c.importedToday })}.</p>
       </div> : confirmOff ? <div data-testid="sh-cs-off-confirm">
         <p className="sh-sub" style={{ margin: 0 }}>نشست این حساب در سامانه بسته می‌شود و از بله خارج می‌شود. واردکردن شماره‌ها هم خاموش می‌شود.</p>
         <p className="sh-sub" style={{ margin: 0 }}><b>می‌ماند:</b></p>
@@ -117,7 +108,7 @@ export function ContactSyncWizard({ onClose, toast }: { onClose: () => void; toa
         {st.pausedUntil ? <p className="sh-sub" style={{ margin: 0 }}>مکث تا {faDateTime(st.pausedUntil)}</p> : null}
         <p className="sh-cs-rate" data-testid="sh-cs-rate">شماره‌ها با آهنگ {rateText(s)} وارد دفترچه می‌شوند. اول با ۵ شماره امتحان کنید؛ واردکردن همه بعد از آن فعال می‌شود.</p>
         <div className="sh-cs-progmeta" data-testid="sh-cs-progmeta"><span dir="rtl"><bdi>{fa(c.imported)}</bdi> از <bdi>{fa(c.universe)}</bdi> · <bdi>{fa(pct)}٪</bdi></span>
-          <span className="eta">{c.remaining ? etaText(c.remaining, s.batchSize, s.intervalS) : 'تمام شده'}</span></div>
+          <span className="eta">{c.remaining ? etaText(c.remaining, s.batchSize, s.intervalS, { dailyCap: s.dailyCap, importedToday: c.importedToday }) : 'تمام شده'}</span></div>
         <div className="sh-prog" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} data-testid="sh-cs-bar"><i style={{ width: `${pct}%` }} /></div>
         <div className="sh-row sh-wrap">
           <span className="sh-chip ok">در بله هست {fa(c.found)}</span><span className="sh-chip">در بله نیست {fa(c.notFound)}</span>
@@ -140,7 +131,7 @@ export function ContactSyncWizard({ onClose, toast }: { onClose: () => void; toa
             <div><b>{r.chatName ?? 'گفتگو'}</b><p className="why">{r.reasonFa}</p></div>
             {r.candidates.map((x) => <div key={x.id} className="sh-cs-cand">
               <span className="who"><CustomerName id={x.id} name={x.name || 'بدون نام'} badgeTestId={`sh-cs-id-${x.id}`} /></span>
-              <button type="button" className="sh-btn pri pick" disabled={busy} onClick={() => void go(() => shApi(`/contact-sync/suggestions/${r.chatRow}/link`, 'POST', { customerId: x.id }), 'گفتگو وصل شد.')} data-testid={`sh-cs-link-${r.chatRow}-${x.id}`}>وصل به این پرونده</button>
+              <button type="button" className="sh-btn sec pick" disabled={busy} onClick={() => void go(() => shApi(`/contact-sync/suggestions/${r.chatRow}/link`, 'POST', { customerId: x.id }), 'گفتگو وصل شد.')} data-testid={`sh-cs-link-${r.chatRow}-${x.id}`}>وصل به این پرونده</button>
             </div>)}
             <button type="button" className="sh-btn ghost" disabled={busy} onClick={() => void go(() => shApi(`/contact-sync/suggestions/${r.chatRow}/dismiss`, 'POST'), 'رد شد.')} data-testid={`sh-cs-dismiss-${r.chatRow}`}>رد کردن</button>
           </article>)}</div> : null}</> : null}

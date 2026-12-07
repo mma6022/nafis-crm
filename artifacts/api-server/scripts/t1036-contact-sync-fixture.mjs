@@ -272,6 +272,41 @@ await check("disconnect signs out, wipes the sealed session, keeps the map until
   assert.equal(csClearMap(1), before); assert.equal(csStatus().contacts.imported, 0);
 });
 
+console.log("== daily cap / Tehran day ==");
+await check("importedToday uses the Tehran day boundary and the daily cap resets after midnight", async () => {
+  mock.needPassword = false; await csStartLogin(1, "09120000500"); await csSubmitCode(1, SECRET_CODE);
+  const prevT = T;
+  T = Date.parse("2026-12-20T08:00:00.000Z"); // 11:30 Tehran on 29 آذر / 20 Dec
+  assert.equal(csStatus().contacts.importedToday, 0, "rows from earlier fixture days do not count on a later Tehran day");
+  const insMap = (phone, at) => execute(
+    "INSERT INTO bale_contact_ids(phone,bale_user_id,status,via,label,resolved_at,created_at) VALUES(?,?,?,?,?,?,?)",
+    [phone, null, "not_found", null, "NV-day", at, at],
+  );
+  // 20:29:59Z on the 19th is 23:59:59 Tehran on the 19th — still yesterday
+  insMap("09129999001", "2026-12-19T20:29:59.000Z");
+  insMap("09129999002", "2026-12-19T20:29:59.000Z");
+  assert.equal(csStatus().contacts.importedToday, 0, "resolved just before Tehran midnight is yesterday");
+  // exact Tehran midnight 20 Dec = 2026-12-19T20:30:00.000Z, plus one mid-morning row
+  insMap("09129999003", "2026-12-19T20:30:00.000Z");
+  insMap("09129999004", "2026-12-20T08:00:00.000Z");
+  assert.equal(csStatus().contacts.importedToday, 2, "midnight and later today are counted");
+
+  csSaveSettings(1, { importEnabled: true, batchSize: 10, intervalS: 15, dailyCap: 2, maxTotal: 0 });
+  assert.equal(await csTick(), "cap_reached", "today's cap (2) already used, even with unused phones left");
+
+  T = Date.parse("2026-12-20T20:31:00.000Z"); // 00:01 Tehran on 21 Dec
+  assert.equal(csStatus().contacts.importedToday, 0, "counter resets at the next Tehran midnight");
+  assert.equal(await csTick(), "imported");
+  assert.equal(csStatus().contacts.importedToday, 2);
+  assert.equal(await csTick(), "wait");
+  advance(16);
+  assert.equal(await csTick(), "cap_reached", "new day's cap is also enforced");
+  assert.equal(csStatus().contacts.importedToday, 2);
+
+  csSaveSettings(1, { importEnabled: false, dailyCap: 500, batchSize: 10, intervalS: 45, maxTotal: 0 });
+  T = prevT;
+});
+
 console.log("== no-send enforcement ==");
 await check("sidecar surface has no send/forward/upload and the HTTP client only ever calls the allow-listed paths", async () => {
   const names = Object.keys(mock).filter(k => typeof mock[k] === "function");
