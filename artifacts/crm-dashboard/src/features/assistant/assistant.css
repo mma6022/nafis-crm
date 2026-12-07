@@ -108,8 +108,6 @@
 .nas-slotted.side .nas-fav .dt{top:auto;bottom:7px;right:48px;left:auto;border-color:var(--nf-brand-950,#00006D)}
 .nas-slotted.side .nas-fav .bd2{top:2px;right:46px;left:auto}
 .nas-slotted.side .nas-fav .moon{top:auto;bottom:4px;right:6px;left:auto}
-.nas-dndc{display:flex;gap:6px;align-items:flex-start;margin-bottom:8px;padding:8px 10px;border-radius:12px;background:#0B1450;color:#E3E6F7;font-size:12.5px;line-height:1.7;border:1px solid rgba(255,255,255,.16)}
-.nas-dndc b{color:#fff;margin-inline-end:4px}
 .nas-fav .dt{background:#22C55E}.nas-fav .dt.nc{background:#F59E0B}.nas-fav .dt.off{background:#9CA3AF}
 /* bubble: opens to the left of the sidebar, over content */
 .nas-pop{position:fixed;z-index:62}
@@ -125,7 +123,6 @@
  .nas-slotted.side .nas-fav .dt{right:8px}.nas-slotted.side .nas-fav .bd2{right:2px}
  .nas-pop.side{right:98px;width:min(360px,calc(100vw - 120px))}
  .nas-chw,.nas-qr{right:100px}
- .nas-dndc span{display:none}
 }
 @media (max-width:640px){
  .nas-slot-side{display:none}
@@ -145,22 +142,6 @@
  body:has([role=dialog][data-state=open]) .nas-chw{z-index:40}
 }
 
-/* ===== v3 (phone): «مزاحم نشو» bar while a form is open (HANDOFF §1, shot 12) =====
-   A fixed 44px strip at the very top, above every modal. Nothing is pushed: the page does not move; instead, while the bar
-   shows (html.nas-dnd-on) each modal's own box starts 44px lower and is 44px shorter, so the bar covers neither the form's
-   header nor its bottom buttons, and card buttons on the page behind are untouched. Messages keep queueing. */
-.nas-dndbar{display:none}
-@media (max-width:640px){
- .nas-dndbar{position:static;inset:auto;z-index:auto;height:auto;min-height:44px;margin:0 0 12px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 12px;background:#0B1450;color:#E3E6F7;font-size:13px;line-height:1.4}
- .nas-dndbar .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- .nas-dndbar b{color:#fff}
- .nas-dndbar button{flex:none;min-height:32px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;font:inherit;font-size:12.5px;cursor:pointer}
- html.nas-dnd-on .modal-backdrop,html.nas-dnd-on .call-sheet-backdrop,html.nas-dnd-on .ch-backdrop,html.nas-dnd-on .ic-sheet{top:44px!important}
- html.nas-dnd-on .modal{max-height:calc(90dvh - 44px)}
- html.nas-dnd-on .csx-sheet,html.nas-dnd-on .clx-msh,html.nas-dnd-on .cbx-detail,html.nas-dnd-on .nfk .sheet,html.nas-dnd-on .nfk .dlg,html.nas-dnd-on .tc-sheet{max-height:calc(100dvh - 52px)}
- html.nas-dnd-on .ts-wz{height:calc(100dvh - 44px);margin-top:44px}
- html.nas-dnd-on .fixed[role="dialog"][data-state="open"]:not(.nas-chw){max-height:calc(100dvh - 52px);margin-top:22px}
-}
 /* ===== v3 (phone): the top bar stays put on customer and job pages so the avatars (and bell) stay visible ===== */
 @media (max-width:640px){
  .app-main.sticky-top>.topbar{position:sticky;top:0;z-index:12;background:var(--nf-surface,#fff);margin-inline:-14px;padding-inline:14px;box-shadow:0 1px 0 var(--nf-line,#E3E6F0)}
@@ -209,8 +190,6 @@
 .nas-pop.fl.d-h.s-right::after{right:-8px;top:calc(var(--tail) - 7px);border-bottom:0;border-left:0}
 .nas-pop.fl.d-down::after{top:-8px;left:calc(var(--tail) - 7px);border-right:0;border-bottom:0}
 .nas-pop.fl.d-up::after{bottom:-8px;left:calc(var(--tail) - 7px);border-left:0;border-top:0}
-.nas-pop.fl .nas-dndc{margin:0;box-shadow:0 8px 22px rgba(11,20,80,.25)}
-.nas-pop.fl:has(.nas-dndc)::after{background:#0B1450;border-color:#0B1450}
 .nas-pop.fl .nas-bub.ty{display:inline-flex;width:auto}
 .nas-pop.fl.s-right:has(.nas-bub.ty){text-align:right}
 /* chat: desktop window beside the sidebar as before; phone full-screen sized to the visual viewport (keyboard-safe) */

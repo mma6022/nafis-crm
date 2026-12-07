@@ -79,10 +79,6 @@
 .bbt .mh p{font-size:14px;color:var(--nf-ink-muted)}
 .bbt .mb{padding:18px 22px}
 .bbt .mf{display:flex;gap:10px;justify-content:flex-start;padding:14px 22px;border-top:1px solid var(--nf-line);flex-wrap:wrap;position:sticky;bottom:0;z-index:2;background:#fff;margin-top:auto;border-radius:0 0 24px 24px}
-.bbt .dnd{display:flex;align-items:center;gap:10px;margin:12px 22px 0;padding:8px 8px 8px 14px;border-radius:14px;background:var(--nf-brand-900);color:#fff;font-size:14px;font-weight:600}
-.bbt .dnd .i{color:var(--nf-gold-300);width:20px;height:20px}
-.bbt .dnd span{flex:1;min-width:0}
-.bbt .dnd .btn{min-height:44px;background:rgba(255,255,255,.14);color:#fff;font-size:14px;padding:0 12px}
 .bbt .rstrip{display:flex;gap:8px;align-items:center;margin:12px 22px 0;padding:10px 14px;border-radius:12px;background:var(--nf-danger-50);color:var(--nf-danger);font-size:14px;font-weight:600}
 .bbt .rstrip .i{width:18px;height:18px}
 .bbt .steps{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
@@ -133,7 +129,7 @@
 .bbt .mb{padding:14px}
 .bbt .mf{position:sticky;bottom:0;background:#fff;padding:12px 14px calc(12px + env(safe-area-inset-bottom));margin-top:auto;border-radius:0}
 .bbt .mf .btn{flex:1;min-height:52px}
-.bbt .dnd,.bbt .rstrip{margin:10px 14px 0}
+.bbt .rstrip{margin:10px 14px 0}
 .bbt .opts{grid-template-columns:1fr}
 .bbt .tt-in{padding:0 8px}
 .bbt .cmp{grid-template-columns:1fr}
@@ -709,9 +705,6 @@
 @media (max-width:1199px) and (min-width:1024px){.bbt .bx{grid-template-columns:280px minmax(0,1fr) 240px}.bbt .bx .cp{display:block}}
 @container (max-width:1060px){.bbt .bx{grid-template-columns:270px minmax(0,1fr) 230px}.bbt .bx.np{grid-template-columns:270px minmax(0,1fr)}}
 /* Bale-own «مزاحم نشو» bar: in-flow under the modal header, one line */
-.bbt .md .bdnd{margin:0 0 14px;padding:6px 6px 6px 12px}
-.bbt .md .bdnd span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bbt .md .bdnd .btn{flex:none;white-space:nowrap}
 /* @username / @botfather inside Persian text: an unbreakable LTR island */
 .bbt .u[dir=ltr]{unicode-bidi:isolate;white-space:nowrap}
 

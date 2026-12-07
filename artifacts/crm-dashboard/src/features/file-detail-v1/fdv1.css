@@ -453,10 +453,6 @@
 .fdv1 .ferr.box>div{flex:1;min-width:0}
 .fdv1 .ferr.box .fa2{margin-top:8px}
 .fdv1 .ferr.box .btn.gh{background:#fff;border:1.5px solid var(--nf-danger);color:var(--nf-danger)}
-.fdv1 .md .dnd{position:static}
-/* Armita r1 §2: the live «مزاحم نشو» bar sits in the flow, right under the form header, never over the form */
-.fdv1 .md .ss-dnd-host{position:static;margin:12px 22px 0;flex:none}
-.fdv1 .md .ss-dnd-host .ss-dnd{margin:0;position:static}
 .fdv1 .dl.rv .dr{padding:8px 0}
 @media (max-width:1180px){.fdv1 .g2{grid-template-columns:1fr}
 .fdv1{--chat-w:340px}}
@@ -488,7 +484,6 @@ html.fdv1-chv .fdv1 .fchat .cz{position:sticky;bottom:0;z-index:6}
 .fdv1 .md .mb{padding:16px}
 .fdv1 .md .mh{padding:16px}
 .fdv1 .md .mf{padding:12px 16px max(12px,env(safe-area-inset-bottom))}
-.fdv1 .md .ss-dnd-host{margin:12px 16px 0}
 .fdv1 .chh .fno{display:none}
 html.fdv1-chv .fdv1 .chh .fno{display:block;flex-basis:100%;font-size:14px;font-weight:700;color:var(--nf-ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* Armita r1 §8: the file title in the live top bar ellipsizes instead of running into the icons */

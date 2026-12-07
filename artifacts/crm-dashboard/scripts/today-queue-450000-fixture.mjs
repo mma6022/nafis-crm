@@ -21,7 +21,8 @@ ok("Q20: back to the current task after an attempt", /if \(dqCur\) pickDq\(dqCur
 ok("Q20: the early bar shows the attempts count", /data-testid="dq-attempts"/.test(q) && /it\.attempts \?/.test(q));
 ok("§7: more than groupOver urgent incoming → one «تماس‌های ورودی (n)» node, only with no filter", /const grp = !flt && q\.incomingGroup && q\.incomingGroup\.count > \(q\.groupOver \?\? 2\)/.test(q) && /data-testid="dq-node-ingroup"/.test(q) && q.includes("تماس‌های ورودی"));
 ok("§7: the group opens the newest call", /newestId/.test(q));
-ok("§8: «نوع کار» sheet carries data-nodnd; the dock hides the DND bar for data-nodnd forms", /data-testid="dq-sheet" data-nodnd=""/.test(q) && /closest\('\[data-nodnd\]'\)/.test(dock));
+ok("§8: «نوع کار» sheet still carries data-nodnd", /data-testid="dq-sheet" data-nodnd=""/.test(q));
+ok("t1038: the dock has no page-wide «مزاحم نشو» bar / nas-dnd-on offset", !/assistant-dnd-bar|nas-dnd-on|nas-dndbar|className="ss-dnd"/.test(dock));
 ok("§4: at <1024px the «اکنون» row does not wrap and «نوع کار» stays in it", /@media \(max-width:1023\.98px\)\{\s*\.dci-qhead\{flex-wrap:nowrap/.test(css) && /\.dci-lg-btn\{flex:none/.test(css));
 ok("patch 6: «ثبت» looks off + aria-disabled until a result is chosen (still focusable, saveResult shows the error)", /is-off/.test(f) && /aria-disabled=\{!voipNote && !val\.manual \? true : undefined\}/.test(f) && /\.btn\.pri\.is-off\{opacity:\.45/.test(css));
 ok("B7: unknown caller full number only when the server sent phone_full; else the masked one", /it\.phone && it\.phone_full !== false/.test(q) && /dq-unknown-phone-masked/.test(q) && /dir="ltr" data-testid="dq-unknown-phone-full"/.test(q));
