@@ -343,11 +343,33 @@ try {
   await ok("write level on a loan file: the case-notes room POST is write-class (passes the level guard); document / stage / edit calls stay 403", async () => {
     await setPolicy(lvl({ customers_level: "write", loan_files_level: "write" }));
     const r = await call("POST", `/loan-applications/${appTeam2.id}/notes`, U28, { text: "t1068", clientId: "t1068-note-0001" });
-    assert.notEqual(r.body?.error, ACC, `loan note must not hit the level guard (${r.status})`);
+    assert.ok([200, 201].includes(r.status), `loan note POST must succeed at write level: ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
+    let g = await call("GET", `/loan-applications/${appTeam2.id}/notes`, U28);
+    assert.equal(g.status, 200, `loan notes GET must succeed at write level: ${g.status} ${JSON.stringify(g.body).slice(0, 200)}`);
+    assert.ok(g.body.items.some((n) => n.text === "t1068"), "the posted note is listed");
+    setRaw(lvl({ customers_level: "read", loan_files_level: "read" }));
+    g = await call("GET", `/loan-applications/${appTeam2.id}/notes`, U28);
+    assert.equal(g.status, 200, `loan notes GET must succeed at read level: ${g.status}`);
+    is403lvl(await call("POST", `/loan-applications/${appTeam2.id}/notes`, U28, { text: "no", clientId: "t1068-note-0002" }), "read", "write");
+    await setPolicy(lvl({ customers_level: "write", loan_files_level: "write" }));
     is403lvl(await call("PATCH", `/loan-applications/${appTeam2.id}`, U28, { notes: "x" }), "write", "edit");
     is403lvl(await call("POST", `/loan-applications/${appTeam2.id}/documents`, U28, {}), "write", "edit");
     const la = await call("GET", `/loan-applications/${appTeam2.id}`, U28);
     assert.equal(la.body.level, "write"); assert.equal(la.body.canEdit, true); assert.equal(la.body.canEditFields, false);
+  });
+
+  await ok("credit check + new facility request are edit-class: blocked at write level (403 smc_access_level) and at read level (403 or 404)", async () => {
+    await setPolicy(lvl({ customers_level: "write", loan_files_level: "write" }));
+    is403lvl(await call("POST", `/credit-panel/customers/${cidTeam2}/inquiry`, U28, {}), "write", "edit");
+    is403lvl(await call("POST", "/loan-applications", U28, { customerId: cidTeam2, planId: 1, conditionId: 1, requestedAmount: "1000000", durationMonths: 12 }), "write", "edit");
+    is403lvl(await call("POST", "/loan-request-drafts", U28, { customerId: cidTeam2 }), "write", "edit");
+    for (const raw of [true]) {
+      setRaw(lvl({ customers_level: "read", loan_files_level: "read" }));
+      for (const r of [await call("POST", `/credit-panel/customers/${cidTeam2}/inquiry`, U28, {}), await call("POST", "/loan-applications", U28, { customerId: cidTeam2, planId: 1, conditionId: 1, requestedAmount: "1000000", durationMonths: 12 }), await call("POST", "/loan-request-drafts", U28, { customerId: cidTeam2 })])
+        assert.ok([403, 404].includes(r.status), `read level must be refused: ${r.status} ${JSON.stringify(r.body).slice(0, 160)}`);
+      void raw;
+    }
+    await setPolicy(lvl({ customers_level: "write", loan_files_level: "write" }));
   });
 
   await ok("sales manager (user 5) and admin are never limited by levels; user 29 and the helpers stay null; flag OFF ignores levels", async () => {

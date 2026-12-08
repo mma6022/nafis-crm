@@ -1,5 +1,5 @@
 // t1068: «دسترسی شما» on a case the expert does not own. Grey on purpose (a limit that was granted, not an error).
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Lock } from 'lucide-react';
 import './case-level.css';
 
@@ -16,14 +16,22 @@ export const READ_LEVEL_TIP = 'مدیر فروش فقط خواندن این پر
 
 export function CaseLevelChip({ mode, testId, className = '' }: { mode: 'write' | 'read'; testId?: string; className?: string }) {
   const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
   const tip = mode === 'write' ? WRITE_LEVEL_TIP : READ_LEVEL_TIP;
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', close); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', esc); };
+  }, [open]);
   return (
-    <>
+    <span className="csx-lvlwrap" ref={ref}>
       <button type="button" className={`csx-lvlchip ${className}`.trim()} title={tip} aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid={testId ?? `chip-case-level-${mode}`}>
         <Lock size={14} aria-hidden="true" />{mode === 'write' ? 'دسترسی شما: نوشتن' : 'فقط خواندن'}
       </button>
-      {open ? <span className="csx-lvltip" role="note" data-testid="text-case-level-tip">{tip}</span> : null}
-    </>
+      <span className={`csx-lvltip${open ? ' on' : ''}`} role="tooltip" data-testid="text-case-level-tip">{tip}</span>
+    </span>
   );
 }
 

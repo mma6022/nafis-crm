@@ -2066,7 +2066,8 @@ router.post("/loan-applications", requirePermission("loan_applications.create"),
   res.status(201).json(scopedWrite(id, u));
 });
 registerLoanCaseAdminControls(router, { scoped, stages, workflowStatus, effectivePlanTerms, validatedPrimaryManualValues, loanRankOverrideSnapshot, documentLabel });
-registerLoanCaseNotes(router, scoped);
+// t1068: the notes room follows the file's VIEW scope (a teammate the manager let see the file can read its notes; posting is write-class, the level guard answers for read level).
+registerLoanCaseNotes(router, (id, actor) => scoped(id, actor, true));
 
 router.patch("/loan-applications/:id", requirePermission("loan_applications.update"), (req, res) => {
   const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
