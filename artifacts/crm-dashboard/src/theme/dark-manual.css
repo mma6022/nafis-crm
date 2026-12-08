@@ -1,0 +1,73 @@
+/* t1069 «تم تیره» — hand-tuned layer on top of dark-generated.css. Everything here is scoped to html[data-theme="dark"]. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  /* shadcn / Tailwind tokens (HSL triplets) — navy surfaces, brand blue primary, gold accent */
+  --background: 225 47% 9%;
+  --foreground: 223 50% 94%;
+  --border: 226 28% 24%;
+  --input: 226 26% 32%;
+  --card: 227 41% 15%;
+  --card-foreground: 223 50% 94%;
+  --card-border: 226 28% 24%;
+  --popover: 227 41% 17%;
+  --popover-foreground: 223 50% 94%;
+  --popover-border: 226 28% 28%;
+  --primary: 232 52% 52%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 227 33% 21%;
+  --secondary-foreground: 223 50% 94%;
+  --muted: 227 33% 19%;
+  --muted-foreground: 223 28% 72%;
+  --accent: 39 84% 61%;
+  --accent-foreground: 223 42% 14%;
+  --destructive: 0 72% 62%;
+  --destructive-foreground: 0 0% 100%;
+  --ring: 39 84% 61%;
+  --sidebar: 228 55% 7%;
+  --sidebar-border: 228 30% 17%;
+  --elevate-1: rgba(255, 255, 255, 0.05);
+  --elevate-2: rgba(255, 255, 255, 0.1);
+  --button-outline: rgba(255, 255, 255, 0.12);
+  --badge-outline: rgba(255, 255, 255, 0.08);
+  --nf-shadow-card: 0 1px 2px rgba(0, 0, 0, .35), 0 4px 16px -4px rgba(0, 0, 0, .45);
+  --nf-shadow-pop: 0 12px 40px -8px rgba(0, 0, 0, .7);
+}
+html[data-theme="dark"] body { background: #0D1224; color: #E8ECF8; }
+
+/* native form controls, selection, caret */
+html[data-theme="dark"] ::selection { background: rgba(169, 181, 255, .35); color: #fff; }
+html[data-theme="dark"] input, html[data-theme="dark"] textarea, html[data-theme="dark"] select { color-scheme: dark; }
+html[data-theme="dark"] input::placeholder, html[data-theme="dark"] textarea::placeholder { color: #8F9BB9; opacity: 1; }
+html[data-theme="dark"] :focus-visible { outline-color: #A9B5FF; }
+
+/* Tailwind palette utilities that are hard-coded in TSX (light values) */
+html[data-theme="dark"] .bg-white { background-color: hsl(var(--card)); }
+html[data-theme="dark"] .bg-slate-50, html[data-theme="dark"] .bg-gray-50 { background-color: #1A2140; }
+html[data-theme="dark"] .bg-gray-100 { background-color: #202845; }
+html[data-theme="dark"] .bg-red-50 { background-color: #2A181B; }
+html[data-theme="dark"] .bg-amber-50 { background-color: #2A200E; }
+html[data-theme="dark"] .bg-teal-100 { background-color: #0F2B29; }
+html[data-theme="dark"] .text-slate-400 { color: #8F9BB9; }
+html[data-theme="dark"] .text-slate-500, html[data-theme="dark"] .text-gray-600 { color: #A3AECB; }
+html[data-theme="dark"] .text-slate-600 { color: #B4BEDA; }
+html[data-theme="dark"] .text-slate-800, html[data-theme="dark"] .text-gray-800, html[data-theme="dark"] .text-gray-900 { color: #E8ECF8; }
+html[data-theme="dark"] .text-red-500, html[data-theme="dark"] .text-red-600, html[data-theme="dark"] .text-red-700 { color: #FF9AA5; }
+html[data-theme="dark"] .text-teal-600, html[data-theme="dark"] .text-teal-700 { color: #5FD6C8; }
+html[data-theme="dark"] .text-amber-700 { color: #F0B95A; }
+html[data-theme="dark"] .border-slate-100, html[data-theme="dark"] .border-slate-200 { border-color: #2C3659; }
+html[data-theme="dark"] .border-red-100, html[data-theme="dark"] .border-red-200 { border-color: #5A2B33; }
+html[data-theme="dark"] .border-amber-200 { border-color: #5A4515; }
+
+/* media: images keep their colours; very bright photos are softened slightly */
+html[data-theme="dark"] img:not([src$=".svg"]):not([data-nodim]) { filter: brightness(.92); }
+
+/* logo: the navy wordmark is invisible on the dark top bar → white */
+html[data-theme="dark"] img[src*="nafiss-financial-logo"] { filter: brightness(0) invert(1); opacity: .95; }
+
+/* charts (recharts): axis labels, grid, tooltips */
+html[data-theme="dark"] .recharts-text, html[data-theme="dark"] .recharts-cartesian-axis-tick-value, html[data-theme="dark"] .recharts-legend-item-text { fill: #9DA9C6 !important; color: #9DA9C6 !important; }
+html[data-theme="dark"] .recharts-cartesian-grid line, html[data-theme="dark"] .recharts-cartesian-axis-line, html[data-theme="dark"] .recharts-polar-grid-concentric-polygon { stroke: #2C3659; }
+html[data-theme="dark"] .recharts-tooltip-wrapper .recharts-default-tooltip { background-color: #1B2340 !important; border-color: #2C3659 !important; }
+
+/* kanban cards carry a user-chosen (light) priority colour in --board-tint: tint the dark card with it instead */
+html[data-theme="dark"] .board-card[style*="--board-tint"] { background-color: color-mix(in srgb, var(--board-tint) 22%, #151B33) !important; }

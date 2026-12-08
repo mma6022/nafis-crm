@@ -17,6 +17,19 @@
     <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%apple-touch-icon.png" />
     <link rel="preload" as="font" type="font/woff2" crossorigin href="%BASE_URL%fonts/vazirmatn-arabic-84a382e4.woff2" />
     <link rel="preload" as="font" type="font/woff2" crossorigin href="%BASE_URL%fonts/vazirmatn-latin-d29c041c.woff2" />
+    <script>
+      /* t1069 «تم تیره»: pre-paint theme (no flash). Only acts when flag.dark_theme_v1 was ON for the last signed-in user (marker written by the app); staff pages only. */
+      (function () {
+        try {
+          var p = localStorage.getItem('nafis.theme.boot');
+          if (!p || /\/(customer|login|wallet)(\/|$)|\/~[A-Za-z0-9_-]{14}/.test(location.pathname)) return;
+          var dark = p === 'dark' || (p === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+          if (!dark) return;
+          var h = document.documentElement;
+          h.setAttribute('data-theme', 'dark'); h.classList.add('dark'); h.style.colorScheme = 'dark'; h.style.backgroundColor = '#0D1224';
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -1,0 +1,3 @@
+/* t1069 «تم تیره» — lazy chunk, loaded only when the theme resolves to dark (flag.dark_theme_v1). */
+@import './dark-generated.css';
+@import './dark-manual.css';
