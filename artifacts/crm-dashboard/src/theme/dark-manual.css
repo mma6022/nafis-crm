@@ -80,7 +80,8 @@ html[data-theme="dark"] .app-sidebar .side-link:hover { background: #151B33; }
 /* dashboard «توزیع اولویت پیگیری»: series = link colour + gold, grid = #2C3659 */
 html[data-theme="dark"] .bar-chart { border-bottom-color: #2C3659; background-image: repeating-linear-gradient(to top, transparent 0, transparent 39px, rgba(44, 54, 89, .9) 39px, rgba(44, 54, 89, .9) 40px); }
 html[data-theme="dark"] .bar { background: #A9B5FF; }
-html[data-theme="dark"] .bar-wrap:nth-child(2n) .bar { background: #E9B85C; }
+/* Armita r2: every priority bar is #A9B5FF (no alternating gold) */
+html[data-theme="dark"] .bar-wrap:nth-child(2n) .bar { background: #A9B5FF; }
 html[data-theme="dark"] .bar-num, html[data-theme="dark"] .bar-label { color: #BCC5DC; }
 /* recharts line charts (sales report): the series colours come from CSS variables with the light colours as fallback */
 html[data-theme="dark"] { --chart-s1: #A9B5FF; --chart-s2: #E9B85C; --chart-grid: #2C3659; }
@@ -106,3 +107,6 @@ html[data-theme="dark"] img:not([src$=".svg"]):not([src*="logo"]):not([data-nodi
 /* progress / funnel bars (social-hub per-bot meter, sales-report funnel): #2C3659 track, link-colour fill */
 html[data-theme="dark"] .sh-bar, html[data-theme="dark"] .tsr-fun .tr { background: #2C3659; }
 html[data-theme="dark"] .sh-bar i, html[data-theme="dark"] .tsr-fun .tr i { background: #A9B5FF; }
+
+/* Armita r2: off-switch ≥ 3:1 — track stays #3A4570, 1px #8F9BB9 outline (knocked out when the switch sits on a dark card) */
+html[data-theme="dark"] .sh-sw:not(.on) i { box-shadow: inset 0 0 0 1px #8F9BB9; }
