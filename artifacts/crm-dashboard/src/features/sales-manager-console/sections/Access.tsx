@@ -85,7 +85,7 @@ export function AccessSection({ st, doc, docs, set, toast }: SectionProps<'acces
                       onChange={(v) => { let skipped = 0; upd((d) => { for (const m of ms) { const cur = pol(m.id); const got = capWriteLevel(cur[k], v); if (got !== v) skipped++; d.policies[m.id] = fix(cur, { ...cur, [WK(k)]: got }); } }, ms.length); done(ms.length - skipped, skipped, 'مشاهده‌شان کمتر از این است'); }} /></div></div>
                   <div className={c('acc')}><span className={c('cap')}>سطح روی {noun} دیگران{vLevel === null && cov.length > 1 ? <Mixed /> : null}</span><div className={c('acc-row')}>
                     <Seg label={`سطح یکسان برای همه‌ی ${t.name}`} disabled={!cov.length} value={vLevel} options={AV}
-                      onChange={(v) => { upd((d) => { for (const m of ms) { const cur = pol(m.id); if (!reachCoversOthers(cur[WK(k)]!)) continue; if (v === 'read') { const nx: AccessPolicy = { ...cur, [WK(k)]: 'own' }; delete nx[LK(k)]; d.policies[m.id] = nx; } else d.policies[m.id] = { ...cur, [LK(k)]: v }; } }, cov.length); done(cov.length, skipLvl, 'دامنه‌شان فقط خودش است'); }} /></div>
+                      onChange={(v) => { upd((d) => { for (const m of ms) { const cur = pol(m.id); if (!reachCoversOthers(cur[WK(k)]!)) continue; if (v === 'read') { const nx: AccessPolicy = { ...cur, [WK(k)]: 'own' }; delete nx[LK(k)]; d.policies[m.id] = nx; } else d.policies[m.id] = { ...cur, [LK(k)]: v }; } }, cov.length); done(cov.length, skipLvl, 'دامنه‌اش «فقط خودش» است'); }} /></div>
                     <span className={c('acc-note')}>{!cov.length ? 'اول دامنه را تیمش یا همه کنید' : skipLvl ? `${fa(skipLvl)} نفر دامنه‌اش «فقط خودش» است و شامل نمی‌شود.` : 'برای همه‌ی کارشناس‌های این تیم'}</span></div>
                 </div>
               );
