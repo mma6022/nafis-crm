@@ -7,6 +7,7 @@ import { initials } from './CrmShell';
 import { AllocationProgramManager } from './AllocationProgramManager';
 import { PersianDatePicker } from './PersianDatePicker';
 import { Sheet } from '@/pages/customers-ui';
+import { CustomerIdBadge } from '@/components/customer/CustomerName';
 import '@/pages/customers.css';
 import { NATIONAL_CODE_CLEAR_HINT, nationalCodePatch, normalizeDigits } from '@/lib/customer-field-validation';
 import { formatPhoneForDisplay } from '@/lib/phone';
@@ -183,15 +184,15 @@ export function CustomerForm({ open, customer, salespersons, onClose, onSaved, l
     repeat.mutate({ data: repeatData }, { onSuccess: () => { refreshCustomerViews(queryClient, matched.id); onSaved(); }, onError: (cause) => { const failure = cause as { status?: number }; if (failure.status === 404) setError('پرونده با این شماره دیگر پیدا نشد. دوباره بررسی کنید.'); } }); };
   return <div className="csx csx-formhost" dir="rtl">
     <Sheet title={isEditing ? `ویرایش ${initials(customer?.name)}` : 'مشتری جدید'} onClose={onClose} testId="customer-form" initialFocus={nameLocked ? "#customer-phone" : "#customer-name"}
-      footer={<>
-        <button className="csx-ghost" type="button" onClick={done ? onSaved : onClose} data-testid="button-cancel-customer">{done ? 'بستن' : 'انصراف'}</button>
-        <button className="csx-primary" type="submit" form="customer-form-el" disabled={pending || Boolean(done)} data-testid="button-save-customer">{pending ? 'در حال بررسی و ذخیره…' : createdForTags ? 'تلاش دوباره برای ذخیره برچسب‌ها' : isEditing ? 'ذخیره تغییرات' : 'ثبت مشتری'}</button>
+      footer={done ? undefined : <>
+        <button className="csx-ghost" type="button" onClick={onClose} data-testid="button-cancel-customer">انصراف</button>
+        <button className="csx-primary" type="submit" form="customer-form-el" disabled={pending} data-testid="button-save-customer">{pending ? 'در حال بررسی و ذخیره…' : createdForTags ? 'تلاش دوباره برای ذخیره برچسب‌ها' : isEditing ? 'ذخیره تغییرات' : 'ثبت مشتری'}</button>
       </>}>
       <span className="csx-sr" id="customer-form-title">{isEditing ? 'ویرایش پرونده' : 'افزودن مشتری جدید'}</span>
       <button type="button" className="csx-sr" onClick={onClose} data-testid="button-close-customer-form">بستن</button>
       {error && <div className="csx-note bad" role="alert" data-testid="error-save-customer"><p>{error}</p></div>}
       {done ? <div className="li-sum" data-testid="li-create-summary" role="status">
-        <div className="csx-note ok"><p>مشتری «{done.name}» ثبت شد.</p></div>
+        <div className="csx-note ok"><p>مشتری «{done.name}» <CustomerIdBadge id={done.id} testId="li-summary-customer-id" /> ثبت شد.</p></div>
         <dl><dt>کارشناس</dt><dd>{done.owner}</dd><dt>منبع</dt><dd>{done.source}</dd><dt>رتبه‌ی اعتباری</dt><dd>{done.rank}</dd><dt>فوری</dt><dd>{done.urgent}</dd></dl>
         <div className="li-sum-acts">
           <Link href={`/customers/${done.id}`} className="csx-primary" onClick={onSaved} data-testid="li-summary-go-customer">رفتن به پرونده مشتری</Link>

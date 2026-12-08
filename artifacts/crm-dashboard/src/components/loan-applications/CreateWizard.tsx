@@ -678,7 +678,7 @@ export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCust
       clearLoanDraft(userId, selectedCustomer.id, requestKey);
       if (srvRef.current) {
         void queryClient.invalidateQueries({ queryKey: DRAFTS_KEY });
-        if (!multiOn) toast({ title: 'درخواست ثبت شد', description: `پرونده‌ی ${fa(application.id)} برای ${selectedCustomer.name} ساخته شد و از «در انتظار ثبت» خارج شد.`, duration: 5000 });
+        // t1068 (Armita review): no floating «درخواست ثبت شد» toast — the «پرونده ثبت شد» success screen already says it.
         srvRef.current = null;
       }
       // t1068 (Mohammad): show the success screen with «رفتن به پرونده مشتری» / «رفتن به پرونده تسهیلات».

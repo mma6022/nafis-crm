@@ -54,4 +54,26 @@ const cf = fs.readFileSync(path.join(UI_ROOT, "components/CustomerForm.tsx"), "u
 ok("new-customer form: after «ثبت مشتری» → «رفتن به پرونده مشتری»", () => {
   assert.match(cf, /href=\{`\/customers\/\$\{done\.id\}`\}[^>]*data-testid="li-summary-go-customer">رفتن به پرونده مشتری/);
 });
+
+// t1068 Armita review: no floating toast on «پرونده ثبت شد»; phone toasts below the header; customer summary without old footer; grey id badge.
+ok("loan wizard: no «درخواست ثبت شد» toast on the success path", () => {
+  assert.doesNotMatch(ui, /toast\(\{ title: 'درخواست ثبت شد'/);
+});
+const toastUi = fs.readFileSync(path.join(UI_ROOT, "components/ui/toast.tsx"), "utf8");
+const indexCss = fs.readFileSync(path.join(UI_ROOT, "index.css"), "utf8");
+ok("global toast viewport: phones (<640px) sit below the header", () => {
+  assert.match(toastUi, /crm-toast-viewport/);
+  assert.match(indexCss, /@media \(max-width: 639\.98px\) \{\s*\.crm-toast-viewport \{ top: calc\(env\(safe-area-inset-top, 0px\) \+ 76px\) !important; \}/);
+});
+ok("new-customer summary: old footer («ثبت مشتری» / «بستن») removed, grey id badge next to the name", () => {
+  assert.match(cf, /footer=\{done \? undefined : <>/);
+  assert.doesNotMatch(cf, /\{done \? 'بستن' : 'انصراف'\}/);
+  assert.match(cf, /مشتری «\{done\.name\}» <CustomerIdBadge id=\{done\.id\}[^>]*\/> ثبت شد\./);
+});
+const dci = fs.readFileSync(path.join(UI_ROOT, "features/daily-customer-inline/DailyCustomerInline.tsx"), "utf8");
+ok("facility-card amount thousands separator is U+066C", () => {
+  const m = dci.match(/const fa = \(n: string \| number\) => String\(n\)\.replace\(\/\\B\(\?=\(\\d\{3\}\)\+\(\?!\\d\)\)\/g, "(.)"\)/);
+  assert.ok(m, "fa() amount formatter found");
+  assert.equal(m[1].codePointAt(0), 0x066c);
+});
 console.log(`t1068 fixture: ${passed} passed`);
