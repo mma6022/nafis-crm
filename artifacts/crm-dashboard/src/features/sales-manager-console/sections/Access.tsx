@@ -3,6 +3,7 @@ import type { SectionProps } from '../SalesManagerConsolePage';
 import type { AccessDoc, AccessLevel, AccessPolicy, Level, WriteLevel } from '../api';
 import { allowedWriteLevels, capWriteLevel, effectiveAccessLevel, reachCoversOthers } from '../api';
 import { c, clone, fa, Chip, Seg } from '../ui';
+const Mixed = () => <span className={c('mixed')} data-testid="seg-mixed">متفاوت</span>;
 
 const LV: [Level, string][] = [['locked', 'قفل'], ['own', 'فقط خودش'], ['team', 'تیمش'], ['all', 'همه']];
 const WV: [WriteLevel, string][] = [['none', 'هیچ‌کدام'], ['own', 'فقط خودش'], ['team', 'تیمش'], ['all', 'همه']];
@@ -12,7 +13,6 @@ const AV_HINT: Record<AccessLevel, string> = {
   write: 'یادداشت، ثبت تماس، یادآور و پیام اضافه می‌کند؛ چیزی را ویرایش نمی‌کند.',
   edit: 'علاوه بر نوشتن، مشخصات، وضعیت و مدارک را هم عوض می‌کند.',
 };
-const writeOpts = (view: Level): [WriteLevel, string][] => WV.filter(([v]) => allowedWriteLevels(view).includes(v));
 type Res = 'customers' | 'loan_files';
 const WK = (k: Res) => (k === 'customers' ? 'customers_write' : 'loan_files_write') as 'customers_write' | 'loan_files_write';
 const LK = (k: Res) => (k === 'customers' ? 'customers_level' : 'loan_files_level') as 'customers_level' | 'loan_files_level';
@@ -53,7 +53,7 @@ export function AccessSection({ st, doc, docs, set, toast }: SectionProps<'acces
   const same = <T,>(xs: T[]): T | null => (xs.length && xs.every((x) => x === xs[0]) ? xs[0] : null);
   const GROUP_FA: Record<Res, string> = { customers: 'لیست مشتریان', loan_files: 'پرونده‌های تسهیلات' };
   const plural = (n: number) => `${fa(n)} کارشناس`;
-  const done = (n: number, skipped: number, why: string) => toast?.(`برای ${plural(n)} اعمال شد${skipped ? ` · ${fa(skipped)} نفر شامل نشد (${why})` : ''}`);
+  const done = (n: number, skipped: number, why: string) => toast?.(`برای ${plural(n)} اعمال شد${skipped ? `؛ ${fa(skipped)} نفر شامل نشد (${why})` : ''}`);
   const teams = docs.teams.teams.filter((t) => !t.deleted);
   return (
     <>
@@ -77,14 +77,14 @@ export function AccessSection({ st, doc, docs, set, toast }: SectionProps<'acces
               const skipLvl = ms.length - cov.length;
               return (
                 <div style={{ display: 'grid', gap: 8 }}>
-                  <div className={c('acc')}><span className={c('cap')}>مشاهده</span><div className={c('acc-row')}>
-                    <Seg label={`مشاهده یکسان برای همه‌ی ${t.name}`} lockFirst value={vView} mixed={vView === null && ms.length > 1} options={LV}
+                  <div className={c('acc')}><span className={c('cap')}>مشاهده{vView === null && ms.length > 1 ? <Mixed /> : null}</span><div className={c('acc-row')}>
+                    <Seg label={`مشاهده یکسان برای همه‌ی ${t.name}`} lockFirst value={vView} options={LV}
                       onChange={(v) => { upd((d) => { for (const m of ms) { const cur = pol(m.id); d.policies[m.id] = fix(cur, { ...cur, [k]: v }); } }, ms.length); done(ms.length, 0, ''); }} /></div></div>
-                  <div className={c('acc')}><span className={c('cap')}>نوشتن روی</span><div className={c('acc-row')}>
-                    <Seg label={`نوشتن یکسان برای همه‌ی ${t.name}`} value={vWrite} mixed={vWrite === null && ms.length > 1} options={WV}
+                  <div className={c('acc')}><span className={c('cap')}>نوشتن روی{vWrite === null && ms.length > 1 ? <Mixed /> : null}</span><div className={c('acc-row')}>
+                    <Seg label={`نوشتن یکسان برای همه‌ی ${t.name}`} value={vWrite} options={WV}
                       onChange={(v) => { let skipped = 0; upd((d) => { for (const m of ms) { const cur = pol(m.id); const got = capWriteLevel(cur[k], v); if (got !== v) skipped++; d.policies[m.id] = fix(cur, { ...cur, [WK(k)]: got }); } }, ms.length); done(ms.length - skipped, skipped, 'مشاهده‌شان کمتر از این است'); }} /></div></div>
-                  <div className={c('acc')}><span className={c('cap')}>سطح روی {noun} دیگران</span><div className={c('acc-row')}>
-                    <Seg label={`سطح یکسان برای همه‌ی ${t.name}`} disabled={!cov.length} value={vLevel} mixed={vLevel === null && cov.length > 1} options={AV}
+                  <div className={c('acc')}><span className={c('cap')}>سطح روی {noun} دیگران{vLevel === null && cov.length > 1 ? <Mixed /> : null}</span><div className={c('acc-row')}>
+                    <Seg label={`سطح یکسان برای همه‌ی ${t.name}`} disabled={!cov.length} value={vLevel} options={AV}
                       onChange={(v) => { upd((d) => { for (const m of ms) { const cur = pol(m.id); if (!reachCoversOthers(cur[WK(k)]!)) continue; if (v === 'read') { const nx: AccessPolicy = { ...cur, [WK(k)]: 'own' }; delete nx[LK(k)]; d.policies[m.id] = nx; } else d.policies[m.id] = { ...cur, [LK(k)]: v }; } }, cov.length); done(cov.length, skipLvl, 'دامنه‌شان فقط خودش است'); }} /></div>
                     <span className={c('acc-note')}>{!cov.length ? 'اول دامنه را تیمش یا همه کنید' : skipLvl ? `${fa(skipLvl)} نفر دامنه‌اش «فقط خودش» است و شامل نمی‌شود.` : 'برای همه‌ی کارشناس‌های این تیم'}</span></div>
                 </div>
@@ -106,7 +106,7 @@ export function AccessSection({ st, doc, docs, set, toast }: SectionProps<'acces
                   return (
                     <div style={{ display: 'grid', gap: 8 }}>
                       <div className={c('acc')}><span className={c('cap')}>مشاهده</span><Seg label={`${viewLabel} ${e.displayName}`} lockFirst value={p[k]} options={LV} onChange={(v) => setView(e.id, k, v)} /></div>
-                      <div className={c('acc')}><span className={c('cap')}>نوشتن روی</span><Seg label={`نوشتن روی ${noun} ${e.displayName}`} value={reach} options={writeOpts(p[k])} onChange={(v) => setWrite(e.id, k, v)} /></div>
+                      <div className={c('acc')}><span className={c('cap')}>نوشتن روی</span><Seg label={`نوشتن روی ${noun} ${e.displayName}`} value={reach} options={WV} disabledOptions={WV.map(([v]) => v).filter((v) => !allowedWriteLevels(p[k]).includes(v))} onChange={(v) => setWrite(e.id, k, v)} /></div>
                       <div className={c('acc')}><span className={c('cap')}>سطح روی {noun} دیگران</span>
                         <Seg label={`سطح ${e.displayName} روی ${noun} دیگران`} disabled={!on} value={lv} options={AV} onChange={(v) => setLevel(e.id, k, v)} />
                         <span className={c('acc-note')}>{on ? AV_HINT[lv] : 'اول دامنه را تیمش یا همه کنید'}</span></div>

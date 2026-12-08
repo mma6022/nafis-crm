@@ -585,3 +585,6 @@ html.smc-fab.smc-fab .diag-floating{left:var(--smc-fab-x, 18px) !important;right
 .smc-root .smc-pc-badge .smc-i{width:16px;height:16px}
 .smc-root .smc-panelc .smc-btn .smc-i{width:16px;height:16px;margin-inline-end:6px}
 @media (max-width:640px){.smc-root .smc-panelc .smc-row1>.smc-btn{flex:1 1 100%}}
+
+.smc-root .smc-acc > .smc-cap{display:flex;align-items:center;gap:6px}
+.smc-root .smc-seg button.smc-optdis{opacity:.45;cursor:not-allowed;color:var(--muted, #6B7590)}

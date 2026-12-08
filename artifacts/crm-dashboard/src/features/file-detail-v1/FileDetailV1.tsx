@@ -345,7 +345,7 @@ export function FileDetailV1(p: Props) {
     <div className="a"><button className="btn pri sm" type="button" onClick={() => { setWzNote(''); setWzErr(null); setModal({ k: 'wz', n: 1 }); }} data-testid="fdv1-send-open" disabled={dcBlocked} aria-disabled={dcBlocked || undefined}><Send {...I} />ارسال به کارشناس ثبت</button></div></section>;
   else if (biz === 'waiting_customer_signature') nxa = <section className="card nxa"><div className="t">{eh('نوبت اقدام: مشتری')}<span>{currentCt?.title || 'قرارداد'} منتظر امضای مشتری است{currentCt?.rs?.firstSentAt ? `؛ از ${shortDay(currentCt.rs.firstSentAt)}` : ''}.</span></div>
     <div className="a"><button className="btn gh sm" type="button" onClick={() => go('contract')}><PenLine {...I} />وضعیت قرارداد</button></div></section>;
-  else if (lvl.writeOnly) nxa = <section className="card nxa ok" data-testid="fdv1-locked-actions"><div className="t">{eh('دسترسی شما: نوشتن')}<span>{p.stageLabel}</span></div>
+  else if (lvl.writeOnly || lvl.readOnly) nxa = <section className="card nxa ok" data-testid="fdv1-locked-actions"><div className="t">{eh(lvl.readOnly ? 'فقط خواندن' : 'دسترسی شما: نوشتن')}<span>{p.stageLabel}</span></div>
     <div className="a"><LockedAction cls="btn gh sm" label="بارگذاری مدرک" reason={LOCK_REASON_FIELDS} /><LockedAction cls="btn gh sm" label="تغییر وضعیت" reason={LOCK_REASON_FIELDS} /></div></section>;
   else nxa = <section className={`card nxa${turn === 'me' ? '' : ' ok'}`}><div className="t">{eh(turn === 'me' ? 'اقدام با شماست' : turn ? `نوبت اقدام: ${turn}` : p.stageLabel)}<span>{p.stageLabel}</span></div>
     <div className="a"><button className={`btn ${turn === 'me' ? 'pri' : 'gh'} sm`} type="button" onClick={lgxOpen}><ChevronDown {...I} />کارهای این مرحله</button></div></section>;
@@ -380,7 +380,7 @@ export function FileDetailV1(p: Props) {
       return <p className="muted" data-testid="fdv1-dc-sum">مدارک طرح: {fd(n)} از {fd(r.length)} مدرک الزامی ثبت شده</p>; })() : null}</section>;
   const docsTab = <>{closed ? <p className="cls" role="status"><Lock {...I} />این پرونده بسته شده است و دیگر نمی‌شود مدرکی به آن اضافه کرد.</p> : null}
     <section className="card sec" aria-labelledby="fdv1-dfl"><div className="sh"><h3 id="fdv1-dfl"><IdCard {...I} />مدارک موردنیاز تسهیلات</h3>
-      {!closed && p.canUploadDocs ? <button className="btn gh sm" type="button" onClick={lgxOpen}><Plus {...I} />درخواست مدرک جدید</button> : !closed && lvl.writeOnly ? <LockedAction cls="btn gh sm" label="بارگذاری مدرک" reason={LOCK_REASON_FIELDS} testId="fdv1-locked-upload" /> : null}</div>
+      {!closed && p.canUploadDocs ? <button className="btn gh sm" type="button" onClick={lgxOpen}><Plus {...I} />درخواست مدرک جدید</button> : !closed && (lvl.writeOnly || lvl.readOnly) ? <LockedAction cls="btn gh sm" label="بارگذاری مدرک" reason={LOCK_REASON_FIELDS} testId="fdv1-locked-upload" /> : null}</div>
       <ul className="dl">{custDocs.map(d => docRow(d, false))}</ul></section>
     {idDocs.length ? <section className="card sec" aria-labelledby="fdv1-did"><div className="sh"><div className="sht"><h3 id="fdv1-did"><Shield {...I} />مدارک هویتی</h3><small className="shs">برای همه‌ی پرونده‌های این مشتری</small></div></div>
       <ul className="dl">{idDocs.map(d => docRow(d, true))}</ul></section> : null}
