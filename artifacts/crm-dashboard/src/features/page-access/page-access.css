@@ -121,6 +121,8 @@ body.pgac-sheet-on .pgac-chiprow{display:none!important}
 .pgac-level[aria-pressed="true"] .pgac-radio{border-color:var(--pa-brand-600);background:radial-gradient(circle,var(--pa-brand-600) 0 5px,#fff 6px)}
 .pgac-level b{display:block;color:var(--pa-ink);font-size:16px;font-weight:700}
 .pgac-level .tx span{display:block;font-size:13px;color:var(--pa-ink-muted);line-height:1.6;margin-top:2px}
+.pgac-grey{display:flex;align-items:center;gap:6px;margin:0 4px 8px;padding:10px 12px;border-radius:12px;background:var(--pa-surface-2, #f1f3f8);color:var(--pa-ink-muted);font-size:13px;line-height:1.6}
+.pgac-grey svg{flex:none}
 .pgac-scope-h{font-size:14px;font-weight:700;color:var(--pa-ink-muted);margin:8px 4px 8px}
 .pgac-sumbar{padding:8px 20px 0;flex:none;background:#fff}
 .pgac-sumbar .pgac-summary{padding:10px 14px;font-size:14px;line-height:1.7}

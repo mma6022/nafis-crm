@@ -51,8 +51,8 @@ function Meta({ tm, st, onRetry }: { tm: string; st?: 'sending' | 'sent' | 'fail
 
 export type SysLine = { id: string; at: string; text: string; kind?: 'created' | 'signed' | 'sent' | 'canceled' | 'voip' };
 const SYS_ICON = { created: FilePlus2, signed: PenLine, sent: Send, canceled: Ban, voip: Phone } as const;
-export function NotesColumn({ appId, user, onBack, title, sys = [], draftKey, customerId }: { appId: number; user: CaseUser & { name?: string | null }; onBack: () => void; title?: string; sys?: SysLine[]; draftKey?: string; customerId?: number | null }) {
-  const readable = canReadNotes(user), writable = canWriteNotes(user);
+export function NotesColumn({ appId, user, onBack, title, sys = [], draftKey, customerId, readOnly = false }: { readOnly?: boolean; appId: number; user: CaseUser & { name?: string | null }; onBack: () => void; title?: string; sys?: SysLine[]; draftKey?: string; customerId?: number | null }) {
+  const readable = canReadNotes(user), writable = canWriteNotes(user) && !readOnly; // t1068: readOnly = level «فقط خواندن» on this file
   const me = user?.id ?? null;
   const [notes, setNotes] = useState<CaseNote[]>([]);
   const [pending, setPending] = useState<Pending[]>([]);
@@ -185,7 +185,7 @@ export function NotesColumn({ appId, user, onBack, title, sys = [], draftKey, cu
         : <>{cursor ? <button className="btn lk sm older" type="button" onClick={() => void loadOlder()} aria-busy={older}><ChevronDown className="i up" aria-hidden />یادداشت‌های قدیمی‌تر</button> : null}{rows}</>}
     </div>
     <div className="cz">
-      {!writable ? <div className="czro"><Lock className="i" aria-hidden />شما فقط اجازهٔ مشاهدهٔ یادداشت‌ها را دارید.</div> : <>
+      {!writable ? <div className="czro"><Lock className="i" aria-hidden />شما فقط اجازهٔ خواندن یادداشت‌ها را دارید.</div> : <>
         {draftKey && (text.trim() || file) ? <small className="vh-draft" data-testid="vth-draft">پیش‌نویس؛ هنوز ثبت نشده</small> : null}
         {file ? <div className="apv"><span className="fi"><FileIcon className="i" aria-hidden /></span><span className="tx"><b dir="auto">{file.name}</b><span>{sizeFa(file.size)}</span></span>
           <button className="ib" type="button" aria-label="حذف پیوست" onClick={() => setFile(null)}><X className="i" aria-hidden /></button></div> : null}

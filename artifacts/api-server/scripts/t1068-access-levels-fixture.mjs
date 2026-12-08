@@ -134,6 +134,13 @@ try {
     assert.equal(r.status, 200, JSON.stringify(r.body));
     return (await call("GET", "/sales-admin/state", ADMIN)).body.docs.access.policies.e20;
   };
+  // A policy stored raw (as a pre-normalisation / hand-edited doc would be): bypasses normalizeAccessDoc so the guard itself is what the 403 tests exercise.
+  const setRaw = (p) => {
+    const d = JSON.parse(queryRow("SELECT payload_json p FROM smc_settings WHERE section='access'").p);
+    d.policies.e20 = p;
+    execute("UPDATE smc_settings SET payload_json=? WHERE section='access'", [JSON.stringify(d)]);
+    return rawAccess().policies.e20;
+  };
   let n = 0;
   const patch = (cid, tok = U28) => call("PATCH", `/customers/${cid}`, tok, { description: `t997 fixture ${++n}` });
   const note = (cid, tok = U28) => call("POST", `/daily-customer-inline/customers/${cid}/notes`, tok, { body: `t997 note ${++n}` });
@@ -157,7 +164,7 @@ try {
     assert.equal(smcScope.effectiveAccessLevel("own", "edit"), "read", "reach own never widens");
     assert.equal(smcScope.effectiveAccessLevel("none", "edit"), "read");
     assert.equal(smcScope.smcNeedFor("GET", "/customers/1"), null);
-    for (const [m, p] of [["POST", "/calls"], ["POST", "/voip/calls"], ["POST", "/calls/5/report"], ["POST", "/reminders"], ["POST", "/daily-customer-inline/customers/9/notes"], ["POST", "/social-hub/customers/9/send"], ["POST", "/consult-tags/customers/9/tags"]])
+    for (const [m, p] of [["POST", "/calls"], ["POST", "/voip/calls"], ["POST", "/calls/5/report"], ["POST", "/reminders"], ["POST", "/daily-customer-inline/customers/9/notes"], ["POST", "/social-hub/customers/9/send"], ["POST", "/consult-tags/customers/9/tags"], ["POST", "/loan-applications/9/notes"]])
       assert.equal(smcScope.smcNeedFor(m, p), "write", `${m} ${p}`);
     for (const [m, p] of [["PATCH", "/customers/1"], ["DELETE", "/customers/1"], ["POST", "/customers/1/credit-checks"], ["PATCH", "/loan-applications/3"], ["POST", "/loan-applications/3/documents"], ["PUT", "/consult-tags/customers/9"], ["PATCH", "/customers/1/tags"], ["POST", "/anything/new"]])
       assert.equal(smcScope.smcNeedFor(m, p), "edit", `${m} ${p}`);
@@ -177,8 +184,8 @@ try {
   });
 
   await ok("apply keeps a stored level only while the reach covers others; own/none reach drops it; invalid level is refused (422); legacy doc stays legacy", async () => {
-    let p = await setPolicy(lvl({ customers_level: "write", loan_files_level: "read" }));
-    assert.equal(p.customers_level, "write"); assert.equal(p.loan_files_level, "read");
+    let p = await setPolicy(lvl({ customers_level: "write", loan_files_level: "edit" }));
+    assert.equal(p.customers_level, "write"); assert.equal(p.loan_files_level, "edit");
     p = await setPolicy({ customers: "team", loan_files: "team", customers_write: "own", loan_files_write: "none", customers_level: "edit", loan_files_level: "edit" });
     assert.equal(p.customers_level, undefined, "reach own → level dropped"); assert.equal(p.loan_files_level, undefined, "reach none → level dropped");
     p = await setPolicy(lvl());
@@ -191,7 +198,7 @@ try {
   });
 
   await ok("level READ on a teammate: every write answers 403 smc_access_level (PATCH, note, call, reminder, tags, credit, delete); reads and own cases are untouched", async () => {
-    await setPolicy(lvl({ customers_level: "read", loan_files_level: "read" }));
+    setRaw(lvl({ customers_level: "read", loan_files_level: "read" }));
     const before = queryRow("SELECT description d FROM customers WHERE id=?", [cidTeam2]);
     is403lvl(await patch(cidTeam2), "read", "edit");
     is403lvl(await note(cidTeam2), "read", "write");
@@ -208,6 +215,7 @@ try {
     assert.equal(t.status, 200); assert.equal(t.body.canEdit, false); assert.equal(t.body.level, "read"); assert.equal(t.body.access, "view");
     const dci = await call("GET", `/daily-customer-inline/customers/${cidTeam2}`, U28);
     assert.equal(dci.status, 200); assert.equal(dci.body.canEdit, false, "notes box closed at level read");
+    assert.equal(dci.body.level, "read"); assert.equal(dci.body.canEditFields, false);
     const la = await call("GET", `/loan-applications/${appTeam2.id}`, U28);
     assert.equal(la.status, 200); assert.equal(la.body.canEdit, false);
     assert.equal((await patch(cidOwn)).status, 200, "own PATCH");
@@ -233,6 +241,7 @@ try {
     assert.equal(t.body.canEdit, true, "can add entries"); assert.equal(t.body.level, "write"); assert.equal(t.body.canEditFields, false);
     const dci = await call("GET", `/daily-customer-inline/customers/${cidTeam2}`, U28);
     assert.equal(dci.status, 200); assert.equal(dci.body.canEdit, true, "notes box stays open at level write");
+    assert.equal(dci.body.level, "write"); assert.equal(dci.body.canEditFields, false, "board tells the UI that fields / status are locked at write");
     assert.ok(denied(await call("POST", "/calls", U28, callBody(cidTeam1))), "Team 1 call still closed");
     assert.ok(denied(await note(cidTeam1)), "Team 1 note still closed");
     assert.equal((await patch(cidOwn)).status, 200, "own PATCH unaffected");
@@ -249,26 +258,26 @@ try {
   });
 
   await ok("customers and loan files carry separate levels: customers=edit but loan_files=read → customer PATCH 200, loan-file change 403 smc_access_level", async () => {
-    await setPolicy(lvl({ customers_level: "edit", loan_files_level: "read" }));
+    setRaw(lvl({ customers_level: "edit", loan_files_level: "read" }));
     assert.equal((await patch(cidTeam2)).status, 200);
     is403lvl(await call("PATCH", `/loan-applications/${appTeam2.id}`, U28, { notes: "x" }), "read", "edit");
     const la = await call("GET", `/loan-applications/${appTeam2.id}`, U28); assert.equal(la.status, 200); assert.equal(la.body.canEdit, false);
-    await setPolicy(lvl({ customers_level: "read", loan_files_level: "edit" }));
+    setRaw(lvl({ customers_level: "read", loan_files_level: "edit" }));
     is403lvl(await patch(cidTeam2), "read", "edit");
     const la2 = await call("PATCH", `/loan-applications/${appTeam2.id}`, U28, { notes: "x" });
     assert.notEqual(la2.body?.error, ACC, "loan file edit level passes the level guard");
   });
 
-  await ok("two experts, two levels: same customer, e20 = read (403) while another expert's policy is independent (e5 write stays write)", async () => {
+  await ok("two experts, two levels: e20 = write (PATCH 403) while another expert's policy is independent (e5 stays edit)", async () => {
     const st = await call("GET", "/sales-admin/state", ADMIN);
     const d = structuredClone(st.body.docs.access);
-    d.policies.e20 = lvl({ customers_level: "read", loan_files_level: "read" });
-    d.policies.e5 = lvl({ customers_level: "write", loan_files_level: "write" });
+    d.policies.e20 = lvl({ customers_level: "write", loan_files_level: "write" });
+    d.policies.e5 = lvl({ customers_level: "edit", loan_files_level: "edit" });
     let r = await call("PUT", "/sales-admin/drafts/access", ADMIN, { doc: d, baseVersion: st.body.meta.access.version, changes: 2 }); assert.equal(r.status, 200, JSON.stringify(r.body));
     r = await call("POST", "/sales-admin/apply", ADMIN, { sections: ["access"] }); assert.equal(r.status, 200, JSON.stringify(r.body));
     const p = rawAccess().policies;
-    assert.equal(p.e20.customers_level, "read"); assert.equal(p.e5.customers_level, "write");
-    is403lvl(await patch(cidTeam2), "read", "edit");
+    assert.equal(p.e20.customers_level, "write"); assert.equal(p.e5.customers_level, "edit");
+    is403lvl(await patch(cidTeam2), "write", "edit");
     const audit = queryRow("SELECT summary_fa s FROM smc_audit WHERE section='access' ORDER BY id DESC LIMIT 1").s;
     assert.match(audit, /سطح روی مشتریان دیگران/);
   });
@@ -282,7 +291,7 @@ try {
     assert.ok(denied(await patch(cidTeam2)));
   });
 
-  await ok("write=none («فقط مشاهده») still closes even own cases, level or not", async () => {
+  await ok("write=none («هیچ‌کدام») still closes even own cases, level or not", async () => {
     await setPolicy({ customers: "team", loan_files: "team", customers_write: "none", loan_files_write: "none", customers_level: "edit" });
     assert.ok(denied(await patch(cidOwn))); assert.ok(denied(await note(cidOwn)));
   });
@@ -300,12 +309,15 @@ try {
     assert.ok([200, 201].includes((await note(cidTeam2)).status));
     r = await call("POST", "/page-access/pages/customers/grants", ADMIN, { subjectKind: "user", userIds: [28], level: "view", scope: "team", scopeWrite: "team", scopeLevel: "read", baseVersion: await ver() });
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    is403lvl(await note(cidTeam2), "read", "write");
+    assert.equal(rawAccess().policies.e20.customers_write, "own", "read on a team reach is stored as write reach own");
+    assert.equal(rawAccess().policies.e20.customers_level, undefined, "…and the level is dropped");
+    assert.ok(denied(await note(cidTeam2)), "teammate note denied after read");
     const hist = (await call("GET", "/page-access/pages/customers/history", ADMIN)).body;
     assert.equal(hist.items[0].scopeLevel, "read");
     r = await call("POST", "/page-access/pages/customers/revert", ADMIN, { batch: hist.revertBatch });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(rawAccess().policies.e20.customers_level, "write", "revert restores write");
+    assert.equal(rawAccess().policies.e20.customers_write, "team", "revert restores the team write reach");
     // old client (no scopeLevel): level untouched
     r = await call("POST", "/page-access/pages/customers/grants", ADMIN, { subjectKind: "user", userIds: [28], level: "view", scope: "team", scopeWrite: "team", baseVersion: await ver() });
     assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -313,8 +325,33 @@ try {
     flag("flag.page_access_v1", "0");
   });
 
-  await ok("sales manager (user 5) and admin are never limited by levels; user 29 and the helpers stay null; flag OFF ignores levels", async () => {
+  await ok("normalisation: level read on a team|all reach is stored as write reach own with no level (both resources); write/edit keep their level; view-only page grant sends nothing", async () => {
+    let p = await setPolicy(lvl({ customers_level: "read", loan_files_level: "read" }));
+    assert.equal(p.customers_write, "own"); assert.equal(p.loan_files_write, "own");
+    assert.equal(p.customers_level, undefined); assert.equal(p.loan_files_level, undefined);
+    p = await setPolicy({ customers: "all", loan_files: "all", customers_write: "all", loan_files_write: "team", customers_level: "read", loan_files_level: "write" });
+    assert.equal(p.customers_write, "own"); assert.equal(p.customers_level, undefined);
+    assert.equal(p.loan_files_write, "team"); assert.equal(p.loan_files_level, "write");
+    assert.equal(p.customers, "all", "view reach is untouched");
+    // after normalisation the teammate is read-only through the old rules (denied, not a level 403) and viewing still works
     await setPolicy(lvl({ customers_level: "read", loan_files_level: "read" }));
+    assert.ok(denied(await patch(cidTeam2)));
+    assert.equal((await detail(cidTeam2)).status, 200);
+    assert.equal(smcScope.effectiveAccessLevel("own", undefined), "read");
+  });
+
+  await ok("write level on a loan file: the case-notes room POST is write-class (passes the level guard); document / stage / edit calls stay 403", async () => {
+    await setPolicy(lvl({ customers_level: "write", loan_files_level: "write" }));
+    const r = await call("POST", `/loan-applications/${appTeam2.id}/notes`, U28, { text: "t1068", clientId: "t1068-note-0001" });
+    assert.notEqual(r.body?.error, ACC, `loan note must not hit the level guard (${r.status})`);
+    is403lvl(await call("PATCH", `/loan-applications/${appTeam2.id}`, U28, { notes: "x" }), "write", "edit");
+    is403lvl(await call("POST", `/loan-applications/${appTeam2.id}/documents`, U28, {}), "write", "edit");
+    const la = await call("GET", `/loan-applications/${appTeam2.id}`, U28);
+    assert.equal(la.body.level, "write"); assert.equal(la.body.canEdit, true); assert.equal(la.body.canEditFields, false);
+  });
+
+  await ok("sales manager (user 5) and admin are never limited by levels; user 29 and the helpers stay null; flag OFF ignores levels", async () => {
+    setRaw(lvl({ customers_level: "read", loan_files_level: "read" }));
     const MGR = session(5);
     const m = await call("PATCH", `/customers/${cidTeam2}`, MGR, { description: "t1068 manager" });
     assert.notEqual(m.body?.error, ACC, `manager must not hit the level guard (${m.status})`);

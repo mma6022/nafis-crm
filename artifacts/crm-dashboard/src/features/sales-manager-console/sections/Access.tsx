@@ -2,13 +2,13 @@
 import type { SectionProps } from '../SalesManagerConsolePage';
 import type { AccessDoc, AccessLevel, AccessPolicy, Level, WriteLevel } from '../api';
 import { allowedWriteLevels, capWriteLevel, effectiveAccessLevel, reachCoversOthers } from '../api';
-import { c, clone, fa, I, Chip, Seg } from '../ui';
+import { c, clone, fa, Chip, Seg } from '../ui';
 
 const LV: [Level, string][] = [['locked', 'قفل'], ['own', 'فقط خودش'], ['team', 'تیمش'], ['all', 'همه']];
-const WV: [WriteLevel, string][] = [['none', 'فقط مشاهده'], ['own', 'فقط خودش'], ['team', 'تیمش'], ['all', 'همه']];
+const WV: [WriteLevel, string][] = [['none', 'هیچ‌کدام'], ['own', 'فقط خودش'], ['team', 'تیمش'], ['all', 'همه']];
 const AV: [AccessLevel, string][] = [['read', 'فقط خواندن'], ['write', 'نوشتن'], ['edit', 'ویرایش']];
 const AV_HINT: Record<AccessLevel, string> = {
-  read: 'می‌بیند؛ چیزی ثبت یا عوض نمی‌کند.',
+  read: 'فقط می‌بیند. انتخابش «نوشتن روی» را به «فقط خودش» برمی‌گرداند.',
   write: 'یادداشت، ثبت تماس، یادآور و پیام اضافه می‌کند؛ چیزی را ویرایش نمی‌کند.',
   edit: 'علاوه بر نوشتن، مشخصات، وضعیت و مدارک را هم عوض می‌کند.',
 };
@@ -30,11 +30,13 @@ function fix(prev: AccessPolicy, next: AccessPolicy): AccessPolicy {
   return out;
 }
 
-export function AccessSection({ st, doc, docs, set }: SectionProps<'access'>) {
+export function AccessSection({ st, doc, docs, set, toast }: SectionProps<'access'>) {
   const saved = st.docs.access.policies;
   const pol = (id: string): AccessPolicy => {
     const p = doc.policies[id] ?? { customers: 'own' as Level, loan_files: 'own' as Level };
-    const cw = capWriteLevel(p.customers, p.customers_write), lw = capWriteLevel(p.loan_files, p.loan_files_write);
+    // «فقط خواندن» روی دامنهٔ تیمش/همه همان «فقط خودش» است؛ همان‌جا یکی می‌شود تا ذخیره هم همین باشد.
+    const flat = (k: Res) => { const r = capWriteLevel(p[k], p[WK(k)]); return reachCoversOthers(r) && p[LK(k)] === 'read' ? ('own' as WriteLevel) : r; };
+    const cw = flat('customers'), lw = flat('loan_files');
     const out: AccessPolicy = { ...p, customers_write: cw, loan_files_write: lw };
     if (reachCoversOthers(cw)) out.customers_level = effectiveAccessLevel(cw, p.customers_level); else delete out.customers_level;
     if (reachCoversOthers(lw)) out.loan_files_level = effectiveAccessLevel(lw, p.loan_files_level); else delete out.loan_files_level;
@@ -43,39 +45,55 @@ export function AccessSection({ st, doc, docs, set }: SectionProps<'access'>) {
   const upd = (fn: (d: AccessDoc) => void, n = 1) => { const d = clone(doc); fn(d); set(d, n); };
   const setView = (id: string, k: Res, v: Level) => upd((d) => { const cur = pol(id); d.policies[id] = fix(cur, { ...cur, [k]: v }); });
   const setWrite = (id: string, k: Res, v: WriteLevel) => upd((d) => { const cur = pol(id); d.policies[id] = fix(cur, { ...cur, [WK(k)]: capWriteLevel(cur[k], v) }); });
-  const setLevel = (id: string, k: Res, v: AccessLevel) => upd((d) => { const cur = pol(id); d.policies[id] = { ...cur, [LK(k)]: v }; });
+  const setLevel = (id: string, k: Res, v: AccessLevel) => upd((d) => {
+    const cur = pol(id);
+    if (v === 'read') { const nx: AccessPolicy = { ...cur, [WK(k)]: 'own' }; delete nx[LK(k)]; d.policies[id] = nx; } // فقط خواندن = نوشتن روی «فقط خودش»
+    else d.policies[id] = { ...cur, [LK(k)]: v };
+  });
+  const same = <T,>(xs: T[]): T | null => (xs.length && xs.every((x) => x === xs[0]) ? xs[0] : null);
+  const GROUP_FA: Record<Res, string> = { customers: 'لیست مشتریان', loan_files: 'پرونده‌های تسهیلات' };
+  const plural = (n: number) => `${fa(n)} کارشناس`;
+  const done = (n: number, skipped: number, why: string) => toast?.(`برای ${plural(n)} اعمال شد${skipped ? ` · ${fa(skipped)} نفر شامل نشد (${why})` : ''}`);
   const teams = docs.teams.teams.filter((t) => !t.deleted);
   return (
     <>
-      <div className={c('row1')}><span className={c('hint')}>«مشاهده» مشخص می‌کند کدام پرونده‌ها را می‌بیند. «نوشتن روی» مشخص می‌کند روی پرونده‌های چه کسانی کار می‌کند و از مشاهده بیشتر نمی‌شود؛ «فقط مشاهده» یعنی حتی پروندهٔ خودش را هم فقط می‌بیند. «سطح روی پرونده‌های دیگران» وقتی «تیمش» یا «همه» انتخاب شده، تعیین می‌کند چه کاری بتواند بکند: <b>فقط خواندن</b> (فقط می‌بیند)، <b>نوشتن</b> (یادداشت، ثبت تماس، یادآور و پیام اضافه می‌کند) یا <b>ویرایش</b> (علاوه بر نوشتن، مشخصات و وضعیت و مدارک را هم عوض می‌کند). «قفل» یعنی صفحه‌ی لیست برایش باز نمی‌شود؛ کارهای صف خودش همچنان باز می‌شوند.</span></div>
+      <div className={c('row1')}><span className={c('hint')}>«مشاهده»: کدام پرونده‌ها را می‌بیند. «نوشتن روی»: روی پرونده‌های چه کسانی کار می‌کند. «سطح»: روی پرونده‌های دیگران فقط بخواند، بنویسد یا ویرایش کند.{' '}
+        <details className={c('acc-more')}><summary>بیشتر</summary>«هیچ‌کدام» یعنی حتی پروندهٔ خودش را هم فقط می‌بیند؛ «نوشتن روی» از «مشاهده» بیشتر نمی‌شود. سطح فقط وقتی «نوشتن روی» روی «تیمش» یا «همه» باشد معنا دارد: <b>فقط خواندن</b> همان «فقط خودش» است، <b>نوشتن</b> یعنی یادداشت، ثبت تماس، یادآور و پیام، و <b>ویرایش</b> یعنی علاوه بر نوشتن، مشخصات، وضعیت و مدارک را هم عوض می‌کند. «قفل» یعنی صفحه‌ی لیست برایش باز نمی‌شود؛ کارهای صف خودش همچنان باز می‌شوند.</details></span></div>
       <table className={c('tbl')} style={{ marginTop: 8 }}>
         <thead><tr>
           <th>کارشناس</th>
-          <th>لیست مشتریان<br /><span className={c('hint')}>مشاهده · نوشتن روی · سطح روی پرونده‌های دیگران</span></th>
-          <th>پرونده‌های تسهیلات<br /><span className={c('hint')}>مشاهده · نوشتن روی · سطح روی پرونده‌های دیگران</span></th>
+          <th>لیست مشتریان</th>
+          <th>پرونده‌های تسهیلات</th>
         </tr></thead>
         <tbody>
           {teams.map((t) => {
             const ms = docs.teams.experts.filter((e) => e.teamId === t.id);
-            const allView = (k: Res) => (
-              <select className={c('btn lk sel')} value="" aria-label={`مشاهده یکسان برای همه‌ی ${t.name}`} onChange={(e) => { const v = e.target.value as Level; if (v) upd((d) => { for (const m of ms) { const cur = pol(m.id); d.policies[m.id] = fix(cur, { ...cur, [k]: v }); } }, ms.length); }}>
-                <option value="">مشاهده یکسان برای همه‌ی تیم…</option>{LV.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
-            );
-            const allWrite = (k: Res) => (
-              <select className={c('btn lk sel')} value="" aria-label={`نوشتن یکسان برای همه‌ی ${t.name}`} onChange={(e) => { const v = e.target.value as WriteLevel; if (v) upd((d) => { for (const m of ms) { const cur = pol(m.id); d.policies[m.id] = fix(cur, { ...cur, [WK(k)]: capWriteLevel(cur[k], v) }); } }, ms.length); }}>
-                <option value="">نوشتن یکسان برای همه‌ی تیم…</option>{WV.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
-            );
-            const allLevel = (k: Res) => (
-              <select className={c('btn lk sel')} value="" aria-label={`سطح یکسان برای همه‌ی ${t.name}`} onChange={(e) => { const v = e.target.value as AccessLevel; if (v) upd((d) => { for (const m of ms) { const cur = pol(m.id); if (reachCoversOthers(cur[WK(k)]!)) d.policies[m.id] = { ...cur, [LK(k)]: v }; } }, ms.length); }}>
-                <option value="">سطح یکسان (فقط کسانی که «تیمش/همه» دارند)…</option>{AV.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
-            );
+            const bulk = (k: Res, noun: string) => {
+              const pols = ms.map((m) => pol(m.id));
+              const vView = same(pols.map((p) => p[k]));
+              const vWrite = same(pols.map((p) => p[WK(k)]!));
+              const cov = pols.filter((p) => reachCoversOthers(p[WK(k)]!));
+              const vLevel = same(cov.map((p) => effectiveAccessLevel(p[WK(k)]!, p[LK(k)])));
+              const skipLvl = ms.length - cov.length;
+              return (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  <div className={c('acc')}><span className={c('cap')}>مشاهده</span><div className={c('acc-row')}>
+                    <Seg label={`مشاهده یکسان برای همه‌ی ${t.name}`} lockFirst value={vView} mixed={vView === null && ms.length > 1} options={LV}
+                      onChange={(v) => { upd((d) => { for (const m of ms) { const cur = pol(m.id); d.policies[m.id] = fix(cur, { ...cur, [k]: v }); } }, ms.length); done(ms.length, 0, ''); }} /></div></div>
+                  <div className={c('acc')}><span className={c('cap')}>نوشتن روی</span><div className={c('acc-row')}>
+                    <Seg label={`نوشتن یکسان برای همه‌ی ${t.name}`} value={vWrite} mixed={vWrite === null && ms.length > 1} options={WV}
+                      onChange={(v) => { let skipped = 0; upd((d) => { for (const m of ms) { const cur = pol(m.id); const got = capWriteLevel(cur[k], v); if (got !== v) skipped++; d.policies[m.id] = fix(cur, { ...cur, [WK(k)]: got }); } }, ms.length); done(ms.length - skipped, skipped, 'مشاهده‌شان کمتر از این است'); }} /></div></div>
+                  <div className={c('acc')}><span className={c('cap')}>سطح روی {noun} دیگران</span><div className={c('acc-row')}>
+                    <Seg label={`سطح یکسان برای همه‌ی ${t.name}`} disabled={!cov.length} value={vLevel} mixed={vLevel === null && cov.length > 1} options={AV}
+                      onChange={(v) => { upd((d) => { for (const m of ms) { const cur = pol(m.id); if (!reachCoversOthers(cur[WK(k)]!)) continue; if (v === 'read') { const nx: AccessPolicy = { ...cur, [WK(k)]: 'own' }; delete nx[LK(k)]; d.policies[m.id] = nx; } else d.policies[m.id] = { ...cur, [LK(k)]: v }; } }, cov.length); done(cov.length, skipLvl, 'دامنه‌شان فقط خودش است'); }} /></div>
+                    <span className={c('acc-note')}>{!cov.length ? 'اول دامنه را تیمش یا همه کنید' : skipLvl ? `${fa(skipLvl)} نفر دامنه‌اش «فقط خودش» است و شامل نمی‌شود.` : 'برای همه‌ی کارشناس‌های این تیم'}</span></div>
+                </div>
+              );
+            };
             return [
-              <tr key={t.id} className={c('team')}><td>{t.name} <span className={c('hint')}>{fa(ms.length)} کارشناس</span></td>
-                <td><div style={{ display: 'grid', gap: 6 }}><span><I n="copy" />{allView('customers')}</span><span><I n="copy" />{allWrite('customers')}</span><span><I n="copy" />{allLevel('customers')}</span></div></td>
-                <td><div style={{ display: 'grid', gap: 6 }}><span><I n="copy" />{allView('loan_files')}</span><span><I n="copy" />{allWrite('loan_files')}</span><span><I n="copy" />{allLevel('loan_files')}</span></div></td></tr>,
+              <tr key={t.id} className={c('team')}><td><b className={c('tname')}>{t.name}</b><span className={c('tcnt')}>{fa(ms.length)} کارشناس</span><span className={c('hint')} style={{ display: 'block', fontWeight: 600 }}>یکسان برای همه‌ی تیم</span></td>
+                <td><b className={c('grp')}>{GROUP_FA.customers}</b>{bulk('customers', 'مشتریان')}</td>
+                <td><b className={c('grp')}>{GROUP_FA.loan_files}</b>{bulk('loan_files', 'پرونده‌های')}</td></tr>,
               ...ms.map((e) => {
                 const p = pol(e.id); const s = saved[e.id];
                 const sp = s ? { ...s, customers_write: capWriteLevel(s.customers, s.customers_write), loan_files_write: capWriteLevel(s.loan_files, s.loan_files_write) } : null;
@@ -91,15 +109,15 @@ export function AccessSection({ st, doc, docs, set }: SectionProps<'access'>) {
                       <div className={c('acc')}><span className={c('cap')}>نوشتن روی</span><Seg label={`نوشتن روی ${noun} ${e.displayName}`} value={reach} options={writeOpts(p[k])} onChange={(v) => setWrite(e.id, k, v)} /></div>
                       <div className={c('acc')}><span className={c('cap')}>سطح روی {noun} دیگران</span>
                         <Seg label={`سطح ${e.displayName} روی ${noun} دیگران`} disabled={!on} value={lv} options={AV} onChange={(v) => setLevel(e.id, k, v)} />
-                        <span className={c('acc-note')}>{on ? AV_HINT[lv] : 'با «تیمش» یا «همه» در «نوشتن روی» فعال می‌شود؛ تا آن موقع فقط می‌بیند.'}</span></div>
+                        <span className={c('acc-note')}>{on ? AV_HINT[lv] : 'اول دامنه را تیمش یا همه کنید'}</span></div>
                     </div>
                   );
                 };
                 return (
                   <tr key={e.id}>
                     <td className={c('nm')}><b>{e.displayName}</b> {e.role === 'lead' ? <span className={c('hint')}>سرپرست</span> : null} {dirty && st.docs.access.policies[e.id] ? <Chip k="g">تغییر ذخیره‌نشده</Chip> : null}</td>
-                    <td>{cell('customers', 'مشتریان', 'مشاهده مشتریان')}</td>
-                    <td>{cell('loan_files', 'پرونده‌های', 'مشاهده پرونده‌های')}</td>
+                    <td><b className={c('grp')}>{GROUP_FA.customers}</b>{cell('customers', 'مشتریان', 'مشاهده مشتریان')}</td>
+                    <td><b className={c('grp')}>{GROUP_FA.loan_files}</b>{cell('loan_files', 'پرونده‌های', 'مشاهده پرونده‌های')}</td>
                   </tr>
                 );
               }),

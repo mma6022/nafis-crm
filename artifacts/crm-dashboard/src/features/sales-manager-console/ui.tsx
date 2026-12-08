@@ -44,15 +44,18 @@ export function Stp({ value, onChange, min = 0, max = 999, step = 1, label, fmt 
     </span>
   );
 }
-export function Seg<T extends string>({ value, options, onChange, label, lockFirst, disabled }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string; lockFirst?: boolean; disabled?: boolean }) {
+export function Seg<T extends string>({ value, options, onChange, label, lockFirst, disabled, mixed }: { value: T | null; options: [T, string][]; onChange: (v: T) => void; label: string; lockFirst?: boolean; disabled?: boolean; mixed?: boolean }) {
   return (
-    <div className={c('seg', disabled && 'dis')} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined}>
-      {options.map(([v, l], i) => (
-        <button key={v} type="button" role="radio" aria-checked={v === value} disabled={disabled} className={c(v === value && 'on', lockFirst && i === 0 && 'lockd')} onClick={() => onChange(v)}>
-          {lockFirst && i === 0 ? <I n="lock" /> : null}{l}
-        </button>
-      ))}
-    </div>
+    <>
+      <div className={c('seg', disabled && 'dis')} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined}>
+        {options.map(([v, l], i) => (
+          <button key={v} type="button" role="radio" aria-checked={v === value} disabled={disabled} className={c(v === value && 'on', lockFirst && i === 0 && 'lockd')} onClick={() => onChange(v)}>
+            {lockFirst && i === 0 ? <I n="lock" /> : null}{l}
+          </button>
+        ))}
+      </div>
+      {mixed ? <span className={c('mixed')} data-testid="seg-mixed">متفاوت</span> : null}
+    </>
   );
 }
 export const Tgl = ({ on, onClick, children, cls, disabled }: { on: boolean; onClick: () => void; children: ReactNode; cls?: string; disabled?: boolean }) => (

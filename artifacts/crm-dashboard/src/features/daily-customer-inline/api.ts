@@ -39,6 +39,8 @@ export type DciBoard = {
   canEditPriorityStatus?: boolean;
   /** UI-only: show inert chips + grey reason (no permission). Not set by the server. */
   priorityStatusLocked?: boolean;
+  level?: "read" | "write" | "edit" | null;
+  canEditFields?: boolean;
   priorityDemoteTransfer?: { expertName: string } | null;
   customer: { id: number; name: string; phone: string | null; nationalCode: string | null; priority: number | null; status?: string | null; tags: string[] };
   call: string;

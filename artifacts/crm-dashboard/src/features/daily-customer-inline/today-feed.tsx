@@ -179,7 +179,7 @@ export function HistFeed({ hist, notes, inbounds = [], customerId, result, sumOp
     {canEdit ? <>
     <ResultBlock val={result.val} onChange={result.onChange} onSave={result.onSave} busy={result.busy} err={result.err} show={result.show} voipNote={result.voipNote || voipPending} autoLabel={voipPending} />
     <button type="button" className="btn gh sf-rp-rem" onClick={() => openReminderFor(customerId)} data-testid="sf-rem-open">ثبت یادآور برای این مشتری</button>
-    </> : <p className="dci-empty" data-testid="dci-view-only-note">فقط مشاهده — ثبت گزارش، یادداشت و یادآور برای این مشتری به شما داده نشده است.</p>}
+    </> : <p className="dci-empty" data-testid="dci-view-only-note">فقط خواندن — ثبت گزارش، یادداشت و یادآور برای این مشتری به شما داده نشده است.</p>}
     <div className="sf-rp-notes" data-testid="sf-prev-notes">
       <h2>یادداشت‌های قبلی کارشناس</h2>
       {noteRows.length ? <ul className="sf-rp-nl">{noteRows.map((n) => <li key={n.key} data-testid="sf-prev-note"><span className="sf-rp-d">{n.t}</span><p>{n.body}</p></li>)}</ul>

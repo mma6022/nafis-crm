@@ -59,6 +59,7 @@ import {
   Trash2, Search, Plus, Download
 } from 'lucide-react';
 import { SkeletonPanel, ErrorState, formatDate } from '@/components/CrmShell';
+import { CaseLevelChip, LockedAction, LOCK_REASON_FIELDS, caseAccess } from '@/components/CaseLevelChip';
 import { CreditRankOverrideRows } from '@/components/loan-applications/CreditRankOverrideLog';
 import { Modal } from '@/components/DataTools';
 import { AdminCaseCorrections } from '@/components/loan-applications/AdminCaseCorrections';
@@ -76,7 +77,7 @@ import { loanDecisionErrorMessage } from '@/lib/loan-decision-errors';
 import { ACTION_ROLE_NAMES, BUSINESS_STATUS_LABELS, loanBusinessStatus } from '@/lib/loan-labels';
 import '@/pages/customers.css';
 import '@/pages/loan-requests.css';
-import { ChevronLeft as ChevronLeftIcon, User as UserIcon } from 'lucide-react';
+import { ChevronLeft as ChevronLeftIcon, Lock, User as UserIcon } from 'lucide-react';
 import { CustomerName } from '@/components/customer/CustomerName';
 import { DocUploadError, DocClosedLine, DocMissingChip, docName, docClientCheck, docMaxBytes, docServerError, mb, type DocUpErr } from '@/features/doc-upload/DocUploadError';
 import { SmartFilingButton } from '@/features/smart-filing/SmartFilingButton';
@@ -269,7 +270,9 @@ export default function LoanApplicationDetail() {
   const planHeading = mcOn ? multiCasePlanLabel({ planId: mcCase.data?.case?.planId ?? app?.planId, bankName: mcCase.data?.case?.bankName, planName: mcCase.data?.case?.planName ?? app?.planName }) : (app?.planName || 'ناشناس');
   const caseOpen = app?.status !== 'rejected';
   const fileCanEdit = (app as { canEdit?: boolean } | undefined)?.canEdit !== false;
-  const canUpdate = caseOpen && fileCanEdit && (user?.role === 'admin' || user?.permissions?.includes('loan_applications.update'));
+  // t1068: level «نوشتن» = notes only; stage actions, status and document uploads are shown locked (see LockedAction below).
+  const lvlWriteOnly = caseAccess(app as { canEdit?: boolean; canEditFields?: boolean } | undefined).writeOnly;
+  const canUpdate = caseOpen && fileCanEdit && !lvlWriteOnly && (user?.role === 'admin' || user?.permissions?.includes('loan_applications.update'));
   const canReview = caseOpen && (user?.role === 'admin' || user?.permissions?.includes('loan_applications.review'));
   const canSalespersonAct = caseOpen && (user?.role === 'admin' || user?.role === 'salesperson');
   const canRegistrarAct = caseOpen && (user?.role === 'admin' || user?.role === 'registrar');
@@ -562,7 +565,7 @@ export default function LoanApplicationDetail() {
           {businessStatus && BUSINESS_STATUS_LABELS[businessStatus]
             ? <span className="csx-st" data-bs={businessStatus} data-testid="loan-business-status">{BUSINESS_STATUS_LABELS[businessStatus]}</span>
             : <span className={`status-pill ${app.status === 'approved' ? 'status-active' : app.status === 'rejected' ? 'status-failed' : 'status-new'}`}>{app.cancellationReason ? 'لغو شده' : STATUS_LABELS[app.status] || app.status}</span>}
-          {!fileCanEdit ? <span className="csx-tag" data-testid="badge-loan-view-only">فقط مشاهده</span> : null}{turnText ? <span className={`csx-tag ${appAny.actionRequired ? 'bad' : ''}`} data-testid="loan-turn">{turnText}</span> : null}
+          {!fileCanEdit ? <CaseLevelChip mode="read" testId="badge-loan-view-only" /> : lvlWriteOnly ? <CaseLevelChip mode="write" /> : null}{turnText ? <span className={`csx-tag ${appAny.actionRequired ? 'bad' : ''}`} data-testid="loan-turn">{turnText}</span> : null}
         </div>
         <div className="eyebrow">پرونده تسهیلات #{app.id}</div>
         <h1 className="ldx-name"><CustomerName id={app.customerId} name={app.customerName || 'مشتری'} /></h1>
@@ -613,7 +616,7 @@ export default function LoanApplicationDetail() {
       </div>
 
         <div className="ldx-main">
-          
+          {lvlWriteOnly ? <div className="csx-grey-line" data-testid="locked-loan-upload" style={{ gap: 14, flexWrap: 'wrap', alignItems: 'flex-start' }}><LockedAction label="بارگذاری مدرک" reason={LOCK_REASON_FIELDS} /></div> : null}
           <div className="panel">
             <div className="panel-head">
               <div>
@@ -889,6 +892,7 @@ export default function LoanApplicationDetail() {
               </div>
               <ShieldCheck size={20} color="#94a3b8" />
             </div>
+            {lvlWriteOnly ? <LockedAction label="تغییر وضعیت و ثبت نتیجه" reason={LOCK_REASON_FIELDS} testId="locked-loan-status" /> : null}
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {canReview && canRegistrarAct && app.stage === 'funder_initial_approval' && app.status !== 'rejected' && <div style={{ display: 'grid', gap: 8 }}>
@@ -1030,7 +1034,7 @@ export default function LoanApplicationDetail() {
               <button type="button" className="btn btn-ghost" onClick={() => setHistoryOpen(true)} data-testid="button-open-case-history"><Clock size={16} /> تاریخچه پرونده</button>
             </div>
           </div>
-          {!fdV1 && <CaseNotesRoom key={`${appId}:${user?.id ?? 0}`} applicationId={appId} user={user as any} />}
+          {!fdV1 && (fileCanEdit ? <CaseNotesRoom key={`${appId}:${user?.id ?? 0}`} applicationId={appId} user={user as any} /> : <div className="csx-grey-line" data-testid="note-readonly-file"><Lock size={16} aria-hidden="true" /><span>فقط خواندن — یادداشت‌ها را می‌بینید، ولی مدیر فروش ثبت یادداشت را برای شما باز نکرده است.</span></div>)}
           {historyOpen && <CaseHistoryDialog applicationId={appId} onClose={() => setHistoryOpen(false)} />}
 
         </aside>

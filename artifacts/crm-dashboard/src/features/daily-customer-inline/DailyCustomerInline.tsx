@@ -11,6 +11,9 @@ import { dpApi } from "@/features/daily-plan/api";
 import { promoteToP1 } from "@/features/history/api";
 import { InstantCreditCheck } from "@/features/team-sales/InstantCreditCheck";
 import { useIccEnabled } from "@/features/team-sales/api";
+import { CaseLevelChip, LevelLock, LockedAction, LOCK_REASON_FIELDS } from "@/components/CaseLevelChip";
+const dciWriteOnly = (m: { canEdit?: boolean; canEditFields?: boolean; level?: string | null }) => m.canEdit !== false && m.canEditFields === false && m.level === "write";
+import { Lock } from "lucide-react";
 import { CustomerNameEdit } from "@/features/customer-name-edit/CustomerNameEdit";
 import { useVcMe, vcApi, VcError, VC_ME_KEY, type VcMe } from "@/features/voip-call/api";
 import { DciError, dciApi, useDciBoard, useDciToday, type DciBoard, type DciCase, type DciDenied, type DciInbound, type DciTask } from "./api";
@@ -215,10 +218,10 @@ function CaseCard({ f, canEdit, locked, busy, onCancel }: { f: DciCase; canEdit:
   </article>;
 }
 
-function CasesBlock({ rows, href, canEdit, locked, busy, onCancel }: { rows: DciCase[]; href: string; canEdit: boolean; locked?: boolean; busy: boolean; onCancel: (f: DciCase) => void }) {
+function CasesBlock({ rows, href, canEdit, locked, busy, onCancel, lvlLock }: { rows: DciCase[]; href: string; canEdit: boolean; locked?: boolean; busy: boolean; onCancel: (f: DciCase) => void; lvlLock?: boolean }) {
   return <>
     {rows.length ? <div className="dci-cases">{rows.map((f) => <CaseCard key={f.id} f={f} canEdit={canEdit} locked={locked} busy={busy} onCancel={onCancel} />)}</div> : null}
-    <div className="dci-new"><Link className="btn pri" href={href}>درخواست تسهیلات جدید</Link></div>
+    <div className="dci-new">{lvlLock ? <LockedAction cls="btn gh" label="درخواست تسهیلات جدید" reason={LOCK_REASON_FIELDS} testId="dci-new-locked" /> : <Link className="btn pri" href={href}>درخواست تسهیلات جدید</Link>}</div>
   </>;
 }
 
@@ -308,7 +311,9 @@ function MidCol({ m, ext, narrow, onCopy, onCall, onCallPhone, onResult, onPromo
   const promoFrom = useRef<"chip" | "button">("button");
   const canEditPs = !!m.canEditPriorityStatus && !m.priorityStatusLocked;
   const showPs = canEditPs || !!m.priorityStatusLocked;
-  const noPermHint = "اجازهٔ تغییر اولویت در این حساب نیست.";
+  // t1068: level «نوشتن» (a teammate's case): notes, calls, reminders, messages stay; fields, status and documents are the owner's / manager's.
+  const lvlWriteOnly = dciWriteOnly(m);
+  const noPermHint = lvlWriteOnly ? LOCK_REASON_FIELDS : "اجازهٔ تغییر اولویت در این حساب نیست.";
   const [stToast, setStToast] = useState(false);
   const [nameOv, setNameOv] = useState<string | null>(null);
   const [nameToast, setNameToast] = useState("");
@@ -410,6 +415,7 @@ function MidCol({ m, ext, narrow, onCopy, onCall, onCallPhone, onResult, onPromo
       onChange={(e) => saveStatus(e.target.value as CustomerUpdateStatus)}>
       {PS_STATUSES.map((key) => <option key={key} value={key}>{STATUS_LABEL[key]}</option>)}
     </select>
+    {lvlWriteOnly ? <p className="csx-hint dci-ps-hint" data-testid="dci-st-locked"><Lock size={13} aria-hidden="true" style={{ verticalAlign: "-2px", marginInlineEnd: 4 }} />{LOCK_REASON_FIELDS}</p> : null}
   </div>;
   const shownName = nameOv ?? m.customer.name;
   const callPick = useCallPhonePicker(m.customer.id, m.customer.phone ?? "", (phone) => onCallPhone(phone));
@@ -421,19 +427,19 @@ function MidCol({ m, ext, narrow, onCopy, onCall, onCallPhone, onResult, onPromo
     <div className="dci-head-main">
       <div className="dci-who-row">
         <div className="dci-who">
-          <CustomerNameEdit customerId={m.customer.id} name={shownName} toast={(msg) => { setNameToast(msg); window.setTimeout(() => setNameToast(""), 2500); }}
+          {lvlWriteOnly ? <><h2>{fd(shownName)}</h2> {cidBtn(m.customer.id, onCopy)}</> : <CustomerNameEdit customerId={m.customer.id} name={shownName} toast={(msg) => { setNameToast(msg); window.setTimeout(() => setNameToast(""), 2500); }}
             onSaved={(n) => { setNameOv(n); void qc.invalidateQueries({ queryKey: ["dci-board", m.customer.id] }); }}
             rowClassName="dci-nmr nmr ed-view">
             <h2>{fd(shownName)}</h2> {cidBtn(m.customer.id, onCopy)}
-          </CustomerNameEdit>
+          </CustomerNameEdit>}
         </div>
-        {m.canEdit === false || m.access === "view" ? <span className="csx-tag" data-testid="badge-dci-view-only">فقط مشاهده</span> : null}
+        {m.canEdit === false || m.access === "view" ? <CaseLevelChip mode="read" testId="badge-dci-view-only" /> : lvlWriteOnly ? <CaseLevelChip mode="write" /> : null}
         <CallActs ext={ext} place="head" narrow={narrow} onCall={callPick.requestCall} onResult={onResult} />
       </div>
       <div className="dci-idrow dci-idrow-phone">
         {shPhones ? <ShTodayPhones customerId={m.customer.id} primary={m.customer.phone ?? ""} onCopy={onCopy} onCall={onCallPhone} />
           : <CustomerPhonesBlock customerId={m.customer.id} primary={m.customer.phone ?? ""} onCopy={onCopy} onCall={onCallPhone}
-          testPrefix="dci-cph"
+          locked={lvlWriteOnly} testPrefix="dci-cph"
           renderPrimary={(ph) => ph ? <Phone raw={ph} big={!ext} onCopy={onCopy} /> : null} />}
       </div>
     </div>
@@ -459,10 +465,10 @@ function MidCol({ m, ext, narrow, onCopy, onCall, onCallPhone, onResult, onPromo
     {remBar ? <div className="dci-rembar" data-testid="dci-rembar" role="status"><p>{remBar.text}</p><span className="dci-hint">{remBar.hint || "با ثبت نتیجه، این یادآور تمام می‌شود."}</span></div> : null}
     {dq?.card ?? null}
     {tags.length ? <div className="dci-tags" data-testid="dci-tags">{tags}</div> : null}
-    {cp ? <CreditCard key={`cp-${m.customer.id}`} customerId={m.customer.id} /> : <FileCard m={m} userId={userId} wizard={wizard} />}
+    {cp ? <LevelLock on={lvlWriteOnly} testId="dci-credit-locked"><CreditCard key={`cp-${m.customer.id}`} customerId={m.customer.id} /></LevelLock> : <LevelLock on={lvlWriteOnly}><FileCard m={m} userId={userId} wizard={wizard} /></LevelLock>}
     {paOn ? <PlanAdvisorBox customerId={m.customer.id} /> : null}
     <BwsTodayBox customerId={m.customer.id} />
-    <CasesBlock rows={m.cases} href={m.newCaseHref} canEdit={canEditPs} locked={!!m.priorityStatusLocked} busy={cancelCase.isPending} onCancel={openCancel} />
+    <CasesBlock rows={m.cases} href={m.newCaseHref} canEdit={canEditPs} locked={!!m.priorityStatusLocked} busy={cancelCase.isPending} onCancel={openCancel} lvlLock={lvlWriteOnly} />
     {pendingPriority !== undefined ? createPortal(<div className="dci-dlgw" data-testid="dci-xfer-wrap" data-nodnd="true">
       <div className="dci-dlg" role="alertdialog" aria-modal="true" aria-labelledby="dci-xfer-t" data-testid="dci-xfer-dialog">
         <h2 id="dci-xfer-t">تغییر اولویت</h2>
@@ -519,7 +525,7 @@ function FileCard({ m, userId, wizard }: { m: DciBoard; userId: number | undefin
 function LeftCol({ m, cp }: { m: DciBoard; cp?: { userId: number | undefined; wizard: { open: boolean; onOpen: (mode: "new" | "edit", startStep?: WizStep) => void; onClose: () => void } } }) {
   // credit-panel v1: the left column holds the full case (first-call + site fields); credit moved to the middle column.
   if (cp) return <section className="dci-col dci-left dci-left-file" aria-label="پرونده‌ی مشتری" data-testid="dci-left">
-    <FileCard m={m} userId={cp.userId} wizard={cp.wizard} />
+    <LevelLock on={dciWriteOnly(m)} testId="dci-file-locked"><FileCard m={m} userId={cp.userId} wizard={cp.wizard} /></LevelLock>
   </section>;
   return <section className="dci-col dci-left" aria-label="اعتبارسنجی فوری" data-testid="dci-left">
     <div className="dci-block" data-testid="dci-credit">
