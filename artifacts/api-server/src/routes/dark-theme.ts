@@ -1,13 +1,26 @@
-/** t1069 «تم تیره»: GET /dark-theme/me → { enabled } (flag.dark_theme_v1, OFF by default). Signed-in staff only. */
-import { Router, type IRouter } from "express";
-import { requireAuth } from "../lib/auth";
-import { DARK_THEME_FLAG, darkThemeOn } from "../lib/dark-theme";
+/**
+ * t1069 «تم تیره» (flag.dark_theme_v1, OFF by default; signed-in staff only)
+ *   GET /dark-theme/me    → { enabled, flag, pref|null }   (OFF → { enabled:false }, no pref, nothing read)
+ *   PUT /dark-theme/pref  → { pref }  body { pref: "light"|"dark"|"system" }   (OFF → 404, nothing written)
+ */
+import { Router, type IRouter, type Request, type Response } from "express";
+import { requireAuth, type AuthUser } from "../lib/auth";
+import { DARK_THEME_FLAG, darkThemeOn, getThemePref, isThemePref, setThemePref } from "../lib/dark-theme";
 
 const router: IRouter = Router();
+const uid = (res: Response) => Number((res.locals.authUser as AuthUser).id);
 
-router.get("/dark-theme/me", requireAuth, (_req, res) => {
+router.get("/dark-theme/me", requireAuth, (_req: Request, res: Response) => {
   res.setHeader("Cache-Control", "no-store");
-  res.json({ enabled: darkThemeOn(), flag: DARK_THEME_FLAG });
+  const enabled = darkThemeOn();
+  res.json(enabled ? { enabled, flag: DARK_THEME_FLAG, pref: getThemePref(uid(res))?.pref ?? null } : { enabled, flag: DARK_THEME_FLAG });
+});
+
+router.put("/dark-theme/pref", requireAuth, (req: Request, res: Response) => {
+  if (!darkThemeOn()) { res.status(404).json({ error: "not_found" }); return; }
+  const pref = (req.body as { pref?: unknown } | undefined)?.pref;
+  if (!isThemePref(pref)) { res.status(400).json({ error: "bad_pref", message: "مقدار نمای برنامه درست نیست." }); return; }
+  res.json(setThemePref(uid(res), pref));
 });
 
 export default router;

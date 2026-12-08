@@ -94,8 +94,8 @@ const fmt = (rgb, a) => (a >= 0.999 ? toHex(rgb) : `rgba(${rgb.map((v) => Math.r
 
 /* ---------- dark palette & role mapping ---------- */
 export const PAL = {
-  card: 0.215,        // OKLab L of the card surface (#151B33-ish)
-  liftedSurface: toHexRgb('#222B4B'), // worst-case raised surface text must still pass AA on
+  card: toLch(toHexRgb('#182040'))[0],        // OKLab L of the card surface #182040 (Armita r1: one step above #151B33)
+  liftedSurface: toHexRgb('#263052'), // worst-case raised layer (#1E2647 / #263052): text must still pass AA on it
   minText: 4.6,
 };
 function toHexRgb(h) { return fromHexStr(h).rgb; }
@@ -109,7 +109,7 @@ function mapBg(c) {
   // translucent overlays (opaque-ish ones, alpha ≥ .9, go through the normal surface mapping below, alpha kept)
   if (c.a < 0.9) {
     if (L < 0.45 && c.a <= 0.14) return { rgb: [1, 1, 1], a: Math.min(0.2, c.a * 1.6), keep: true }; // dark hover tint → light veil
-    if (L > 0.9) return { rgb: fromLch([0.215, 0.03, BASE_HUE]), a: c.a, keep: false };            // white veil → surface veil
+    if (L > 0.9) return { rgb: fromLch([PAL.card, 0.03, BASE_HUE]), a: c.a, keep: false };            // white veil → surface veil
     return { ...c, keep: true };
   }
   if (L < 0.3) return { ...c, keep: true };                       // navy / ink fills (sidebar, hero, tooltips)
@@ -155,7 +155,8 @@ const MAPPERS = { bg: mapBg, fg: mapFg, border: mapBorder, shadow: mapShadow };
 /* ---------- handwritten token overrides (role → colour) ---------- */
 const TOKEN_OVERRIDE = {
   'nf-surface': { bg: '#0D1224' },
-  'nf-surface-2': { bg: '#1A2140' },
+  'nf-surface-2': { bg: '#1E2647' },
+  'nf-brand-50': { bg: '#222C58' },
   'paper': { bg: '#0D1224' },
   'nf-ink': { fg: '#E8ECF8', bg: '#2A3560' },
   'nf-ink-soft': { fg: '#BCC5DC', bg: '#34406E' },

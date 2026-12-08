@@ -4,26 +4,26 @@ html[data-theme="dark"] {
   /* shadcn / Tailwind tokens (HSL triplets) — navy surfaces, brand blue primary, gold accent */
   --background: 225 47% 9%;
   --foreground: 223 50% 94%;
-  --border: 226 28% 24%;
+  --border: 227 34% 26%;
   --input: 226 26% 32%;
-  --card: 227 41% 15%;
+  --card: 228 45% 17%;
   --card-foreground: 223 50% 94%;
-  --card-border: 226 28% 24%;
-  --popover: 227 41% 17%;
+  --card-border: 227 34% 26%;
+  --popover: 228 41% 20%;
   --popover-foreground: 223 50% 94%;
   --popover-border: 226 28% 28%;
   --primary: 232 52% 52%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 227 33% 21%;
+  --secondary: 226 37% 24%;
   --secondary-foreground: 223 50% 94%;
-  --muted: 227 33% 19%;
+  --muted: 228 41% 20%;
   --muted-foreground: 223 28% 72%;
   --accent: 39 84% 61%;
   --accent-foreground: 223 42% 14%;
   --destructive: 0 72% 62%;
   --destructive-foreground: 0 0% 100%;
   --ring: 39 84% 61%;
-  --sidebar: 228 55% 7%;
+  --sidebar: 228 56% 7%;
   --sidebar-border: 228 30% 17%;
   --elevate-1: rgba(255, 255, 255, 0.05);
   --elevate-2: rgba(255, 255, 255, 0.1);
@@ -42,8 +42,8 @@ html[data-theme="dark"] :focus-visible { outline-color: #A9B5FF; }
 
 /* Tailwind palette utilities that are hard-coded in TSX (light values) */
 html[data-theme="dark"] .bg-white { background-color: hsl(var(--card)); }
-html[data-theme="dark"] .bg-slate-50, html[data-theme="dark"] .bg-gray-50 { background-color: #1A2140; }
-html[data-theme="dark"] .bg-gray-100 { background-color: #202845; }
+html[data-theme="dark"] .bg-slate-50, html[data-theme="dark"] .bg-gray-50 { background-color: #1E2647; }
+html[data-theme="dark"] .bg-gray-100 { background-color: #263052; }
 html[data-theme="dark"] .bg-red-50 { background-color: #2A181B; }
 html[data-theme="dark"] .bg-amber-50 { background-color: #2A200E; }
 html[data-theme="dark"] .bg-teal-100 { background-color: #0F2B29; }
@@ -62,12 +62,47 @@ html[data-theme="dark"] .border-amber-200 { border-color: #5A4515; }
 html[data-theme="dark"] img:not([src$=".svg"]):not([data-nodim]) { filter: brightness(.92); }
 
 /* logo: the navy wordmark is invisible on the dark top bar → white */
-html[data-theme="dark"] img[src*="nafiss-financial-logo"] { filter: brightness(0) invert(1); opacity: .95; }
+html[data-theme="dark"] img[src*="nafiss-financial-logo"], html[data-theme="dark"] img[src*="nafiss-logo"], html[data-theme="dark"] img.logo, html[data-theme="dark"] .fdv1 .logo, html[data-theme="dark"] .ss-brand img, html[data-theme="dark"] .app-sidebar img[src*="logo"], html[data-theme="dark"] .app-topbar img[src*="logo"] { filter: brightness(0) invert(1) !important; opacity: 1 !important; }
 
 /* charts (recharts): axis labels, grid, tooltips */
 html[data-theme="dark"] .recharts-text, html[data-theme="dark"] .recharts-cartesian-axis-tick-value, html[data-theme="dark"] .recharts-legend-item-text { fill: #9DA9C6 !important; color: #9DA9C6 !important; }
 html[data-theme="dark"] .recharts-cartesian-grid line, html[data-theme="dark"] .recharts-cartesian-axis-line, html[data-theme="dark"] .recharts-polar-grid-concentric-polygon { stroke: #2C3659; }
-html[data-theme="dark"] .recharts-tooltip-wrapper .recharts-default-tooltip { background-color: #1B2340 !important; border-color: #2C3659 !important; }
+html[data-theme="dark"] .recharts-tooltip-wrapper .recharts-default-tooltip { background-color: #1E2647 !important; border-color: #2C3659 !important; }
 
 /* kanban cards carry a user-chosen (light) priority colour in --board-tint: tint the dark card with it instead */
-html[data-theme="dark"] .board-card[style*="--board-tint"] { background-color: color-mix(in srgb, var(--board-tint) 22%, #151B33) !important; }
+html[data-theme="dark"] .board-card[style*="--board-tint"] { background-color: color-mix(in srgb, var(--board-tint) 22%, #182040) !important; }
+
+/* ---- Armita r1 (ae425b4 review) ---- */
+/* sidebar: the palette's deepest navy instead of the bright brand blue (desktop sidebar, social-hub side nav, phone drawer) */
+html[data-theme="dark"] .app-sidebar, html[data-theme="dark"] .mobile-nav-drawer, html[data-theme="dark"] .side-nav, html[data-theme="dark"] .app-sidebar .side-nav { background: #080C1C !important; border-color: #1A2140 !important; }
+html[data-theme="dark"] .app-sidebar .side-link:hover { background: #151B33; }
+
+/* dashboard «توزیع اولویت پیگیری»: series = link colour + gold, grid = #2C3659 */
+html[data-theme="dark"] .bar-chart { border-bottom-color: #2C3659; background-image: repeating-linear-gradient(to top, transparent 0, transparent 39px, rgba(44, 54, 89, .9) 39px, rgba(44, 54, 89, .9) 40px); }
+html[data-theme="dark"] .bar { background: #A9B5FF; }
+html[data-theme="dark"] .bar-wrap:nth-child(2n) .bar { background: #E9B85C; }
+html[data-theme="dark"] .bar-num, html[data-theme="dark"] .bar-label { color: #BCC5DC; }
+/* recharts line charts (sales report): the series colours come from CSS variables with the light colours as fallback */
+html[data-theme="dark"] { --chart-s1: #A9B5FF; --chart-s2: #E9B85C; --chart-grid: #2C3659; }
+html[data-theme="dark"] .recharts-cartesian-grid line, html[data-theme="dark"] .recharts-cartesian-grid-horizontal line, html[data-theme="dark"] .recharts-cartesian-grid-vertical line { stroke: #2C3659 !important; }
+html[data-theme="dark"] .recharts-legend-item-text { color: #BCC5DC !important; }
+
+/* social hub «ربات‌های قدیمی» table */
+html[data-theme="dark"] .sh-sw i { background: #3A4570; }
+html[data-theme="dark"] .sh-sw i:after { background: #BCC5DC; box-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+html[data-theme="dark"] .sh-sw.on i { background: #4256BE; }
+html[data-theme="dark"] .sh-sw.on i:after { background: #fff; }
+html[data-theme="dark"] .sh-prog { background: #2C3659; }
+html[data-theme="dark"] .sh-prog i { background: #A9B5FF; }
+html[data-theme="dark"] .sh-off, html[data-theme="dark"] .sh-sw:disabled, html[data-theme="dark"] .sh-rd:disabled { opacity: 1; }
+html[data-theme="dark"] .sh-btn:disabled, html[data-theme="dark"] .sh-btn[aria-disabled='true'] { opacity: 1; color: #8F9BB9; background: transparent; border-color: #3A4570; }
+html[data-theme="dark"] .sh-btn.pri:disabled, html[data-theme="dark"] .sh-btn.pri[aria-disabled='true'] { background: #263052; }
+html[data-theme="dark"] .sh-sw:disabled i { background: #2C3659; }
+
+/* dashboard stat cards: decorative corner arcs at 5% */
+html[data-theme="dark"] .metric-card::after { opacity: .05; }
+/* light banners / images: 1px #2C3659 outline so they don't float on the dark surface */
+html[data-theme="dark"] img:not([src$=".svg"]):not([src*="logo"]):not([data-nodim]) { outline: 1px solid #2C3659; outline-offset: -1px; }
+/* progress / funnel bars (social-hub per-bot meter, sales-report funnel): #2C3659 track, link-colour fill */
+html[data-theme="dark"] .sh-bar, html[data-theme="dark"] .tsr-fun .tr { background: #2C3659; }
+html[data-theme="dark"] .sh-bar i, html[data-theme="dark"] .tsr-fun .tr i { background: #A9B5FF; }

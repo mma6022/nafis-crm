@@ -46,5 +46,33 @@ assert.equal((await (await me(cookie)).json()).enabled, true);
 assert.equal(r.headers.get("cache-control"), "no-store");
 setFlag("0");
 assert.equal((await (await me(cookie)).json()).enabled, false, "turning it off takes effect on the next request");
+
+// ---- per-user preference (additive table, only while ON) ----
+const put = async (c, body) => fetch(`${base}/api/dark-theme/pref`, { method: "PUT", headers: { "content-type": "application/json", ...(c ? { cookie: c } : {}) }, body: JSON.stringify(body) });
+const hasTable = () => m.queryRow("SELECT name FROM sqlite_master WHERE type='table' AND name='user_theme_prefs'") !== undefined;
+setFlag("0");
+assert.equal(hasTable(), false, "OFF so far: no table");
+assert.equal((await put(cookie, { pref: "dark" })).status, 404, "OFF: PUT is 404");
+assert.equal(hasTable(), false, "OFF: PUT creates nothing");
+assert.equal("pref" in (await (await me(cookie)).json()), false, "OFF: me carries no pref");
+setFlag("1");
+assert.equal((await put(null, { pref: "dark" })).status, 401, "PUT needs a signed-in user");
+assert.equal((await (await me(cookie)).json()).pref, null, "ON, nothing saved: pref is null");
+assert.equal(hasTable(), false, "reading never creates the table");
+for (const bad of [{}, { pref: "" }, { pref: "blue" }, { pref: 1 }, { pref: null }]) assert.equal((await put(cookie, bad)).status, 400, `bad pref ${JSON.stringify(bad)}`);
+assert.equal(hasTable(), false, "bad input creates nothing");
+r = await put(cookie, { pref: "dark" }); assert.equal(r.status, 200); assert.equal((await r.json()).pref, "dark");
+assert.equal((await (await me(cookie)).json()).pref, "dark");
+assert.equal((await put(cookie, { pref: "light" })).status, 200);
+assert.equal((await (await me(cookie)).json()).pref, "light", "last write wins");
+assert.equal(m.queryRows("SELECT 1 FROM user_theme_prefs WHERE user_id=?", [uid]).length, 1, "one row per user");
+// another user does not see it
+const uid2 = Number(execute("INSERT INTO users(username,password_hash,full_name,role,active,created_at) VALUES(?,?,?,?,1,?)", ["fx-dt2-" + process.pid, "x", "fx2", "salesperson", now]));
+const cookie2 = (await fetch(`${base}/login/${uid2}`, { method: "POST" })).headers.get("set-cookie").split(";")[0];
+assert.equal((await (await me(cookie2)).json()).pref, null, "preferences are per user");
+assert.equal((await put(cookie2, { pref: "system" })).status, 200);
+assert.equal((await (await me(cookie)).json()).pref, "light", "other user's write does not touch mine");
+setFlag("0");
+assert.equal("pref" in (await (await me(cookie)).json()), false, "turning OFF hides the saved pref again");
 console.log("t1069 dark-theme api fixture ok");
 server.close(); fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(out, { force: true }); process.exit(0);
