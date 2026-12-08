@@ -25,6 +25,13 @@ ok("mark unread: blue-dot flag on, counted once; unmark reverses; already-unread
   d = bbChatsMarkedUnread(d, 2, false); assert.equal(d.chats[1].markedUnread, false); assert.equal(d.counts.unread, 1);
   d = bbChatsMarkedUnread(list(), 1, true); assert.equal(d.counts.unread, 1);
 });
+ok("shared mark: carries who set it (name for the tooltip); clearing drops it", () => {
+  const l = bbChatsMarkedUnread(list(), 1, true, "کاظمی"); const r = l.chats.find((c) => c.id === 1);
+  assert.equal(r.markedUnread, true); assert.equal(r.markedBy, "کاظمی");
+  const off = bbChatsMarkedUnread(l, 1, false); assert.equal(off.chats.find((c) => c.id === 1).markedBy, null);
+  const ib = src("../src/features/bale-bot/BaleBotInbox.tsx"); assert.match(ib, /علامت خوانده‌نشده\$\{c\.markedBy \? ` توسط \$\{c\.markedBy\}`/);
+});
+
 ok("merged entry: opening any of its bot rows clears the entry (unread + mark)", () => {
   const d = bbChatsMarkedRead(bbChatsMarkedUnread(list(), 1, true), 9);
   assert.equal(d.chats[0].unread, 0); assert.equal(d.chats[0].markedUnread, false); assert.equal(d.counts.unread, 0);

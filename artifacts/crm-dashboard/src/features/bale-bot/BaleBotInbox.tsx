@@ -16,7 +16,7 @@ import { handleBaleComposerEnter } from './composer-enter';
 // t1049 «ثبت به‌عنوان مدرک» (flag.bale_doc_tagging_v1, OFF → me.docTagging absent → no request, nothing renders)
 import { DocPanel, DocPanelSheet, DocStrip, DocTagSheet, DocTagUnder, jumpToMessage, useDocTags } from './DocTagging';
 import { bbChatAfterCursor, hasBbChatPending, mergeBbChatAfter } from './merge-bb-chat-after';
-import { markBbChatReadLocal, markBbChatUnreadLocal } from './mark-bb-chat-read';
+import { markBbChatReadLocal, markBbChatUnreadLocal, syncMeUnreadFromList } from './mark-bb-chat-read';
 import { inboxPath, mergeStickyChats, readInboxPrefs, stickyBag, writeInboxPrefs, type InboxFilter, type InboxPrefs } from './inbox-prefs';
 import { BaleTagFilter, BaleTagSummary, BaleChatTags, TagChips, tagQuery, type TagFilterState } from '@/features/consult-tags';
 import { CustomerNameEdit } from '@/features/customer-name-edit/CustomerNameEdit';
@@ -88,7 +88,7 @@ function Inbox({ me }: { me: BbMe }) {
   const sel = params.id ? Number(params.id) : null;
   const [, nav] = useLocation();
   const qc = useQueryClient();
-  const { toast, node: toastNode } = useToast();
+  const { toast, node: toastNode, on: toastOn } = useToast();
   const [prefs, setPrefs] = useState<InboxPrefs>(() => readInboxPrefs());
   const { filter, q, expert, star, tags: tagFilter } = prefs;
   const patchPrefs = (fn: (p: InboxPrefs) => InboxPrefs) => setPrefs((p) => { const n = fn(p); writeInboxPrefs(n); return n; });
@@ -156,6 +156,8 @@ function Inbox({ me }: { me: BbMe }) {
   }, [sel, qc]);
   // t1029: the moment a chat opens, drop the red/unread row style locally. The GET marks it read for everyone; other viewers see it on the next list poll.
   useEffect(() => { if (sel != null) markBbChatReadLocal(qc, sel); }, [sel, qc]);
+  // t1068: the bottom-bar badge and the «خوانده‌نشده» chip are one number: whenever the (all-experts) list changes, copy its counter.
+  useEffect(() => { if (listQ.data && !expert) syncMeUnreadFromList(qc); }, [listQ.data, expert, qc]);
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['bb-chats'] }); void qc.invalidateQueries({ queryKey: ['bb-chat', sel] }); void qc.invalidateQueries({ queryKey: ['bale-bot-me'] }); };
   const chat = chatQ.data?.chat ?? null;
   // Keep a just-read (or otherwise dropped) chat visible in the current filter until the expert changes it, so the row does not jump away.
@@ -190,15 +192,15 @@ function Inbox({ me }: { me: BbMe }) {
     reload: () => { void qc.invalidateQueries({ queryKey: ['bws-ctx'] }); refresh(); } } : BW_OFF;
   // t1068 «علامت خوانده‌نشده»: the viewer's own reminder. Marking the open chat closes it (opening it again clears the mark).
   const markUnread = async (id: number, on: boolean) => {
-    markBbChatUnreadLocal(qc, id, on);
+    if (on) markBbChatUnreadLocal(qc, id, true); else markBbChatReadLocal(qc, id);
     if (on && (sel === id || chat?.bots?.some((b) => b.id === id))) nav(inboxPath(null, prefs));
     try { await bbFetch(`/bale-bot/chats/${id}/${on ? 'mark-unread' : 'mark-read'}`, { body: {} }); toast(on ? 'علامت خوانده‌نشده خورد' : 'علامت خوانده‌نشده برداشته شد'); }
-    catch (e) { markBbChatUnreadLocal(qc, id, !on); err(e); }
+    catch (e) { err(e); }
     void qc.invalidateQueries({ queryKey: ['bb-chats'] }); void qc.invalidateQueries({ queryKey: ['bale-bot-me'] });
   };
   const askContact = async () => { if (!chat) return; try { await bbFetch(`/bale-bot/chats/${chat.id}/request-contact`, { body: {} }); toast('درخواست شماره فرستاده شد'); refresh(); } catch (e) { err(e); } };
 
-  return <BwInboxCtx.Provider value={bw}><div className={`bbt${me.contactFeature ? " bc-on" : ""}${me.customerBot?.any ? " cb-on" : ""}${me.quickReplies ? " qr11" : ""}${ws ? ` bw-on bw-t-${sel != null && chat ? bwTab : 'chat'}` : ""}${fh ? ' bw-fh' : ''}`} dir="rtl" data-testid="bale-bot-inbox">
+  return <BwInboxCtx.Provider value={bw}><div className={`bbt${toastOn ? " has-toast" : ""}${me.contactFeature ? " bc-on" : ""}${me.customerBot?.any ? " cb-on" : ""}${me.quickReplies ? " qr11" : ""}${ws ? ` bw-on bw-t-${sel != null && chat ? bwTab : 'chat'}` : ""}${fh ? ' bw-fh' : ''}`} dir="rtl" data-testid="bale-bot-inbox">
     {/* the floating «گزارش خطا» launcher sat on the bubbles of an open chat on phones; the top-bar bug icon stays */}
     <style>{'@media (max-width:1023px){body:has(.bbt .pg.chv) .diag-floating{display:none!important}}'}</style>
     <main className={`pg bbpg${mob === 'chat' ? ' chv' : ''}`}>
@@ -243,11 +245,18 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
     return () => { document.removeEventListener('mousedown', h); document.removeEventListener('touchstart', h); document.removeEventListener('keydown', k); };
   }, [rowMenu]);
   const press = useRef<{ t: ReturnType<typeof setTimeout> | null; fired: boolean }>({ t: null, fired: false });
+  // t1068 (Armita): after «برگشت» the row that was open gets a soft navy highlight for ~1.5 s, then it fades (CSS animation; phone only).
+  const prevSel = useRef<number | null>(sel); const [flash, setFlash] = useState<number | null>(null);
+  useEffect(() => {
+    const was = prevSel.current; prevSel.current = sel;
+    if (sel != null || was == null) return;
+    setFlash(was); const h = setTimeout(() => setFlash(null), 1600); return () => clearTimeout(h);
+  }, [sel]);
   // t1068: keep the list where the expert left it. Desktop: the list stays mounted (lib/page-key). Phone: the list is hidden while a
   // chat is open (display:none drops scrollTop), so remember the scroller's position and put it back when the list shows again.
   const secRef = useRef<HTMLElement>(null);
   const saved = useRef<{ cls: string; top: number } | null>(null);
-  const onScrollCap = (e: React.UIEvent<HTMLElement>) => { const t = e.target as HTMLElement; if (t && t !== secRef.current && (t.classList.contains('bfh-lbody') || t.classList.contains('cvl'))) saved.current = { cls: t.classList.contains('bfh-lbody') ? 'bfh-lbody' : 'cvl', top: t.scrollTop }; };
+  const onScrollCap = (e: React.UIEvent<HTMLElement>) => { const t = e.target as HTMLElement; if (t && t.offsetParent !== null && t !== secRef.current && (t.classList.contains('bfh-lbody') || t.classList.contains('cvl'))) saved.current = { cls: t.classList.contains('bfh-lbody') ? 'bfh-lbody' : 'cvl', top: t.scrollTop }; };
   useLayoutEffect(() => {
     const sv = saved.current; const sec = secRef.current; if (!sv || !sec || sec.offsetParent === null) return;
     const el = sec.querySelector<HTMLElement>(`.${sv.cls}`); if (el && Math.abs(el.scrollTop - sv.top) > 1) el.scrollTop = sv.top;
@@ -308,18 +317,18 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
         const showCid = !!c.customer && !c.pendingTypedPhone;
         const pvBody = c.listTag ? c.listTag : <>{c.lastByManager ? 'مدیر: ' : c.lastOut ? 'شما: ' : ''}{pvKind ? <I n={PREV_IC[pvKind]} /> : null}{c.customerBot?.handoff && !c.customerBot.handoff.claimedBy ? 'واگذاری از پاسخ خودکار' : c.customerBot?.filing ? (c.customerBot.filing.stepLine.replace(/\d+/g, (d: string) => fa(d))) : (me.contactFeature && c.lastPreview && !pvKind ? faPhoneString(c.lastPreview) : faChatPreview(c.lastPreview))}</>;
         const isSel = sel != null && (c.id === sel || !!c.bots?.some((x) => x.id === sel));
-        const counted = c.unread > 0 || !!c.markedUnread;
+        const isRead = c.unread > 0 || !!c.markedUnread; // «علامت خوانده‌شده» is offered on any unread row
         const open = (e?: React.MouseEvent) => { if (press.current.fired) { press.current.fired = false; e?.preventDefault(); return; } setRowMenu(null); nav(inboxPath(c.id)); };
         const startPress = () => { press.current.fired = false; if (press.current.t) clearTimeout(press.current.t); press.current.t = setTimeout(() => { press.current.fired = true; setRowMenu(c.id); }, 550); };
         const endPress = () => { if (press.current.t) { clearTimeout(press.current.t); press.current.t = null; } };
-        return <li key={c.id} className={`cv-r${counted ? ' un' : ''}${c.markedUnread ? ' mu' : ''}${isSel ? ' sel' : ''}`} aria-current={isSel ? true : undefined} onClick={(e) => open(e)}
+        return <li key={c.id} className={`cv-r${c.unread > 0 ? ' un' : ''}${c.markedUnread ? ' mu' : ''}${isSel ? ' sel' : ''}${flash === c.id ? ' flash' : ''}`} aria-current={isSel ? true : undefined} onClick={(e) => open(e)}
           onContextMenu={(e) => { e.preventDefault(); setRowMenu(c.id); }} onTouchStart={startPress} onTouchEnd={endPress} onTouchMove={endPress} data-testid={`bb-row-${c.id}`}>
-          <a className="cv-hit" href={`#${c.id}`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(e); }} aria-label={`گفتگو با ${c.name}${c.unread ? `، ${fa(c.unread)} پیام خوانده‌نشده` : ''}${c.markedUnread ? '، علامت خوانده‌نشده' : ''}${c.bots ? `، در ${fa(c.bots.length)} ربات` : ''}`} />
+          <a className="cv-hit" href={`#${c.id}`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(e); }} aria-label={`گفتگو با ${c.name}${c.unread ? `، ${fa(c.unread)} پیام خوانده‌نشده` : ''}${c.markedUnread ? `، علامت خوانده‌نشده${c.markedBy ? ` توسط ${c.markedBy}` : ''}` : ''}${c.bots ? `، در ${fa(c.bots.length)} ربات` : ''}`} />
           <Ava name={c.name} seed={c.id} /><span className="nmr"><Nm name={c.name} />{showCid ? <Cid id={c.customer!.id} toast={toast} /> : null}{c.stars ? <StarMark n={c.stars} small /> : null}</span><span className="tm">{bbListTime(c.lastAt)}</span>
-          <span className={fh ? 'pv pvf' : 'pv'}>{fh ? <span className="pt">{pvBody}</span> : pvBody}{fh ? <FhRowLabels labels={tags} expert={expertName} isManager={me.view === 'all'} /> : null}</span>{c.unread ? <span className="ub" aria-hidden="true">{fa(c.unread)}</span> : c.markedUnread ? <span className="mud" aria-hidden="true" title="علامت خوانده‌نشده" data-testid="bb-mu-dot" /> : null}
+          <span className={fh ? 'pv pvf' : 'pv'}>{fh ? <span className="pt">{pvBody}</span> : pvBody}{fh ? <FhRowLabels labels={tags} expert={expertName} isManager={me.view === 'all'} /> : null}</span>{c.markedUnread ? <span className="mud" aria-hidden="true" title={`علامت خوانده‌نشده${c.markedBy ? ` توسط ${c.markedBy}` : ''}`} data-testid="bb-mu-dot" /> : c.unread ? <span className="ub" aria-hidden="true">{fa(c.unread)}</span> : null}
           <button type="button" className="cv-rmb" aria-label={`کارهای گفتگو با ${c.name}`} aria-haspopup="menu" aria-expanded={rowMenu === c.id} onClick={(e) => { e.stopPropagation(); setRowMenu(rowMenu === c.id ? null : c.id); }} data-testid={`bb-row-menu-${c.id}`}><I n="more" /></button>
           {rowMenu === c.id ? <div className="cv-rm" role="menu" aria-label="کارهای گفتگو" onClick={(e) => e.stopPropagation()}>
-            {c.markedUnread ? <button type="button" role="menuitem" onClick={() => { setRowMenu(null); onMark(c.id, false); }} data-testid="bb-unmark"><I n="check" />برداشتن علامت خوانده‌نشده</button>
+            {isRead ? <button type="button" role="menuitem" onClick={() => { setRowMenu(null); onMark(c.id, false); }} data-testid="bb-unmark"><I n="check" />علامت خوانده‌شده</button>
               : <button type="button" role="menuitem" onClick={() => { setRowMenu(null); onMark(c.id, true); }} data-testid="bb-mark-unread"><I n="dot" />علامت خوانده‌نشده</button>}
           </div> : null}
           {c.bots ? <span className="cv-bots" title={c.bots.map((x) => x.label).join('، ')} data-testid="bb-row-bots"><I n="bot" />{fa(c.bots.length)} ربات</span> : null}
@@ -327,7 +336,7 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
           {c.tags?.length ? <span className="ct-root ct-row-chips"><TagChips tags={c.tags} max={2} /></span> : null}
           {me.contactFeature && otherFile(c) && (c.customer?.phone || c.customer?.canOpen) ? <div className="bc-row-more">{c.customer!.phone ? <Ph phone={c.customer!.phone} toast={toast} /> : null}{c.customer!.canOpen ? <Link className="btn gh sm" href={`/customers/${c.customer!.id}`} onClick={(e) => e.stopPropagation()}><I n="file" />مشاهده‌ی پرونده</Link> : null}{c.customer!.expert ? <span className="bc-own">مسئول: {c.customer!.expert}</span> : null}</div> : null}</li>; })}</ul>
       : <div className="lempty"><b>گفتگویی پیدا نشد</b></div>}
-    {data && data.counts.all ? <p className="lfoot"><I n="clock" />{fh ? 'فقط پیام‌هایی که به ربات داده می‌شود در این فهرست است.' : 'فقط پیام‌هایی که به ربات داده می‌شود؛ پیام‌های شخصی بله این‌جا نیست.'}</p> : null}
+    {data && data.counts.all ? <p className="lfoot"><I n="clock" />فقط گفتگوهای ربات‌های بله این‌جا هستند.</p> : null}
     </div>
   </section>;
 }
@@ -452,6 +461,8 @@ function CustPane({ me, chat, toast, err, refresh, onAsk, onSearch, onLead, onMa
 
 function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onSearch, onLead, onDelete, back, wiz, setWiz, onMark }: { me: BbMe; chat: BbChat; messages: BbMessage[]; hasMore?: boolean; toast: (t: string) => void; err: (e: unknown) => void; refresh: () => void; onAsk: () => void; onSearch: () => void; onLead: () => void; onDelete: (m: BbMessage) => void; back: () => void; wiz: boolean; setWiz: (v: boolean) => void; onMark: () => void }) {
   const [menu, setMenu] = useState<number | null>(null);
+  const [botsOpen, setBotsOpen] = useState(false); const [extraOpen, setExtraOpen] = useState(false); // t1068 phone: bots chip popover, tags + documents row
+  useEffect(() => { setBotsOpen(false); setExtraOpen(false); }, [chat.id]);
   const dt = useDocTags(chat.id, !!me.docTagging).data;
   const [tagMsg, setTagMsg] = useState<BbMessage | null>(null);
   const [docSheet, setDocSheet] = useState(false);
@@ -523,9 +534,10 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
     : <p>{chat.username ? <Uname u={chat.username} /> : 'بدون نام کاربری'}{(me.view === 'all' || !chat.mine) && chat.expert.name ? `، کارشناس: ${chat.expert.name}` : ''}</p>;
   return <section className="pane ch" aria-label={`گفتگو با ${chat.name}`}>
     <div className="chh"><button className="ib bkb" type="button" onClick={back} aria-label="برگشت به گفتگوها"><I n="next" /></button><Ava name={chat.name} seed={chat.id} />
-      <div className="t"><div className="nmr"><Nm name={chat.name} />{chat.customer && !chat.pendingTypedPhone ? <Cid id={chat.customer.id} toast={toast} /> : null}</div>{sub}<BwHead chatId={chat.id} toast={toast} /></div><button type="button" className="bb-mub" onClick={onMark} aria-label="علامت خوانده‌نشده و بستن گفتگو" title="علامت خوانده‌نشده؛ گفتگو بسته می‌شود و در فهرست با نقطه‌ی آبی می‌ماند" data-testid="bb-head-mark-unread"><span className="mud" aria-hidden="true" /><span>خوانده‌نشده</span></button>{bw.fh && bwc ? <HeadMenu chatId={chat.id} onWallet={() => bw.setWallet(true)} /> : null}</div>
-    {multiBot ? <div className="bbots" role="note" data-testid="bb-head-bots"><I n="bot" /><span>این مشتری در {fa(chat.bots!.length)} ربات پیام داده و همه یک‌جا نشان داده می‌شود:</span>{chat.bots!.map((b) => <span key={b.id} className={`chip${b.id === chat.id ? ' on' : ''}`}>{b.label}</span>)}</div> : null}
-    {(chat.tags?.length || chat.canEditTags) ? <BaleChatTags chatId={chat.id} tags={chat.tags} canEdit={chat.canEditTags} onChanged={refresh} /> : null}
+      <div className="t"><div className="nmr"><Nm name={chat.name} />{chat.customer && !chat.pendingTypedPhone ? <Cid id={chat.customer.id} toast={toast} /> : null}{multiBot ? <button type="button" className="bb-bchip" aria-expanded={botsOpen} aria-haspopup="true" onClick={() => setBotsOpen(!botsOpen)} data-testid="bb-bots-chip"><I n="bot" />{fa(chat.bots!.length)} ربات<I n="down" /></button> : null}</div>{multiBot && botsOpen ? <div className="bb-bpop" role="note" data-testid="bb-bots-pop">{chat.bots!.map((b) => <span key={b.id} className={`chip${b.id === chat.id ? ' on' : ''}`}>{b.id === chat.id ? 'پاسخ از: ' : ''}{b.label}</span>)}</div> : null}{sub}<BwHead chatId={chat.id} toast={toast} /></div><button type="button" className="bb-mub bb-mub-d" onClick={onMark} aria-label="علامت خوانده‌نشده و بستن گفتگو" title="علامت خوانده‌نشده برای همه‌ی کسانی که این گفتگو را می‌بینند؛ گفتگو بسته می‌شود و در فهرست با نقطه‌ی آبی می‌ماند" data-testid="bb-head-mark-unread"><span className="mud" aria-hidden="true" /><span>علامت خوانده‌نشده</span></button>{bw.fh && bwc ? <HeadMenu chatId={chat.id} onWallet={() => bw.setWallet(true)} /> : null}</div>
+    {multiBot ? <div className="bbots" role="note" data-testid="bb-head-bots"><I n="bot" /><b>{fa(chat.bots!.length)} ربات:</b>{chat.bots!.map((b) => <span key={b.id} className={`chip${b.id === chat.id ? ' on' : ''}`}>{b.id === chat.id ? 'پاسخ از: ' : ''}{b.label}</span>)}</div> : null}
+    <div className="bb-xrow">{(chat.tags?.length || chat.canEditTags || dt) ? <button type="button" className="bb-extra-t" aria-expanded={extraOpen} onClick={() => setExtraOpen(!extraOpen)} data-testid="bb-extra-toggle">برچسب‌ها و مدارک مشتری<I n="down" /></button> : null}<button type="button" className="bb-mub bb-mub-m" onClick={onMark} aria-label="علامت خوانده‌نشده و بستن گفتگو" title="علامت خوانده‌نشده برای همه‌ی کسانی که این گفتگو را می‌بینند؛ گفتگو بسته می‌شود و در فهرست با نقطه‌ی آبی می‌ماند" data-testid="bb-head-mark-unread-m"><span className="mud" aria-hidden="true" /><span>علامت خوانده‌نشده</span></button></div>
+        <div className={`bb-extra${extraOpen ? ' open' : ''}`}>{(chat.tags?.length || chat.canEditTags) ? <BaleChatTags chatId={chat.id} tags={chat.tags} canEdit={chat.canEditTags} onChanged={refresh} /> : null}</div>
     {(() => { const cb = chat.customerBot; const hasCb = !!(cb && !cb.restricted && (cb.handoff || cb.filing || (cb.tasks && cb.tasks.length)));
       const hasSr = !!(chat.signReminder?.enabled && chat.signReminder.state !== 'no_contract' && chat.signReminder.state !== 'hidden');
       if (hasCb || hasSr) return <CustomerBotBits chat={chat} toast={toast} refresh={refresh} err={err} where="meta" />;
@@ -535,7 +547,7 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
         : <CStrip chat={chat} toast={toast} onAsk={onAsk} onSearch={onSearch} onLead={onLead} />;
     })()}
     {chat.contactFeature && wiz && chat.canManualEnter ? <ManualWiz chat={chat} toast={toast} err={err} refresh={refresh} close={() => setWiz(false)} /> : null}
-    {dt ? <DocStrip dt={dt} onOpen={() => setDocSheet(true)} /> : null}
+    {dt ? <div className={`bb-extra${extraOpen ? ' open' : ''}`}><DocStrip dt={dt} onOpen={() => setDocSheet(true)} /></div> : null}
     {chat.notices.map((n) => <div key={n.id} className="ntc" role="status"><I n="bell" /><span>{noticeText(n.kind, n.actor, n.at, chat)}</span><button className="btn lk sm" type="button" onClick={() => seen(n.id)}>باشه</button></div>)}
     <div className="th" role="log" aria-label="پیام‌ها">{items}<CustomerBotBits chat={chat} toast={toast} where="thread" /><div ref={thRef} /></div>
     <Composer me={me} chat={chat} reply={reply} edit={edit} clear={() => { setReply(null); setEdit(null); }} toast={toast} err={err} refresh={refresh} />
@@ -699,7 +711,7 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
     <input ref={pick} type="file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { const k = kindRef.current === 'document' && /^video\//.test(f.type) ? 'video' : kindRef.current === 'document' && /^image\//.test(f.type) ? 'photo' : kindRef.current; setFile({ f, kind: k }); setPop(null); } }} />
     {rec ? <p className="recm"><b>{fd((recB / 1048576).toFixed(1)).replace('.', '٫')} از {fa(L.voiceBytes / 1048576)} مگابایت</b>؛ اگر بیشتر شود، به‌صورت فایل صوتی فرستاده می‌شود.</p>
       : n >= warn ? <p className="cnt" role="status">{fd(n)} از {fd(L.textMax)} نویسه</p>
-      : me.view === 'all' ? <p className="czh"><I n="lock" />مشتری پیام را از ربات {chat.expert.name} می‌بیند؛ برچسب نام شما فقط در CRM است.</p> : null}
+      : me.view === 'all' ? <p className="czh"><I n="lock" />مشتری پیام را از {chat.bots?.find((b) => b.id === chat.id)?.label ?? `ربات ${chat.expert.name}`} می‌بیند<span className="czh-x">؛ برچسب نام شما فقط در CRM است.</span></p> : null}
   </div>;
 }
 

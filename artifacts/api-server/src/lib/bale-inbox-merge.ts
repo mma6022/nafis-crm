@@ -17,10 +17,14 @@ import { crmDb, execute, executeChanges, queryRows } from "./crm-db";
 type KeyRow = { id: number; chat_id: string; customer_id: number | null };
 
 let marksReady = false;
+/** t1068: the «خوانده‌نشده» mark is SHARED per chat row (everyone who can see the chat sees it); we keep who set it and when. */
 export function ensureBbMarksSchema(): void {
   if (marksReady) return;
+  const cols = queryRows<{ name: string }>("PRAGMA table_info(bale_bot_chat_marks)").map(c => c.name);
+  // The first (never released) draft was per user: user_id + chat_row. Only scratch data was ever in it; rebuild it as per-chat.
+  if (cols.includes("user_id")) crmDb.exec("DROP TABLE bale_bot_chat_marks");
   crmDb.exec(`CREATE TABLE IF NOT EXISTS bale_bot_chat_marks(
-    user_id INTEGER NOT NULL, chat_row INTEGER NOT NULL, marked_at TEXT NOT NULL, PRIMARY KEY(user_id, chat_row))`);
+    chat_row INTEGER NOT NULL PRIMARY KEY, marked_by INTEGER, marked_at TEXT NOT NULL)`);
   marksReady = true;
 }
 
@@ -69,25 +73,25 @@ export function bbGroupRows<T extends { id: number }>(ordered: T[], keys: Map<nu
   return out;
 }
 
-export function bbMarksOf(userId: number, rowIds: number[]): Set<number> {
+export type BbMark = { by: number | null; at: string };
+export function bbMarksOf(rowIds: number[]): Map<number, BbMark> {
   ensureBbMarksSchema();
-  if (!rowIds.length) return new Set();
-  const out = new Set<number>();
+  const out = new Map<number, BbMark>();
   for (let i = 0; i < rowIds.length; i += 400) {
     const part = rowIds.slice(i, i + 400);
-    for (const r of queryRows<{ chat_row: number }>(`SELECT chat_row FROM bale_bot_chat_marks WHERE user_id=? AND chat_row IN (${part.map(() => "?").join(",")})`, [userId, ...part])) out.add(Number(r.chat_row));
+    for (const r of queryRows<{ chat_row: number; marked_by: number | null; marked_at: string }>(`SELECT chat_row, marked_by, marked_at FROM bale_bot_chat_marks WHERE chat_row IN (${part.map(() => "?").join(",")})`, part)) out.set(Number(r.chat_row), { by: r.marked_by, at: r.marked_at });
   }
   return out;
 }
 export function bbMark(userId: number, rowIds: number[]): void {
   ensureBbMarksSchema();
   const at = new Date().toISOString();
-  for (const id of rowIds) execute("INSERT OR REPLACE INTO bale_bot_chat_marks(user_id, chat_row, marked_at) VALUES(?,?,?)", [userId, id, at]);
+  for (const id of rowIds) execute("INSERT OR REPLACE INTO bale_bot_chat_marks(chat_row, marked_by, marked_at) VALUES(?,?,?)", [id, userId, at]);
 }
-export function bbUnmark(userId: number, rowIds: number[]): number {
+export function bbUnmark(rowIds: number[]): number {
   ensureBbMarksSchema();
   if (!rowIds.length) return 0;
-  return executeChanges(`DELETE FROM bale_bot_chat_marks WHERE user_id=? AND chat_row IN (${rowIds.map(() => "?").join(",")})`, [userId, ...rowIds]);
+  return executeChanges(`DELETE FROM bale_bot_chat_marks WHERE chat_row IN (${rowIds.map(() => "?").join(",")})`, rowIds);
 }
 
 /** Label of the bot a part of the thread came through: «ربات نفیس وام» for the shared bot, else «ربات <owner name>». */
