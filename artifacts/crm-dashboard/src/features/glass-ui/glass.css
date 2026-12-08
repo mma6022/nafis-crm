@@ -241,3 +241,27 @@ html[data-theme='dark'] .glass-ui .app-main > .topbar .ss-date { background: rgb
 .gl-sheet-tools .ic-launch.ic-launch-top .ic-top-btn { width: 44px; height: 44px; }
 /* the old rule hides floating launchers while a drawer/overlay is open; the docked top-bar / sheet chat button is not floating */
 body:has(.glass-ui) .ic-launch.ic-launch-top { visibility: visible !important; pointer-events: auto !important; }
+
+/* ===== r4 (Armita) ===== */
+/* r4-1: dark theme — the inline «کارشناس فروش» select in the customers table took --nf-ink (#0B1450 navy) on the dark row
+ * (contrast 1.08:1). Primary text #E8ECF8 → 13.4:1 (disabled, opacity .7 → 7.3:1). */
+html[data-theme='dark'] .csx-table select.csx-isel[data-testid^='select-inline-salesperson'] { color: #E8ECF8; }
+html[data-theme='dark'] .csx-table select.csx-isel[data-testid^='select-inline-salesperson'] option { color: #E8ECF8; background-color: #1C2232; }
+
+/* r4 optional: dark theme — «اولویت ۱» select: dim green tint (~18%) with light text instead of the bright light-green fill. */
+html[data-theme='dark'] .csx-table select.csx-isel[data-testid^='select-inline-priority'][data-p='1'] { background-color: rgba(34, 197, 94, .18) !important; color: #D9FBE3; }
+html[data-theme='dark'] .csx-table select.csx-isel[data-testid^='select-inline-priority'][data-p='1'] option { color: #E8ECF8; background-color: #1C2232; }
+
+/* r4 optional: glass sidebar — fade at the bottom of the scrollable menu so a cut-off group («مدیریت») reads as «more below».
+ * Mask on the scroll container (its background is transparent, so only the items fade). Scroll-driven: the fade is gone once the
+ * list is scrolled to its end. Browsers without scroll-driven animations show no fade. */
+@property --gl-fade-stop { syntax: "<percentage>"; inherits: false; initial-value: 100%; }
+@supports (animation-timeline: scroll()) {
+  .glass-ui .gl-side > .gl-nav, .glass-ui .gl-side > .gl-rail {
+    --gl-fade-stop: 86%;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 var(--gl-fade-stop), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0, #000 var(--gl-fade-stop), transparent 100%);
+    animation: gl-fade-out linear both; animation-timeline: scroll(self block); animation-range: calc(100% - 28px) 100%;
+  }
+  @keyframes gl-fade-out { to { --gl-fade-stop: 100%; } }
+}
