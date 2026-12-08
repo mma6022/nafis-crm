@@ -37,7 +37,7 @@ const isDoc = (id: AnyId): id is SectionId => id !== 'audit' && id !== 'discipli
 /** t1000: «کنترل پنل CRM» is the first section of every version (manual close/open + auto-close, live and audited, no draft). */
 const PANEL_SEC: [AnyId, string] = ['panel', 'کنترل پنل CRM'];
 export type SectionProps<K extends SectionId> = {
-  st: SmcState; doc: Docs[K]; docs: Docs; set: (next: Docs[K], changes?: number) => void; saveNow: () => Promise<void>;
+  st: SmcState; doc: Docs[K]; docs: Docs; set: (next: Docs[K], changes?: number) => void; saveNow: () => Promise<void>; toast?: (msg: string) => void;
 };
 type Confirm = { sections: SectionId[]; rows: { section: SectionId; lines: string[]; errors: { message: string }[] }[]; conflict?: string; busy?: boolean; error?: string };
 
@@ -201,7 +201,7 @@ function Console({ st, m, bs, be, roles }: { st: SmcState; m: MergeState | null;
 
   const dirty = SECTION_IDS.filter((s) => changesOf(s) > 0);
   const toggle = (id: string) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const props = <K extends SectionId>(s: K): SectionProps<K> => ({ st, doc: docOf(s), docs, set: (n, a) => set(s, n, a), saveNow: () => flush([s]) });
+  const props = <K extends SectionId>(s: K): SectionProps<K> => ({ st, doc: docOf(s), docs, set: (n, a) => set(s, n, a), saveNow: () => flush([s]), toast: (msg) => { setToast(msg); setUndoId(null); } });
   const body: Record<AnyId, () => ReactElement> = {
     panel: () => <PanelSection onToast={(msg, aid) => { setToast(msg); setUndoId(aid ?? null); }} />,
     teams: () => <TeamsSection {...props('teams')} />, daily: () => <DailySection {...props('daily')} />, access: () => <AccessSection {...props('access')} />,

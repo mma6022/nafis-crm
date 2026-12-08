@@ -214,7 +214,9 @@ router.post("/page-access/pages/:key/grants", requireAuth, (req, res): void => {
       const sc = p.scope && (scope || rawWrite || rawLevel) ? scopeInfo(p, Number(u.id)) : null;
       if (sc && p.scope) {
         const view = (scope ?? sc.level) as Scope;
-        const write = capWriteLevel(view, rawWrite ?? sc.writeLevel);
+        let write = capWriteLevel(view, rawWrite ?? sc.writeLevel);
+        // «فقط خواندن» on a team|all reach is the same as write reach «own» (stored that way; the level is dropped).
+        if (rawLevel === "read" && (write === "team" || write === "all")) write = "own";
         const lvl = effectiveAccessLevel(write, rawLevel ?? sc.accessLevel);
         c.scope = { resource: p.scope, before: sc.level, after: view, writeBefore: sc.writeLevel, writeAfter: write, levelBefore: sc.accessLevel, levelAfter: lvl };
         if (sc.level !== view || sc.writeLevel !== write || sc.accessLevel !== lvl) scopeSets.push({ expertId: sc.expertId, level: view, writeLevel: write, accessLevel: lvl });

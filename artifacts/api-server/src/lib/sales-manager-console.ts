@@ -153,9 +153,12 @@ export function normalizeAccessDoc(d: AccessDoc): AccessDoc {
     const customers = v?.customers;
     const loan_files = v?.loan_files;
     if (!customers || !loan_files) { policies[id] = v; continue; }
-    const cw = capWriteLevel(customers, v.customers_write), lw = capWriteLevel(loan_files, v.loan_files_write);
+    let cw = capWriteLevel(customers, v.customers_write), lw = capWriteLevel(loan_files, v.loan_files_write);
+    // t1068: a level «فقط خواندن» on a team|all write reach is the same as write reach «own»: store it that way and drop the level.
+    if (v.customers_level === "read" && (cw === "team" || cw === "all")) cw = "own";
+    if (v.loan_files_level === "read" && (lw === "team" || lw === "all")) lw = "own";
     const next: AccessPolicy = { customers, loan_files, customers_write: cw, loan_files_write: lw };
-    // t1068: a stored level only matters (and is only kept) while the write reach covers other people's cases; a legacy policy without one stays without one.
+    // a stored level only matters (and is only kept) while the write reach covers other people's cases; a legacy policy without one stays without one.
     if (isAccessLevel(v.customers_level) && (cw === "team" || cw === "all")) next.customers_level = v.customers_level;
     if (isAccessLevel(v.loan_files_level) && (lw === "team" || lw === "all")) next.loan_files_level = v.loan_files_level;
     policies[id] = next;
@@ -532,7 +535,7 @@ export function planChips(): { key: string; name: string }[] {
 
 /* ---------------- summaries (full Persian sentences for the history) ---------------- */
 export const LEVEL_FA: Record<Level, string> = { locked: "قفل", own: "فقط خودش", team: "تیمش", all: "همه" };
-export const WRITE_LEVEL_FA: Record<WriteLevel, string> = { none: "فقط مشاهده", own: "فقط خودش", team: "تیمش", all: "همه" };
+export const WRITE_LEVEL_FA: Record<WriteLevel, string> = { none: "هیچ‌کدام", own: "فقط خودش", team: "تیمش", all: "همه" };
 export const ACCESS_LEVEL_FA: Record<AccessLevel, string> = { read: "فقط خواندن", write: "نوشتن (یادداشت و ثبت)", edit: "ویرایش" };
 export const validFa = (v: Validity) => v.mode === "forever" ? "همیشه معتبر"
   : v.hours === 24 * 7 ? "یک هفته" : v.hours === 24 * 30 ? "یک ماه" : v.hours === 24 * 365 ? "یک سال"

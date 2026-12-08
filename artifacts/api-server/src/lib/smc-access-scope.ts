@@ -214,6 +214,7 @@ const WRITE_CLASS: { method: string; re: RegExp }[] = [
   { method: "POST", re: /^\/consult-tags\/customers\/\d+\/tags$/ },
   { method: "POST", re: /^\/consultation-ai\/(conversations|conversations\/\d+\/messages)$/ },
   { method: "POST", re: /^\/social-hub\/customers\/\d+\/send$/ },
+  { method: "POST", re: /^\/loan-applications\/\d+\/notes$/ },
 ];
 export function smcNeedFor(method: string, path: string): SmcAccessLevel | null {
   const m = method.toUpperCase();

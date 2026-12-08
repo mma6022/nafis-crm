@@ -1,3 +1,4 @@
+import { CaseLevelChip, LockedAction, LOCK_REASON_FIELDS, caseAccess } from '@/components/CaseLevelChip';
 import { ArrowUp, AlertCircle, ArrowRight, Check, ChevronLeft, Copy, FileText, Flag, Gauge, History, Layers, Lock, MessageSquarePlus, Pencil, Phone, PhoneCall, Plus, RefreshCw, ShieldCheck, Trash2, UserRound, Wallet, X } from 'lucide-react';
 import { CustomerCallHistory, VoipCallBox, useVcFastWaiting } from '@/features/voip-call/VoipCall';
 import { useVoipFirstFormOpen, useVoipFormRelease } from '@/features/voip-call/firstForm';
@@ -309,11 +310,14 @@ function CustomerDetailFull() {
   const can = (permission: string) => isAdmin || perms.includes(permission);
   // t997: server-computed per-file write right («دسترسی کارشناس‌ها» → ویرایش). Missing = today's behaviour.
   const fileCanEdit = (customer as { canEdit?: boolean } | undefined)?.canEdit !== false;
-  const canUpdate = can('customers.update') && fileCanEdit;
+  // t1068: at level «نوشتن» the expert may add notes / calls / reminders / messages but not change fields, status or documents.
+  const caseLvl = caseAccess(customer as { canEdit?: boolean; canEditFields?: boolean } | undefined);
+  const lvlWriteOnly = caseLvl.writeOnly;
+  const canUpdate = can('customers.update') && fileCanEdit && !lvlWriteOnly;
   const canCallsCreate = can('calls.create') && fileCanEdit;
-  const canConsult = can('consultations.create') && fileCanEdit;
+  const canConsult = can('consultations.create') && fileCanEdit && !lvlWriteOnly;
   const canLoansView = can('loan_applications.view');
-  const canNewLoan = can('loan_applications.create') && fileCanEdit;
+  const canNewLoan = can('loan_applications.create') && fileCanEdit && !lvlWriteOnly;
   const walletRole = ['admin', 'salesperson', 'registrar'].includes(role);
   const userId = session.data?.user.id;
   const baleOn = baleChatVisible(session.data?.user as { id?: number; role?: string; salespersonId?: number | null } | undefined);
@@ -618,9 +622,9 @@ function CustomerDetailFull() {
           <CustomerNameEdit customerId={customer.id} name={customer.name} firstName={(customer as any).firstName} lastName={(customer as any).lastName}
             toast={setToast} rowClassName="nmr ed-view csx-nmr"
             onSaved={() => { void customerQuery.refetch(); void queryClient.invalidateQueries({ queryKey: getListCustomersQueryKey() }); }}>
-            <h2 id="customer-hero-name" className="kzs-wrap"><CustomerName id={customer.id} name={customer.name} nameTestId="text-customer-name" badgeTestId="text-customer-id" /><KazemiSourceChip source={kazemiSourceOf(customer)} testId="chip-kazemi-source" />{!fileCanEdit ? <span className="csx-tag" data-testid="badge-customer-view-only" title="این پرونده برای شما فقط مشاهده است">فقط مشاهده</span> : null}{baleOn ? <BaleLinkBadge customerId={customer.id} /> : null}</h2>
+            <h2 id="customer-hero-name" className="kzs-wrap"><CustomerName id={customer.id} name={customer.name} nameTestId="text-customer-name" badgeTestId="text-customer-id" /><KazemiSourceChip source={kazemiSourceOf(customer)} testId="chip-kazemi-source" />{baleOn ? <BaleLinkBadge customerId={customer.id} /> : null}</h2>
           </CustomerNameEdit>
-          <div className="sub">کارشناس: {handoff ? handoff.closerName : customer.salespersonName || 'بدون تخصیص'}</div>
+          <div className="sub">کارشناس: {handoff ? handoff.closerName : customer.salespersonName || 'بدون تخصیص'}{!fileCanEdit ? <CaseLevelChip mode="read" testId="badge-customer-view-only" /> : lvlWriteOnly ? <CaseLevelChip mode="write" /> : null}</div>
         </div>
       </div>
       <div className="csx-chips" style={{ gap: 6 }}>
@@ -690,6 +694,7 @@ function CustomerDetailFull() {
       <div className="csx-chips" role="radiogroup" aria-label="اولویت">{[1, 2, 3, null].map((value) => <button key={String(value)} type="button" className="csx-chip" role="radio" aria-checked={(customer.priority ?? null) === value} data-p={value ?? undefined} disabled={update.isPending} onClick={() => (customer.priority ?? null) !== value && quickUpdate({ priority: value })} data-testid={`chip-priority-${value ?? 'none'}`}>{value ? `اولویت ${faNum(value)}` : 'بدون اولویت'}</button>)}</div>
       {quickError ? <div className="csx-note bad" role="alert"><AlertCircle size={18} /><p>{quickError}</p></div> : null}
     </> : <div className="csx-chips" style={{ gap: 6 }}><StatusPill status={customer.status} /><PriorityLabel value={customer.priority} />{customer.isUrgent ? <span className="csx-tag warn">فوری</span> : null}</div>}
+    {lvlWriteOnly && fileCanEdit && can('customers.update') ? <LockedAction label="تغییر وضعیت و اولویت" reason={LOCK_REASON_FIELDS} testId="locked-customer-status" /> : null}
     {isAdmin ? <form className="csx-fld" onSubmit={reassignSalesperson} data-testid="panel-customer-salesperson-assignment" style={{ display: 'grid', gap: 8 }}>
       <label className="lbl" htmlFor="customer-salesperson-reassignment">کارشناس فروش</label>
       <select id="customer-salesperson-reassignment" className="csx-inp" value={salespersonSelection} onChange={(event) => { setSalespersonSelection(event.target.value); setSalespersonError(''); }} disabled={salespersons.isLoading || salespersons.isError || update.isPending} data-testid="select-customer-salesperson-reassignment" aria-describedby="sp-hint">
@@ -870,7 +875,7 @@ function CustomerDetailFull() {
       : walletQuery.isError ? <div className="csx-note bad" role="alert"><AlertCircle size={18} /><p>دریافت کیف پول ممکن نشد. دوباره تلاش کنید.</p></div>
       : walletQuery.data && <>
         <div className="bal"><div><span>موجودی نقدی</span><b>{toman(walletQuery.data.cash.balanceToman)}</b> <small>تومان</small></div><div><span>اعتبار تسهیلات</span><b>{toman(walletQuery.data.credit.balanceToman)}</b> <small>تومان</small></div></div>
-        {fileCanEdit ? <div className="csx-fld" style={{ display: 'grid', gap: 8 }}>
+        {fileCanEdit && !lvlWriteOnly ? <div className="csx-fld" style={{ display: 'grid', gap: 8 }}>
           <label className="lbl" htmlFor="wallet-cash-amount">مبلغ شارژ نقدی (تومان)</label>
           <input id="wallet-cash-amount" className="csx-inp" type="number" min="1" inputMode="numeric" value={cashAmount} onChange={e => setCashAmount(e.target.value)} placeholder="مبلغ به تومان" data-testid="input-wallet-cash-amount" />
           <div className="csx-two">
@@ -919,8 +924,8 @@ function CustomerDetailFull() {
     <LeadIntakePanel key={`li-${id}`} customerId={id} />
     {tsCard ? <div className="m-only">{tsCard}</div> : null}
     <div className="m-only"><DataAccuracyCard customerId={id} place="m" onSubmitted={refreshAfterAccuracy} /></div>
-    {!fileCanEdit && !readOnlyRole ? <div className="csx-note warn" data-testid="note-readonly-file"><Lock size={18} /><p>فقط مشاهده — مدیر فروش برای این پرونده به شما اجازهٔ ویرایش، تماس و یادداشت نداده است.</p></div> : null}
-    {readOnlyRole ? <div className="csx-note warn" data-testid="note-readonly-role"><Lock size={18} /><p>فقط مشاهده — ویرایش، تماس و کیف پول برای نقش شما فعال نیست.</p></div> : null}
+    {!fileCanEdit && !readOnlyRole ? <div className="csx-grey-line" data-testid="note-readonly-file"><Lock size={16} /><p style={{ margin: 0 }}>فقط خواندن — مدیر فروش برای این پرونده به شما اجازهٔ ثبت یادداشت، تماس و ویرایش نداده است.</p></div> : null}
+    {readOnlyRole ? <div className="csx-note warn" data-testid="note-readonly-role"><Lock size={18} /><p>فقط خواندن — ویرایش، تماس و کیف پول برای نقش شما فعال نیست.</p></div> : null}
     <nav className="csx-secnav m-only" aria-label="بخش‌های پرونده">{secs.map(([key, label, n]) => <a key={key} href={`#sec-${key}`} aria-current={activeSec === key ? 'true' : undefined} onClick={(event) => { event.preventDefault(); setActiveSec(key); document.getElementById(`sec-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>{label}{n != null ? <span className="n">{faNum(n)}</span> : null}</a>)}</nav>
     <div className="csx-dgrid">
       <div className="colA"><ConsultProfileCard customerId={customer.id} onEditFirstCall={canEditFirstCall ? openFcEdit : undefined} /><SiteAnswersBlock customerId={customer.id} />{firstCall ? <FirstCallSummaryCard fc={firstCall} editInfo={fcEditInfo.data} onEdit={canEditFirstCall ? openFcEdit : undefined} /> : null}<CsFileItems customerId={customer.id} />{infoSec}{loansSec}{callsSec}{baleOn ? <BaleChatSection customerId={customer.id} canEdit={fileCanEdit} /> : null}</div>

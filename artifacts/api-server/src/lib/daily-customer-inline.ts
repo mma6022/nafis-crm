@@ -18,7 +18,7 @@
  *   WHERE key = 'flag.daily_customer_inline_v1' OR key LIKE 'flag.daily_customer_inline_v1.user.%';
  */
 import type { AuthUser } from "./auth";
-import { smcCanViewCustomer, smcCanEditCustomer } from "./smc-access-scope";
+import { smcCanViewCustomer, smcCanEditCustomer, customerFileAccess } from "./smc-access-scope";
 import { crmDb, execute, queryRow, queryRows } from "./crm-db";
 import { dpToday } from "./daily-plan";
 import { callHistory, currentFileAnswers } from "./history-a";
@@ -611,6 +611,8 @@ export function dciBoard(user: AuthUser, customerId: number, task?: string | nul
   try { file = currentFileAnswers(customerId); } catch { /* no file answers */ }
   const first = !file.answers || file.firstCall == null;
   const canEdit = dciCanEdit(access);
+  // t1068: what the manager's grant allows here — «level» (read|write|edit) and whether fields / status / documents may be changed.
+  const fileLvl = customerFileAccess(user, customerId, "customers");
   const canPromote = access === "own" || dciIsManager(user);
   const canEditPriorityStatus = psFlagOn(user.id) && canPromote;
   const cases = dciCases(customerId, { includeCancelled: canEditPriorityStatus });
@@ -621,6 +623,8 @@ export function dciBoard(user: AuthUser, customerId: number, task?: string | nul
   return {
     access,
     canEdit,
+    level: fileLvl.level,
+    canEditFields: canEdit && fileLvl.canEditFields,
     hasExtension: dciHasExtension(user.id),
     canPromote,
     canEditPriorityStatus,
