@@ -1,4 +1,4 @@
-// t1063: «شناسایی خودکار از دفترچه» for the sales manager («مدیر فروش»), team-scoped. Mohammad: «آره، مدیر فروش فقط برای مشتری‌های تیم خودش اجرا کنه و بقیه دست سوپرادمین بمونه».
+// t1063: «شناسایی خودکار از دفترچه» for the sales manager («مدیر فروش»), lookup scoped to the customers of ALL enabled sales teams. Mohammad: «برای مشتری‌های هر دو تیم فروش اجرا کنه»; the rest stays super-admin only.
 // Real router on a scratch copy of a masked DB, in-process on a unix socket, contact-sync sidecar MOCKED (no network, no Bale, no messages).
 // Usage: T1063_FIXTURE_DB=/workspace/social-hub-send/run/sh.db NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1063-contact-sync-sales-manager-fixture.mjs
 import assert from "node:assert/strict";
@@ -90,6 +90,10 @@ try {
   const custOf = (sp) => Number(queryRow("SELECT id FROM customers WHERE salesperson_id=? AND merged_into_customer_id IS NULL AND phone LIKE '09%' ORDER BY id DESC LIMIT 1", [sp])?.id);
   const cTeam2 = custOf(team2[0]), cTeam1 = custOf(team1[0]);
   assert.ok(cTeam2 && cTeam1);
+  const cNoTeam = Number(queryRow("SELECT id FROM customers WHERE merged_into_customer_id IS NULL AND phone LIKE '09%' AND (salesperson_id IS NULL OR salesperson_id NOT IN (SELECT salesperson_id FROM sales_team_members)) ORDER BY id DESC LIMIT 1")?.id);
+  assert.ok(cNoTeam, "fixture needs a customer whose owner is in no team");
+  const inTeams = new Set([...team1, ...team2]);
+  const teamPhones = new Set(cs.csScopedPhoneIndex([...inTeams]).keys());
 
   const adminOnly = [
     ["PUT", "/social-hub/contact-sync/settings", { importEnabled: true, maxTotal: 0 }],
@@ -127,22 +131,29 @@ try {
     assert.notEqual(queryRow("SELECT value FROM call_queue_settings WHERE key='bale_contact_sync.import_enabled'")?.value, "1", "global import switch untouched");
   });
 
-  await ok("sales manager with no salesperson/team: status is read-only team view (no team), lookup → 403 no_team_scope", async () => {
+  await ok("sales manager WITHOUT a salesperson record: status = read-only view of both enabled teams (no account tail, no login)", async () => {
+    assert.equal(queryRow("SELECT salesperson_id FROM users WHERE id=5").salesperson_id, null);
     const s = await call("GET", "/social-hub/contact-sync", SM); assert.equal(s.status, 200, JSON.stringify(s.body));
-    assert.equal(s.body.viewer, "team"); assert.deepEqual(s.body.teams, []); assert.equal(s.body.canManageAccount, false);
+    assert.equal(s.body.viewer, "team"); assert.deepEqual(s.body.teams.map(t => t.id), [1, 2]); assert.equal(s.body.canManageAccount, false); assert.equal(s.body.canFullImport, false);
     assert.equal(s.body.account.connected, false); assert.equal(s.body.account.last4, null); assert.equal(s.body.login, null);
-    const r = await call("POST", "/social-hub/contact-sync/team-lookup", SM, {}); assert.equal(r.status, 403); assert.equal(r.body.error, "no_team_scope");
+    assert.equal(s.body.contacts.universe, teamPhones.size);
+    assert.ok(teamPhones.size <= cs.csPhoneIndex().size, "scope never exceeds all customers");
   });
 
-  // scratch only: give the sales manager a salesperson in team 2
-  execute("UPDATE users SET salesperson_id=? WHERE id=5", [team2[0]]);
-
-  await ok("sales manager (team 2): status shows own team, team-scoped counts only", async () => {
-    const s = await call("GET", "/social-hub/contact-sync", SM); assert.equal(s.status, 200);
-    assert.deepEqual(s.body.teams.map(t => t.id), [2]);
-    const idx = cs.csScopedPhoneIndex(team2); assert.equal(s.body.contacts.universe, idx.size);
-    const all = cs.csPhoneIndex().size; assert.ok(idx.size < all, "team universe smaller than all customers");
-    assert.equal(s.body.login, null); assert.equal(s.body.account.last4, null);
+  await ok("scope = owners of ALL enabled teams; a disabled team drops out; a customer with no team is never in scope", async () => {
+    assert.deepEqual(cs.csSalesManagerTeams().teamIds, [1, 2]);
+    const idx = cs.csScopedPhoneIndex(cs.csSalesManagerTeams().salespersonIds);
+    const np = (await import("../src/lib/bale-bot.ts")).normPhone(queryRow("SELECT phone FROM customers WHERE id=?", [cNoTeam]).phone);
+    const ownersOfNp = np ? (cs.csPhoneIndex().get(np) ?? []) : [];
+    const onlyNoTeamOwns = ownersOfNp.length > 0 && ownersOfNp.every(id => !inTeams.has(Number(queryRow("SELECT salesperson_id s FROM customers WHERE id=?", [id])?.s)));
+    if (onlyNoTeamOwns) assert.ok(!idx.has(np), "no-team customer phone must not be in scope");
+    execute("UPDATE sales_teams SET enabled=0 WHERE id=1");
+    try {
+      assert.deepEqual(cs.csSalesManagerTeams().teamIds, [2]);
+      assert.deepEqual(cs.csSalesManagerTeams().salespersonIds, [...team2].sort((a, b) => a - b));
+      const s = await call("GET", "/social-hub/contact-sync", SM); assert.deepEqual(s.body.teams.map(t => t.id), [2]);
+    } finally { execute("UPDATE sales_teams SET enabled=1 WHERE id=1"); }
+    assert.deepEqual(cs.csSalesManagerTeams().teamIds, [1, 2]);
   });
 
   await ok("sales manager: lookup while account not connected → 409 «وصل نیست؛ سوپرادمین باید وصل کند»", async () => {
@@ -159,33 +170,32 @@ try {
     assert.ok("universe" in s.body.contacts && "settings" in s.body && "importEnabled" in s.body.settings, "super-admin status keeps all fields");
   });
 
-  await ok("sales manager in scope: team lookup resolves ONLY team-2 phones", async () => {
+  await ok("sales manager: lookup resolves ONLY phones of customers in the enabled teams (both teams), nothing else", async () => {
     cs.csResetCaches();
-    const t2 = new Set(cs.csScopedPhoneIndex(team2).keys());
     const before = new Set(queryRows("SELECT phone FROM bale_contact_ids").map(r => r.phone));
     mock.resolved.length = 0;
     const r = await call("POST", "/social-hub/contact-sync/team-lookup", SM, {});
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.result.outcome, "imported"); assert.ok(r.body.result.asked > 0);
-    assert.ok(mock.resolved.length > 0);
-    for (const p of mock.resolved) assert.ok(t2.has(p), "resolved phone outside team 2");
-    const after = queryRows("SELECT phone FROM bale_contact_ids").map(r => r.phone).filter(p => !before.has(p));
-    for (const p of after) assert.ok(t2.has(p));
-    assert.equal(r.body.status.viewer, "team");
+    for (const p of mock.resolved) assert.ok(teamPhones.has(p), "resolved phone outside the enabled teams");
+    for (const p of queryRows("SELECT phone FROM bale_contact_ids").map(r => r.phone).filter(p => !before.has(p))) assert.ok(teamPhones.has(p));
+    assert.equal(r.body.status.viewer, "team"); assert.deepEqual(r.body.status.teams.map(t => t.id), [1, 2]);
   });
 
-  await ok("sales manager: explicit customerIds in own team OK; customer of another team → 403 out_of_team", async () => {
+  await ok("sales manager: customerIds from team 1 and team 2 OK; a customer with no team → 403 out_of_team (whole list refused)", async () => {
     execute("UPDATE bale_contact_sync_config SET last_batch_at=NULL");
-    let r = await call("POST", "/social-hub/contact-sync/team-lookup", SM, { customerIds: [cTeam1] });
+    let r = await call("POST", "/social-hub/contact-sync/team-lookup", SM, { customerIds: [cNoTeam] });
     assert.equal(r.status, 403); assert.equal(r.body.error, "out_of_team");
-    r = await call("POST", "/social-hub/contact-sync/team-lookup", SM, { customerIds: [cTeam2, cTeam1] });
+    r = await call("POST", "/social-hub/contact-sync/team-lookup", SM, { customerIds: [cTeam1, cNoTeam] });
     assert.equal(r.status, 403, "mixed list refused as a whole");
-    execute("UPDATE bale_contact_sync_config SET last_batch_at=NULL");
-    mock.resolved.length = 0;
-    r = await call("POST", "/social-hub/contact-sync/team-lookup", SM, { customerIds: [cTeam2] });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    const own = new Set([...cs.csScopedPhoneIndex(team2)].filter(([, ids]) => ids.includes(cTeam2)).map(([p]) => p));
-    for (const p of mock.resolved) assert.ok(own.has(p), "picked-customer lookup touched another customer's phone");
+    for (const cid of [cTeam1, cTeam2]) {
+      execute("UPDATE bale_contact_sync_config SET last_batch_at=NULL");
+      mock.resolved.length = 0;
+      r = await call("POST", "/social-hub/contact-sync/team-lookup", SM, { customerIds: [cid] });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      const own = new Set([...cs.csScopedPhoneIndex([...inTeams])].filter(([, ids]) => ids.includes(cid)).map(([p]) => p));
+      for (const p of mock.resolved) assert.ok(own.has(p), "picked-customer lookup touched another customer's phone");
+    }
   });
 
   await ok("super-admin unchanged: settings / full import switch / disconnect still work; team-lookup is not a super-admin path", async () => {

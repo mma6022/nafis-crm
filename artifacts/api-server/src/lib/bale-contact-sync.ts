@@ -522,17 +522,17 @@ export function csDismissSuggestion(userId: number, chatRow: number): void {
 }
 
 /* ---------------- t1063: «مدیر فروش» — team-scoped lookup (Mohammad: «مدیر فروش فقط برای مشتری‌های تیم خودش اجرا کنه و بقیه دست سوپرادمین بمونه») ----------
- * The sales manager may run the lookup (phone → Bale id) only for customers owned by members of their own team(s).
+ * The sales manager may run the lookup (phone → Bale id) only for customers owned by members of the enabled sales teams (all of them).
  * Account connect / login (number, OTP, 2FA) / disconnect / sidecar & import settings / full import / clear map / suggestions stay super-admin only.
  * Team membership comes from the multi-team tables (sales_team_members; read only, never ensured/seeded here). Sends nothing to anyone. */
 export type CsViewer = { kind: "super" } | { kind: "team"; teamIds: number[]; salespersonIds: number[] } | { kind: "none" };
 const tableThere = (name: string) => { try { return !!queryRow("SELECT 1 x FROM sqlite_master WHERE type='table' AND name=?", [name]); } catch { return false; } };
 
-/** Teams of a sales manager = the team(s) their salesperson record belongs to (sales_team_members). No salesperson → no team (fail closed). */
-export function csSalesManagerTeams(u: { salespersonId?: number | null } | null | undefined): { teamIds: number[]; salespersonIds: number[] } {
-  const sp = u?.salespersonId == null ? null : Number(u.salespersonId);
-  if (sp == null || !Number.isSafeInteger(sp) || sp <= 0 || !tableThere("sales_team_members")) return { teamIds: [], salespersonIds: [] };
-  const teamIds = queryRows<{ team_id: number }>("SELECT DISTINCT m.team_id FROM sales_team_members m JOIN sales_teams t ON t.id=m.team_id WHERE m.salesperson_id=? AND t.enabled=1 ORDER BY m.team_id", [sp]).map(r => Number(r.team_id));
+/** Scope of the sales manager's lookup (Mohammad 2026-12-08: «برای مشتری‌های هر دو تیم فروش اجرا کنه»): ALL enabled sales teams, i.e. the owners listed in
+ *  sales_team_members of every enabled team. Needs no salesperson record on the manager. Customers with no owner, or whose owner is in no team, are excluded. */
+export function csSalesManagerTeams(): { teamIds: number[]; salespersonIds: number[] } {
+  if (!tableThere("sales_team_members") || !tableThere("sales_teams")) return { teamIds: [], salespersonIds: [] };
+  const teamIds = queryRows<{ id: number }>("SELECT id FROM sales_teams WHERE enabled=1 ORDER BY id").map(r => Number(r.id));
   if (!teamIds.length) return { teamIds: [], salespersonIds: [] };
   const salespersonIds = queryRows<{ salesperson_id: number }>(`SELECT DISTINCT salesperson_id FROM sales_team_members WHERE team_id IN (${teamIds.map(() => "?").join(",")})`, teamIds)
     .map(r => Number(r.salesperson_id)).filter(n => Number.isSafeInteger(n) && n > 0);
@@ -624,12 +624,12 @@ export async function csTeamLookup(userId: number, salespersonIds: number[], cus
   } finally { ticking = false; }
 }
 
-/** Throws 403 out_of_team when any requested customer is missing or not owned by a member of the viewer's team(s). */
+/** Throws 403 out_of_team when any requested customer is missing or not owned by a member of an enabled sales team. */
 export function csAssertCustomersInScope(salespersonIds: number[], customerIds: number[]): void {
   for (const id of customerIds) {
     const row = queryRow<{ salesperson_id: number | null }>("SELECT salesperson_id FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [id]);
     if (!row || row.salesperson_id == null || !salespersonIds.includes(Number(row.salesperson_id))) {
-      throw new CsError("out_of_team", 403, "این مشتری در تیم شما نیست.");
+      throw new CsError("out_of_team", 403, "این مشتری در هیچ‌یک از تیم‌های فروش نیست.");
     }
   }
 }

@@ -172,21 +172,20 @@ function csRun(res: Response, fn: () => Promise<unknown> | unknown) {
   });
 }
 const csJson = express.json({ limit: "2kb" });
-/* t1063: the sales manager («مدیر فروش») may SEE the wizard and run the lookup for their own team(s) only. Everything else stays super-admin only (server-enforced). */
+/* t1063: the sales manager («مدیر فروش») may SEE the wizard and run the lookup for the customers of the enabled sales teams only. Everything else stays super-admin only (server-enforced). */
 const csCanSee = (u: AuthUser) => shIsSuperAdmin(u) || isSalesManagerUser(u);
 const csViewer = (_q: Request, res: Response, next: NextFunction) => { if (!csCanSee(me(res))) { fail(res, 403, "forbidden", "این بخش فقط برای مدیر سیستم و مدیر فروش است."); return; } next(); };
-const csTeamScope = (u: AuthUser) => csSalesManagerTeams(u);
+const csTeamScope = () => csSalesManagerTeams();
 router.get("/social-hub/contact-sync", requireAuth, user, hubOn, csViewer, csOn, (_q, res) => csRun(res, () => {
   if (shIsSuperAdmin(me(res))) return { ...csStatus(), viewer: "super", canManageAccount: true, canFullImport: true };
-  const t = csTeamScope(me(res));
+  const t = csTeamScope();
   return csTeamStatus(t.teamIds, t.salespersonIds);
 }));
 router.post("/social-hub/contact-sync/team-lookup", requireAuth, user, hubOn, csViewer, csOn, csJson, (req, res) => csRun(res, async () => {
   const u = me(res);
   let sps: number[]; let teams: number[];
   if (shIsSuperAdmin(u)) { sps = []; teams = []; throw new CsError("super_admin_use_import", 403, "برای مدیر سیستم از «واردکردن شماره‌ها» استفاده کنید."); }
-  ({ salespersonIds: sps, teamIds: teams } = csTeamScope(u));
-  if (!sps.length) throw new CsError("no_team_scope", 403, "تیمی برای این حساب مشخص نشده است.");
+  ({ salespersonIds: sps, teamIds: teams } = csTeamScope());
   const raw = req.body?.customerIds;
   let ids: number[] | undefined;
   if (raw !== undefined) {

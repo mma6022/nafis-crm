@@ -145,7 +145,7 @@ export function ContactSyncWizard({ onClose, toast, teamViewer = false }: { onCl
 }
 
 
-/* t1063: «مدیر فروش» view — read-only about the account; the only action is the lookup for their own team(s). */
+/* t1063: «مدیر فروش» view — read-only about the account; the only action is the lookup for the customers of the enabled sales teams. */
 type TeamStatus = {
   viewer: 'team'; account: { connected: boolean }; sidecarConfigured: boolean;
   teams: { id: number; name: string }[]; teamCustomers: number;
@@ -161,6 +161,7 @@ const OUTCOME_FA: Record<TeamResult['outcome'], string> = {
 function TeamLookupView({ st, busy, err, go, onClose }: { st: TeamStatus; busy: boolean; err: string; go: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; onClose: () => void }) {
   const connected = st.account.connected; const c = st.contacts;
   const noTeam = !st.teams.length;
+  const scopeText = st.teams.length === 2 ? 'هر دو تیم فروش' : `تیم‌های فروش (${st.teams.map((t) => t.name).join('، ')})`;
   const pct = c.universe ? Math.min(100, Math.round((c.imported / c.universe) * 100)) : 0;
   const [last, setLast] = useState<TeamResult | null>(null);
   const run = () => go(async () => {
@@ -169,7 +170,7 @@ function TeamLookupView({ st, busy, err, go, onClose }: { st: TeamStatus; busy: 
   });
   const canRun = connected && st.sidecarConfigured && !noTeam && c.remaining > 0;
   const foot = <>
-    {connected && !noTeam ? <button type="button" className="sh-btn pri" disabled={busy || !canRun} onClick={() => void run()} data-testid="sh-cs-team-run">اجرای شناسایی برای تیم خودم</button> : null}
+    {connected && !noTeam ? <button type="button" className="sh-btn pri" disabled={busy || !canRun} onClick={() => void run()} data-testid="sh-cs-team-run">اجرای شناسایی برای تیم‌های فروش</button> : null}
     <button type="button" className="sh-btn ghost" onClick={onClose}>بستن</button></>;
   return <Wizard title="شناسایی خودکار از دفترچه‌ی بله" short onClose={onClose} testId="sh-cs" foot={foot}>
     <div className="sh-stack sh-cs" data-testid="sh-cs-team-view">
@@ -177,18 +178,18 @@ function TeamLookupView({ st, busy, err, go, onClose }: { st: TeamStatus; busy: 
         <span className={`sh-chip ${connected ? 'ok' : 'bad'}`} data-testid="sh-cs-account">{connected ? 'حساب بله وصل است' : 'وصل نیست؛ سوپرادمین باید وصل کند'}</span>
         {st.teams.map((t) => <span key={t.id} className="sh-chip" data-testid={`sh-cs-team-${t.id}`}>{t.name}</span>)}
       </div>
-      {!connected ? <p className="sh-sub" style={{ margin: 0 }} data-testid="sh-cs-team-offline">حساب بلهٔ اختصاصی وصل نیست؛ سوپرادمین باید وصل کند. بعد از وصل شدن، می‌توانید شناسایی مشتری‌های تیم خودتان را اجرا کنید. وصل و قطع حساب، تنظیمات و واردکردن همهٔ شماره‌ها فقط دست سوپرادمین است.</p> : null}
-      {noTeam ? <p className="sh-err" role="alert" data-testid="sh-cs-team-none">تیمی برای این حساب مشخص نشده است؛ سوپرادمین باید تیم شما را مشخص کند.</p> : null}
+      {!connected ? <p className="sh-sub" style={{ margin: 0 }} data-testid="sh-cs-team-offline">حساب بلهٔ اختصاصی وصل نیست؛ سوپرادمین باید وصل کند. بعد از وصل شدن، می‌توانید شناسایی مشتری‌های تیم‌های فروش را اجرا کنید. وصل و قطع حساب، تنظیمات و واردکردن همهٔ شماره‌ها فقط دست سوپرادمین است.</p> : null}
+      {noTeam ? <p className="sh-err" role="alert" data-testid="sh-cs-team-none">هیچ تیم فروشِ فعالی تعریف نشده است.</p> : null}
       {connected && !noTeam ? <>
-        <p className="sh-sub" style={{ margin: 0 }} data-testid="sh-cs-team-intro">شناسایی فقط برای مشتری‌های تیم خودتان اجرا می‌شود. <b>هیچ پیامی برای مشتری فرستاده نمی‌شود.</b></p>
+        <p className="sh-sub" style={{ margin: 0 }} data-testid="sh-cs-team-intro">شناسایی برای مشتری‌های {scopeText} اجرا می‌شود (مشتری‌های بدون تیم کنار گذاشته می‌شوند). <b>هیچ پیامی برای مشتری فرستاده نمی‌شود.</b></p>
         <div className="sh-cs-progmeta" data-testid="sh-cs-progmeta"><span dir="rtl"><bdi>{fa(c.imported)}</bdi> از <bdi>{fa(c.universe)}</bdi> · <bdi>{fa(pct)}٪</bdi></span>
           <span className="eta">{c.remaining ? etaText(Math.min(c.remaining, st.settings.batchSize), st.settings.batchSize, st.settings.intervalS, { dailyCap: st.settings.dailyCap, importedToday: c.importedToday }) : 'تمام شده'}</span></div>
         <div className="sh-prog" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} data-testid="sh-cs-bar"><i style={{ width: `${pct}%` }} /></div>
         <div className="sh-row sh-wrap" data-testid="sh-cs-chips">
           <span className="sh-chip ok">در بله هست {fa(c.found)}</span><span className="sh-chip">در بله نیست {fa(c.notFound)}</span>
-          <span className="sh-chip">باقی‌ماندهٔ تیم {fa(c.remaining)}</span>
+          <span className="sh-chip">باقی‌مانده {fa(c.remaining)}</span>
           <span className="sh-chip">امروز {fa(c.importedToday)} از {fa(st.settings.dailyCap)}</span></div>
-        <p className="sh-sub" style={{ margin: 0 }}>هر بار تا {fa(st.settings.batchSize)} شماره از تیم شما بررسی می‌شود.{st.lastBatchAt ? ` آخرین دسته: ${faDateTime(st.lastBatchAt)}.` : ''}</p>
+        <p className="sh-sub" style={{ margin: 0 }}>هر بار تا {fa(st.settings.batchSize)} شماره بررسی می‌شود.{st.lastBatchAt ? ` آخرین دسته: ${faDateTime(st.lastBatchAt)}.` : ''}</p>
         {last ? <p className="sh-sub" style={{ margin: 0 }} data-testid="sh-cs-team-result">{last.outcome === 'imported' ? `${fa(last.asked)} شماره بررسی شد: ${fa(last.found)} در بله هست، ${fa(last.notFound)} در بله نیست.` : OUTCOME_FA[last.outcome]}</p> : null}
       </> : null}
       {err ? <p className="sh-err" role="alert" data-testid="sh-cs-err">{err}</p> : null}
