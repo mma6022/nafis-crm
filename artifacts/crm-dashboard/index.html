@@ -27,6 +27,11 @@
           if (!dark) return;
           var h = document.documentElement;
           h.setAttribute('data-theme', 'dark'); h.classList.add('dark'); h.style.colorScheme = 'dark'; h.style.backgroundColor = '#0D1224';
+          /* the dark stylesheet is a lazy chunk: keep the page on the dark canvas (nothing light can paint) until it is in; removed by the app, or after 4 s whatever happens */
+          var st = document.createElement('style'); st.id = 'nfdt-preboot';
+          st.textContent = 'html[data-theme="dark"] body{background:#0D1224!important}html[data-theme="dark"] #root{opacity:0}';
+          document.head.appendChild(st);
+          setTimeout(function () { var e = document.getElementById('nfdt-preboot'); if (e) e.remove(); }, 4000);
         } catch (e) {}
       })();
     </script>

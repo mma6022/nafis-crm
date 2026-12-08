@@ -184,10 +184,10 @@ export default function SalesReports() {
             <section className="tsr-sec" data-testid="section-trend"><header><h2>روند</h2>
               <div className="tsr-seg sm" role="group" aria-label="معیار روند"><button type="button" aria-pressed={metric === 'calls'} onClick={() => setMetric('calls')} data-testid="button-trend-calls">تماس</button><button type="button" aria-pressed={metric === 'money'} onClick={() => setMetric('money')} data-testid="button-trend-money">مبلغ واریز</button></div></header>
               <div style={{ width: '100%', height: 240 }} dir="ltr"><ResponsiveContainer><LineChart data={trend} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--nf-line)" /><XAxis dataKey="label" reversed tick={{ fontSize: 12 }} /><YAxis orientation="right" width={56} tick={{ fontSize: 12 }} tickFormatter={(v: number) => metric === 'money' ? short(v) : fa(v)} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid, var(--nf-line))" /><XAxis dataKey="label" reversed tick={{ fontSize: 12 }} /><YAxis orientation="right" width={56} tick={{ fontSize: 12 }} tickFormatter={(v: number) => metric === 'money' ? short(v) : fa(v)} />
                 <Tooltip formatter={(v: number) => (metric === 'money' ? `${toman(v)} تومان` : fa(v))} /><Legend />
-                <Line type="monotone" dataKey="cur" name="این بازه" stroke="var(--nf-brand-600)" strokeWidth={2.5} dot={false} isAnimationActive={false} />
-                <Line type="monotone" dataKey="prev" name="بازه‌ی قبل" stroke="var(--nf-ink-faint)" strokeDasharray="5 4" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="cur" name="این بازه" stroke="var(--chart-s1, var(--nf-brand-600))" strokeWidth={2.5} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="prev" name="بازه‌ی قبل" stroke="var(--chart-s2, var(--nf-ink-faint))" strokeDasharray="5 4" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
               </LineChart></ResponsiveContainer></div></section>
             <section className="tsr-sec" data-testid="section-funnel"><header><h2>قیف</h2></header><div className="tsr-fun">
               {r.funnel.map((s) => { const max = Math.max(1, r.funnel[0]?.current ?? 1); return <div className="tsr-fr" key={s.key}><span className="lb">{s.label}</span><span className="v">{fa(s.current)}<small>{s.ofPrevious == null ? '' : `${pct(s.ofPrevious)} از قبلی`}</small></span><span className="tr"><i style={{ width: `${Math.min(100, (s.current / max) * 100)}%` }} /></span></div>; })}

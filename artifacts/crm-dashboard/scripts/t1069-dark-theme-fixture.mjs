@@ -56,9 +56,24 @@ assert.doesNotMatch(body, /@import/);
 const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 const lum = (h) => { const n = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); return 0.2126 * lin(n[0]) + 0.7152 * lin(n[1]) + 0.0722 * lin(n[2]); };
 const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-const surfaces = ['#0D1224', '#151B33', '#222B4B'];
+const surfaces = ['#0D1224', '#182040', '#1E2647', '#263052']; // page, card, raised layers (Armita r1)
 for (const fg of ['#E8ECF8', '#BCC5DC', '#9DA9C6', '#8F9BB9', '#A9B5FF', '#E9B85C', '#5FD6A0', '#FF9AA5', '#F0B95A']) for (const bg of surfaces) assert.ok(cr(fg, bg) >= 4.5, `${fg} on ${bg} = ${cr(fg, bg).toFixed(2)}`);
 for (const [bg, fg] of [['#4256BE', '#FFFFFF'], ['#4966AF', '#FFFFFF'], ['#C0263D', '#FFFFFF'], ['#F2B84B', '#0D1224']]) assert.ok(cr(bg, fg) >= 4.5, `${fg} on ${bg}`);
+
+/* 5b) Armita r1: chart series / disabled labels / logo / sidebar / no-flash / account-synced preference */
+for (const fg of ['#A9B5FF', '#E9B85C']) for (const bg of surfaces) assert.ok(cr(fg, bg) >= 3, `chart series ${fg} on ${bg}`);
+for (const bg of surfaces) assert.ok(cr('#8F9BB9', bg) >= 3, `disabled label #8F9BB9 on ${bg}`);
+const manual = read('src/theme/dark-manual.css');
+for (const needle of ['#080C1C', '--chart-s1: #A9B5FF', '--chart-s2: #E9B85C', '--chart-grid: #2C3659', '.bar { background: #A9B5FF', '#3A4570', '#BCC5DC', '.sh-prog { background: #2C3659', 'color: #8F9BB9; background: transparent']) assert.ok(manual.includes(needle), `dark-manual.css has ${needle}`);
+assert.match(manual, /brightness\(0\) invert\(1\) !important; opacity: 1 !important/, 'logo is white in dark (wins over the generic image dim rule)');
+const sr = read('src/pages/SalesReports.tsx');
+assert.match(sr, /var\(--chart-s1, var\(--nf-brand-600\)\)/); assert.match(sr, /var\(--chart-grid, var\(--nf-line\)\)/); assert.match(sr, /var\(--chart-s2, var\(--nf-ink-faint\)\)/);
+const indexHtml = read('index.html');
+assert.match(indexHtml, /nfdt-preboot/, 'inline script keeps the page dark until the lazy dark css is in');
+assert.match(indexHtml, /nafis\.theme\.boot/);
+const boot = read('src/theme/DarkThemeBoot.tsx');
+assert.match(boot, /\/api\/dark-theme\/pref/, 'preference is saved on the account'); assert.match(boot, /serverPref/, 'server value wins once loaded');
+assert.match(read('src/theme/dark-theme.ts'), /dropPreboot/);
 
 /* 6) the header subtitle stays as is */
 const shell = read('src/components/CrmShell.tsx');
