@@ -187,6 +187,12 @@
    equal side gutters (16px) on every width. */
 .gauth .stage{grid-template-columns:minmax(0,1fr)}
 
+/* t1084 r2 (Armita, optional): light theme — the «نفیس وام» logo pill was the dark navy --brand (#101A42). Light gets a white
+   glass background, a light 1px border and navy text. Dark is unchanged. */
+.gauth[data-theme="light"] .brand{background:rgba(255,255,255,.78);border-color:rgba(36,54,154,.14);box-shadow:0 8px 24px rgba(18,27,63,.10),inset 0 1px 0 #fff;
+  -webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%)}
+.gauth[data-theme="light"] .word{color:#121B3F}
+
 /* t1084 r2 (Armita): on phones the six code boxes had fixed widths (6×46 + 5×8 = 316px) and overflowed the card's content
    area on narrow screens (360: row 22px from the screen edge while the phone field sits at 37px; 320: 2px). The row is now a
    6-column grid that fills the content width, same as the phone field; each box ≤ 52px, gap 8px, height unchanged (60px ≥ 44). */
