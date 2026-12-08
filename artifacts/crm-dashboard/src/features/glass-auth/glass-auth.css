@@ -165,5 +165,7 @@
 
 .gauth{position:relative;min-height:100vh;min-height:100dvh;isolation:isolate}
 .gauth .ob{direction:ltr}
+.gauth .field input,.gauth .field input:focus,.gauth .field input:focus-visible{background:none!important;box-shadow:none!important;border:0!important;outline:0!important;border-radius:0;padding:0}
+.gauth .field input:-webkit-autofill{-webkit-text-fill-color:var(--text);transition:background-color 9999s 0s}
 .gauth .ob[readonly]{cursor:default}
 .gauth .cta[aria-busy="true"]{opacity:.75;cursor:progress}
