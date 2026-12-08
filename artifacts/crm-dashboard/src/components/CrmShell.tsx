@@ -325,17 +325,22 @@ export function CrmShell({ children }: { children: ReactNode }) {
   
   // SALES-SHELL v2 (per-user flag.sales_shell_v2.user.<id>; ALL OFF by default): no sidebar, bottom dock / tab bar.
   const ssV2 = useSalesShellV2(user ? Number(user.id) : null, Boolean(user) && !panelMode);
-  const bnv2 = useBottomNavV2(user ? Number(user.id) : null, Boolean(user) && !panelMode && ssV2);
+  // t1082 «ظاهر شیشه‌ای» (flag.crm_glass_ui_v1, OFF by default → enabled:false → every glassOn branch below is skipped and the old UI renders unchanged).
+  const glassMe = useGlassMe(Boolean(user) && !panelMode).data;
+  const glassFlag = Boolean(glassMe?.enabled);
+  const bnv2 = useBottomNavV2(user ? Number(user.id) : null, Boolean(user) && !panelMode && ssV2 && !glassFlag);
   useEffect(() => {
-    if (!bnv2) return;
+    if (!bnv2 || glassFlag) return;
     const today = location === '/today' || location === '/';
     document.documentElement.toggleAttribute('data-ss-page-today', today);
     return () => document.documentElement.removeAttribute('data-ss-page-today');
-  }, [bnv2, location]);
+  }, [bnv2, glassFlag, location]);
   const mcOn = useMultiCaseStatus(Boolean(user) && !panelMode).data?.enabled === true;
   const mcSurface = mcOn && (/^\/customers\/\d+(?:\/|$)/.test(location) || (location === '/loan-applications' && /(?:^|[?&])new=1(?:&|$)/.test(typeof window !== 'undefined' ? window.location.search : '')));
   // Multi-case customer and wizard pages use the sales-shell header and dock. Other pages stay on the admin sidebar unless sales_shell_v2 is on.
-  const shellOn = ssV2 || mcSurface;
+  // t1082: while the glass flag is ON the glass shell replaces the sales-shell v2 dock too; the multi-case customer / wizard surfaces keep the sales shell (phase 2).
+  const glassOn = glassFlag && !mcSurface;
+  const shellOn = (ssV2 && !glassOn) || mcSurface;
   const ssMobile = useMediaQuery('(max-width: 1023px)');
   const ssBadges = useNavBadges(shellOn).data;
   useEffect(() => { if (!shellOn) return; document.documentElement.classList.add('ssv2-on'); return () => document.documentElement.classList.remove('ssv2-on'); }, [shellOn]);
@@ -394,9 +399,6 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const roleLayout = roleLayout0 && dpOnForMe ? { ...roleLayout0, main: roleLayout0.main.map((m) => (m.kind === 'link' && m.item.href === '/' && m.item.label === 'کارهای امروز من' ? { ...m, item: { ...m.item, label: 'نمای کلی' } } : m)) } : roleLayout0;
   // t1082 «ظاهر شیشه‌ای» (flag.crm_glass_ui_v1, OFF by default → glassMe.enabled false → everything below is skipped and the old UI renders).
   // Display only, AFTER the permission filter above: buildGlassMenu can only drop / re-order / re-group / re-label navItems.
-  const glassMe = useGlassMe(Boolean(user) && !panelMode).data;
-  const glassFlag = Boolean(glassMe?.enabled);
-  const glassOn = glassFlag && !shellOn; // the sales shell v2 / multi-case surfaces keep their own header + dock (phase 2)
   const glassRoleLabels: Record<string, string> = Object.fromEntries((roleLayout?.main ?? []).flatMap((m) => (m.kind === 'link' ? [[m.item.href, m.item.label] as [string, string]] : [])));
   const glassGroups = glassOn ? buildGlassMenu([...navItems, ...(glassMe?.menuAdmin ? [{ href: MENU_ADMIN_HREF, label: 'مدیریت منوها', icon: SlidersHorizontal } as NavItem] : [])], glassMe?.menu, glassRoleLabels) : [];
   useEffect(() => {

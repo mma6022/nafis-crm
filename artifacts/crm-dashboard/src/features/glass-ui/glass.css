@@ -159,3 +159,22 @@ html[data-theme='dark'] .gl-tabs { background: rgba(13,18,36,.72); border-color:
 @media (max-width: 980px) and (min-width: 641px) {
   .gl-side:not(.rail) { flex-basis: 248px; width: 248px; }
 }
+
+/* Beat the old sidebar's tablet / phone rules (index.css ≤980 / ≤640, nafis-theme.css) inside the glass surfaces. */
+.glass-ui .gl-side .side-link, .glass-ui .gl-sheet .side-link, .glass-ui .gl-flyout .side-link { justify-content: flex-start; padding: 0 12px 0 10px; min-height: 44px; }
+.glass-ui .gl-side .side-link > span, .glass-ui .gl-sheet .side-link > span, .glass-ui .gl-flyout .side-link > span { display: block; flex: 1 1 0; min-width: 0; max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.glass-ui .gl-side .side-link .side-badge, .glass-ui .gl-sheet .side-link .side-badge, .glass-ui .gl-flyout .side-link .side-badge { position: static; top: auto; inset-inline-end: auto; }
+.glass-ui .gl-tabs .side-link > span { display: block; }
+.glass-ui .gl-tabs .side-link .side-badge { position: absolute; }
+
+/* HANDOFF §3.6: at 1280 with the sidebar open, list tables fit without horizontal scroll. Glass-only compaction of the existing tables
+ * (row actions become 44px icon buttons — they already carry an aria-label and a title; headers may wrap). Narrower screens keep the scroll wrapper. */
+@media (min-width: 1024px) {
+  .glass-ui .csx-table thead th { white-space: normal; line-height: 1.5; vertical-align: bottom; }
+  .glass-ui .csx-table th, .glass-ui .csx-table td { padding-inline: 5px; }
+  .glass-ui .csx-table th:first-child, .glass-ui .csx-table td:first-child { padding-inline-start: 10px; }
+  .glass-ui .csx-table .csx-tact { gap: 4px; }
+  .glass-ui .csx-table .csx-tact .csx-ract { font-size: 0; gap: 0; width: 44px; min-width: 44px; min-height: 44px; padding: 0; }
+  .glass-ui .csx-table .csx-tact .csx-ract svg { width: 19px; height: 19px; }
+  .glass-ui .csx-table .csx-tact .xtra .csx-ib.txt { padding: 0 6px; }
+}
