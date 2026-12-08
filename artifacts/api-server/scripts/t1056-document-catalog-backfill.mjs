@@ -23,7 +23,7 @@ import { DatabaseSync } from "node:sqlite";
 const crmDb = new DatabaseSync(dbPath);
 const tExists = (t) => !!crmDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
 const IDENTITY = new Set(["national_card_front", "national_card_back", "birth_cert_p1", "birth_cert_p2", "birth_cert_p3"]);
-const SEED = ["national_card_front", "national_card_back", "birth_cert_p1", "birth_cert_p2", "birth_cert_p3", "employment_proof", "residence_proof", "business_license", "sana_registration"];
+const SEED = ["national_card_front", "national_card_back", "birth_cert_p1", "birth_cert_p2", "birth_cert_p3", "employment_proof", "residence_proof", "business_license", "sana_registration", "average_balance_3_months"];
 const catalog = new Set([...SEED, ...(tExists("document_catalog") ? crmDb.prepare("SELECT key FROM document_catalog WHERE kind<>'typed'").all().map((r) => r.key) : [])]);
 
 

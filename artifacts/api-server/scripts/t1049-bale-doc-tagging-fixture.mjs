@@ -402,7 +402,11 @@ try {
   const script = path.resolve(process.cwd(), "scripts/t1056-document-catalog-backfill.mjs");
   const runBf = (...a) => { const o = spawnSync(process.execPath, [script, "--db", dbPath, ...a], { encoding: "utf8" }); assert.equal(o.status, 0, o.stderr); return JSON.parse(o.stdout); };
   let bf = runBf();
-  assert.equal(bf.mode, "dry-run"); assert.equal(bf.perType.employment_proof >= 1, true); assert.ok(bf.unmappedTypes.average_balance_3_months >= 1);
+  assert.equal(bf.mode, "dry-run"); assert.equal(bf.perType.employment_proof >= 1, true);
+  // Mohammad 2026-12-08: «میانگین موجودی ۳ ماهه» is in the catalog seed → legacy average_balance_3_months is mapped, not unmapped
+  assert.equal(bf.perType.average_balance_3_months >= 1, true, "average_balance_3_months linked"); assert.equal(bf.unmappedTypes.average_balance_3_months, undefined);
+  const avgCat = queryRow("SELECT name_fa, kind, active FROM document_catalog WHERE key='average_balance_3_months'");
+  assert.deepEqual({ ...avgCat }, { name_fa: "میانگین موجودی ۳ ماهه", kind: "image_file", active: 1 }, "catalog seed has «میانگین موجودی ۳ ماهه» (image+file, as the legacy uploads are jpg/png/pdf)");
   assert.equal(queryRow("SELECT COUNT(*) n FROM document_catalog_backfill_runs")?.n ?? 0, 0, "dry-run logs no run");
   assert.equal(queryRow("SELECT COUNT(*) n FROM customer_catalog_documents WHERE customer_id=?", [custC]).n, 0, "dry-run writes nothing");
   bf = runBf("--apply"); const runId = bf.runId; assert.ok(runId);
@@ -411,10 +415,13 @@ try {
   assert.ok(dc.customerDoc(custC, "employment_proof"), "linked doc counts as on file");
   assert.equal(bdt.bdtSlots(custC).find((x) => x.type === "employment_proof").state !== "missing", true);
   assert.equal(queryRow("SELECT 1 x FROM customer_catalog_documents WHERE customer_id=? AND doc_key='residence_proof'", [custC]), undefined, "rejected not linked");
+  const avgLinked = queryRow("SELECT * FROM customer_catalog_documents WHERE customer_id=? AND doc_key='average_balance_3_months' AND is_latest=1", [custC]);
+  assert.equal(avgLinked.storage_path, bfFile, "average balance: reference to the original file, no copy");
   assert.equal(JSON.stringify(queryRows("SELECT * FROM loan_application_documents WHERE application_id=? ORDER BY id", [appC])), ladBefore, "original rows untouched");
   bf = runBf("--apply"); assert.equal(bf.wouldInsert, 0, "idempotent");
   const un = spawnSync(process.execPath, [script, "--db", dbPath, "--undo", String(runId)], { encoding: "utf8" }); assert.equal(un.status, 0, un.stderr);
   assert.equal(queryRow("SELECT 1 x FROM customer_catalog_documents WHERE customer_id=? AND doc_key='employment_proof'", [custC]), undefined, "undo removes only the inserted references");
+  assert.equal(queryRow("SELECT 1 x FROM customer_catalog_documents WHERE customer_id=? AND doc_key='average_balance_3_months'", [custC]), undefined, "undo removes the average-balance reference too");
   assert.equal(JSON.stringify(queryRows("SELECT * FROM loan_application_documents WHERE application_id=? ORDER BY id", [appC])), ladBefore);
   void ladOld; void ladRej; void ladUnm;
   ok("t1056u backfill: dry-run writes nothing, apply links references (no copy), idempotent, undo restores, originals untouched");

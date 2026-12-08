@@ -790,3 +790,5 @@
 .bbt .bdt-retform .bdt-retok{min-height:44px;background:#0B1450;color:#fff;border:1px solid #0B1450;border-radius:10px;padding:0 16px;font-weight:700}
 .bbt .bdt-retform .bdt-retok:disabled{background:#c7ccdb;border-color:#c7ccdb;cursor:not-allowed}
 .bbt .bdt-retform .bdt-retcancel{min-height:44px;background:#fff;color:#0B1450;border:1px solid #94a3b8;border-radius:10px;padding:0 16px}
+/* Armita r3 (optional): returned reason as one red chip; the explanation is in the tooltip */
+.bbt .bdt-retchip{display:inline-flex;align-self:flex-start;max-width:100%;margin-top:3px;padding:1px 8px;border-radius:999px;background:#fdecea;color:#b42318;font-size:12px;line-height:1.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

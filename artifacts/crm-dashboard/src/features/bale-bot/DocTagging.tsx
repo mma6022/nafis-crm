@@ -108,6 +108,7 @@ export function DocTagSheet({ m, chat, dt, onClose, toast }: { m: BbMessage; cha
 }
 
 const PANEL_FA: Record<BdtState, string> = { missing: 'ثبت نشده', pending: 'ثبت شده', approved: 'تأیید شده', needs_fix: 'نیاز به اصلاح', stale: 'قدیمی؛ دوباره لازم است' };
+const RET_TIP = 'عودت برای اصلاح؛ ربات بله دفعه‌ی بعد همین مدرک را از مشتری می‌خواهد';
 const done = (s: BdtSlot) => (s.state === 'pending' || s.state === 'approved') && !s.returned; // Armita r2: returned ≠ complete
 function SlotRow({ s, onJump, chatId, canReturn }: { s: BdtSlot; onJump: (id: number) => void; chatId?: number | null; canReturn?: boolean }) {
   const qc = useQueryClient();
@@ -124,7 +125,7 @@ function SlotRow({ s, onJump, chatId, canReturn }: { s: BdtSlot; onJump: (id: nu
   return <li className={`st-${s.returned ? 'needs_fix' : s.state}`} data-testid={`bdt-slot-${s.type}`}>
   <span className="ic" aria-hidden="true"><I n={s.returned ? 'alert' : done(s) ? 'check' : s.state === 'missing' ? 'doc' : 'alert'} /></span>
   <span className="tx"><b>{s.label}</b><small>{PANEL_FA[s.state]}{s.fromBale ? '، از گفتگوی بله' : ''}</small>
-    {s.returned ? <small className="bdt-ret" data-testid={`bdt-returned-${s.type}`}>عودت برای اصلاح{s.returned.reason ? `: ${s.returned.reason}` : ''}؛ ربات بله دفعه‌ی بعد همین مدرک را می‌خواهد</small> : null}
+    {s.returned ? <small className="bdt-ret bdt-retchip" data-testid={`bdt-returned-${s.type}`} title={RET_TIP} tabIndex={0} aria-label={`${s.returned.reason ? `عودت برای اصلاح: ${s.returned.reason}. ` : "عودت برای اصلاح. "}${RET_TIP}`}>{s.returned.reason || "عودت برای اصلاح"}</small> : null}
     {canReturn && chatId && onFile && !s.returned && !open ? <button type="button" className="bdt-lk bdt-retbtn" onClick={() => setOpen(true)} data-testid={`bdt-return-${s.type}`}>عودت برای اصلاح</button> : null}
   </span>
   {s.fromBale ? <button type="button" className="bdt-lk" onClick={() => onJump(s.fromBale!.messageId)}>دیدن پیام</button> : null}

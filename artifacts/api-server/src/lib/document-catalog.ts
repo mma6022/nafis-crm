@@ -48,6 +48,7 @@ const SEED: Array<[string, string, DcKind, DcValueType | null, number]> = [
   ["residence_proof", "مدرک محل سکونت", "image_file", null, 1],
   ["business_license", "جواز کسب", "image_file", null, 0],
   ["sana_registration", "برگه‌ی ثبت‌نام ثنا", "image_file", null, 0],
+  ["average_balance_3_months", "میانگین موجودی ۳ ماهه", "image_file", null, 0], // Mohammad 2026-12-08: legacy loan-file uploads (jpg/png/pdf) get linked by the t1056 backfill
   ["monthly_salary", "مبلغ حقوق ماهیانه", "typed", "amount", 0],
   ["landline_phone", "تلفن ثابت", "typed", "phone", 0],
 ];
