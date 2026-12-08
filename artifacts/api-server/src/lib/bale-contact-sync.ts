@@ -520,3 +520,145 @@ export function csDismissSuggestion(userId: number, chatRow: number): void {
   bcAudit({ chatRow, botId: chat?.bot_id ?? null, userId, baleUserId: chat?.bale_user_id ?? null, source: "contact_sync", outcome: "dismissed" });
   bbLog({ userId, botId: chat?.bot_id ?? null, chatRow, action: "contact.sync", outcome: "dismissed" });
 }
+
+/* ---------------- t1063: «مدیر فروش» — team-scoped lookup (Mohammad: «مدیر فروش فقط برای مشتری‌های تیم خودش اجرا کنه و بقیه دست سوپرادمین بمونه») ----------
+ * The sales manager may run the lookup (phone → Bale id) only for customers owned by members of their own team(s).
+ * Account connect / login (number, OTP, 2FA) / disconnect / sidecar & import settings / full import / clear map / suggestions stay super-admin only.
+ * Team membership comes from the multi-team tables (sales_team_members; read only, never ensured/seeded here). Sends nothing to anyone. */
+export type CsViewer = { kind: "super" } | { kind: "team"; teamIds: number[]; salespersonIds: number[] } | { kind: "none" };
+const tableThere = (name: string) => { try { return !!queryRow("SELECT 1 x FROM sqlite_master WHERE type='table' AND name=?", [name]); } catch { return false; } };
+
+/** Teams of a sales manager = the team(s) their salesperson record belongs to (sales_team_members). No salesperson → no team (fail closed). */
+export function csSalesManagerTeams(u: { salespersonId?: number | null } | null | undefined): { teamIds: number[]; salespersonIds: number[] } {
+  const sp = u?.salespersonId == null ? null : Number(u.salespersonId);
+  if (sp == null || !Number.isSafeInteger(sp) || sp <= 0 || !tableThere("sales_team_members")) return { teamIds: [], salespersonIds: [] };
+  const teamIds = queryRows<{ team_id: number }>("SELECT DISTINCT m.team_id FROM sales_team_members m JOIN sales_teams t ON t.id=m.team_id WHERE m.salesperson_id=? AND t.enabled=1 ORDER BY m.team_id", [sp]).map(r => Number(r.team_id));
+  if (!teamIds.length) return { teamIds: [], salespersonIds: [] };
+  const salespersonIds = queryRows<{ salesperson_id: number }>(`SELECT DISTINCT salesperson_id FROM sales_team_members WHERE team_id IN (${teamIds.map(() => "?").join(",")})`, teamIds)
+    .map(r => Number(r.salesperson_id)).filter(n => Number.isSafeInteger(n) && n > 0);
+  return { teamIds, salespersonIds: [...new Set(salespersonIds)].sort((a, b) => a - b) };
+}
+
+/** phone(09…) → in-scope customer ids, same active/cancelled preference as csPhoneIndex but only customers owned by `salespersonIds`. */
+export function csScopedPhoneIndex(salespersonIds: number[]): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  if (!salespersonIds.length) return out;
+  const inList = salespersonIds.map(() => "?").join(",");
+  const active = new Map<string, Set<number>>(), cancelled = new Map<string, Set<number>>();
+  const add = (m: Map<string, Set<number>>, raw: unknown, id: number) => { const p = normPhone(raw); if (p) { (m.get(p) ?? m.set(p, new Set()).get(p)!).add(id); } };
+  let rows: { id: number; phone: string | null; status: string | null }[] = [];
+  try { rows = queryRows<any>(`SELECT id, phone, status FROM customers WHERE merged_into_customer_id IS NULL AND salesperson_id IN (${inList})`, salespersonIds); } catch { rows = []; }
+  const st = new Map<number, string | null>();
+  for (const r of rows) { st.set(r.id, r.status); add(r.status === "cancelled" ? cancelled : active, r.phone, r.id); }
+  try {
+    const cids = [...st.keys()];
+    const extra = cids.length ? queryRows<{ customer_id: number; phone: string }>(`SELECT p.customer_id, p.phone FROM customer_phones p WHERE p.customer_id IN (${cids.map(() => "?").join(",")})`, cids) : [];
+    for (const r of extra) {
+      add(st.get(r.customer_id) === "cancelled" ? cancelled : active, r.phone, r.customer_id);
+    }
+  } catch { /* table missing */ }
+  for (const [p, s] of active) out.set(p, [...s].sort((a, b) => a - b));
+  for (const [p, s] of cancelled) if (!out.has(p)) out.set(p, [...s].sort((a, b) => a - b));
+  return out;
+}
+
+const pendingOf = (idx: Map<string, number[]>): [string, number[]][] => {
+  const retryBefore = new Date(clock() - 86400_000).toISOString();
+  const done = new Set(queryRows<{ phone: string }>("SELECT phone FROM bale_contact_ids WHERE status<>'error' OR resolved_at>?", [retryBefore]).map(r => r.phone));
+  return [...idx].filter(([p]) => !done.has(p)).sort((a, b) => b[1][0] - a[1][0]);
+};
+
+export type CsTeamLookupResult = { outcome: "imported" | "done" | "wait" | "cap_reached" | "busy" | "paused"; asked: number; found: number; notFound: number };
+
+/**
+ * One lookup batch, restricted to the given customers' phones (already verified in scope by the route) or, when no customer is given,
+ * to every not-yet-looked-up phone of the viewer's team. Uses the connected account only; never connects, never changes settings,
+ * never turns on the global import switch. Honors the batch size, the batch gap, the daily cap and pauses. Counts only in the answer.
+ */
+export async function csTeamLookup(userId: number, salespersonIds: number[], customerIds?: number[]): Promise<CsTeamLookupResult> {
+  requireFlag(); ensureCsSchema();
+  const none = (outcome: CsTeamLookupResult["outcome"]): CsTeamLookupResult => ({ outcome, asked: 0, found: 0, notFound: 0 });
+  if (ticking) return none("busy");
+  ticking = true;
+  try {
+    const cfg = cfgRow(); const s = csSettings();
+    if (!cfg || cfg.status !== "connected" || !cfg.session_ct) throw new CsError("not_connected", 409, "وصل نیست؛ سوپرادمین باید وصل کند.");
+    if (!sidecar.configured()) throw new CsError("sidecar_not_configured", 503, SIDE_FAIL.sidecar_not_configured[1]);
+    if (cfg.paused_until && Date.parse(cfg.paused_until) > clock()) return none("paused");
+    if (cfg.last_batch_at && clock() - Date.parse(cfg.last_batch_at) < s.intervalS * 1000) return none("wait");
+    const room = Math.min(s.batchSize, s.dailyCap - importedToday(), s.maxTotal > 0 ? s.maxTotal - mappedTotal() : Infinity);   // same caps as the import worker
+    if (!(room > 0)) return none("cap_reached");
+    let idx = csScopedPhoneIndex(salespersonIds);
+    if (customerIds && customerIds.length) {
+      const want = new Set(customerIds);
+      idx = new Map([...idx].map(([p, ids]) => [p, ids.filter(id => want.has(id))] as [string, number[]]).filter(([, ids]) => ids.length));
+    }
+    const items: CsResolveItem[] = pendingOf(idx).slice(0, room).map(([phone, ids]) => ({ phone, label: `NV-${ids[0]}` }));
+    if (!items.length) return none("done");
+    const h = await sidecar.health();
+    if (!h.ok) { setErr("sidecar_unavailable"); pause(60); throw new CsError("sidecar_unavailable", 503, SIDE_FAIL.sidecar_unavailable[1]); }
+    if (!h.attached || h.bootId !== attachedBoot) {
+      const tok = openSession(cfg);
+      if (!tok) { cfgSet({ status: "stopped", last_error: "session_unreadable" }); throw new CsError("not_connected", 409, "وصل نیست؛ سوپرادمین باید وصل کند."); }
+      try { await sidecar.attach({ token: tok, deviceHash: cfg.device_hash ?? "" }); attachedBoot = h.bootId ?? null; }
+      catch (e) { throw sideErr(e); }
+    }
+    cfgSet({ last_batch_at: nowIso() });
+    let res: CsResolveResult[];
+    try { res = await sidecar.resolve({ items }); } catch (e) { const c = e instanceof CsSidecarError ? e.code : "unknown"; afterError(c, e instanceof CsSidecarError ? e.retryAfterS : undefined); throw sideErr(e); }
+    const asked = new Map(items.map(i => [i.phone, i.label]));
+    const at = nowIso(); let found = 0, notFound = 0; const ids: string[] = [];
+    for (const r of res) {
+      if (!asked.has(r.phone)) continue;
+      const ok = r.status === "found" && !!r.baleUserId && /^\d{1,20}$/.test(r.baleUserId);
+      if (ok) { found++; ids.push(r.baleUserId!); } else if (r.status === "not_found") notFound++;
+      const st = ok ? "found" : r.status === "not_found" ? "not_found" : "error";
+      execute(`INSERT INTO bale_contact_ids(phone,bale_user_id,status,via,label,resolved_at,created_at) VALUES(?,?,?,?,?,?,?)
+        ON CONFLICT(phone) DO UPDATE SET bale_user_id=excluded.bale_user_id,status=excluded.status,via=excluded.via,resolved_at=excluded.resolved_at`,
+        [r.phone, ok ? r.baleUserId : null, st, r.via ?? null, asked.get(r.phone)!, at, at]);
+    }
+    cfgSet({ last_error: null });
+    bbLog({ userId, action: "contact.sync.team_lookup", outcome: "ok", detail: { asked: items.length, found, notFound, picked: customerIds?.length ?? 0 } });
+    if (ids.length) csBackfill(ids);
+    return { outcome: "imported", asked: items.length, found, notFound };
+  } finally { ticking = false; }
+}
+
+/** Throws 403 out_of_team when any requested customer is missing or not owned by a member of the viewer's team(s). */
+export function csAssertCustomersInScope(salespersonIds: number[], customerIds: number[]): void {
+  for (const id of customerIds) {
+    const row = queryRow<{ salesperson_id: number | null }>("SELECT salesperson_id FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [id]);
+    if (!row || row.salesperson_id == null || !salespersonIds.includes(Number(row.salesperson_id))) {
+      throw new CsError("out_of_team", 403, "این مشتری در تیم شما نیست.");
+    }
+  }
+}
+
+/** Read-only status for the sales manager: connected yes/no (no account tail, no login flow), team-scoped counts only. */
+export function csTeamStatus(teamIds: number[], salespersonIds: number[]) {
+  ensureCsSchema();
+  const cfg = cfgRow(); const s = csSettings();
+  const idx = csScopedPhoneIndex(salespersonIds);
+  const phones = [...idx.keys()];
+  const stat = new Map<string, string>();
+  for (let i = 0; i < phones.length; i += 500) {
+    const chunk = phones.slice(i, i + 500);
+    for (const r of queryRows<{ phone: string; status: string }>(`SELECT phone, status FROM bale_contact_ids WHERE phone IN (${chunk.map(() => "?").join(",")})`, chunk)) stat.set(r.phone, r.status);
+  }
+  let found = 0, notFound = 0;
+  for (const p of phones) { const x = stat.get(p); if (x === "found") found++; else if (x === "not_found") notFound++; }
+  const customers = new Set<number>(); for (const ids of idx.values()) for (const id of ids) customers.add(id);
+  const teams = teamIds.length && tableThere("sales_teams")
+    ? queryRows<{ id: number; name: string }>(`SELECT id, name FROM sales_teams WHERE id IN (${teamIds.map(() => "?").join(",")}) ORDER BY id`, teamIds).map(t => ({ id: Number(t.id), name: t.name }))
+    : [];
+  return {
+    viewer: "team" as const, canManageAccount: false, canFullImport: false,
+    flagOn: csFlagOn(), sidecarConfigured: sidecar.configured(),
+    account: { connected: cfg?.status === "connected", status: cfg?.status === "connected" ? "connected" : "off", last4: null, connectedAt: null, lastError: null },
+    login: null,
+    settings: { batchSize: s.batchSize, intervalS: s.intervalS, dailyCap: s.dailyCap },
+    teams, teamCustomers: customers.size,
+    contacts: { universe: phones.length, imported: found + notFound, found, notFound, remaining: pendingOf(idx).length, importedToday: importedToday() },
+    lastBatchAt: cfg?.last_batch_at ?? null, pausedUntil: cfg?.paused_until && Date.parse(cfg.paused_until) > clock() ? cfg.paused_until : null,
+  };
+}

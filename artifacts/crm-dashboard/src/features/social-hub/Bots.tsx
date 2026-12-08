@@ -9,7 +9,7 @@ import { ContactSyncWizard } from './ContactSyncWizard';
 
 type Bot = { id: number; network: string; networkLabel: string; name: string; handle: string | null; unified: boolean; status: 'draft' | 'connected' | 'off' | 'pending_test'; managers: string[]; lastMessageAt: string | null };
 type Legacy = { id: number; name: string; liveStatus: string; customers: number; moved: number; percent: number; redirectAuto: boolean; migratedAt: string | null; offAt: string | null; state: 'redirecting' | 'readonly' | 'off' };
-type Data = { bots: Bot[]; legacy: Legacy[]; networks: { key: string; label: string }[]; redirectText: string; connectEnabled: boolean; redirectEnabled?: boolean; legacyFinish: boolean; connect?: ShConnectView; isSuperAdmin?: boolean; redirectDone?: boolean; redirectDoneAt?: string | null; redirectDisabledReason?: string | null; contactSync?: boolean };
+type Data = { bots: Bot[]; legacy: Legacy[]; networks: { key: string; label: string }[]; redirectText: string; connectEnabled: boolean; redirectEnabled?: boolean; legacyFinish: boolean; connect?: ShConnectView; isSuperAdmin?: boolean; redirectDone?: boolean; redirectDoneAt?: string | null; redirectDisabledReason?: string | null; contactSync?: boolean; contactSyncViewer?: 'super' | 'team' | null };
 const NET_LETTER: Record<string, string> = { bale: 'ب', eitaa: 'ا', telegram: 'ت', whatsapp: 'و', instagram: 'ای', rubika: 'ر' };
 const STATUS: Record<Bot['status'], [string, string]> = { connected: ['متصل', 'ok'], draft: ['وصل نشده', ''], pending_test: ['منتظر آزمایش اتصال', 'amber'], off: ['خاموش', ''] };
 const BotAt = ({ name }: { name: string | null | undefined }) => {
@@ -41,7 +41,7 @@ export function BotsTab({ toast }: { toast: (t: string) => void }) {
             <button type="button" className="sh-btn sec" disabled={!d.connectEnabled} onClick={() => d.connectEnabled && setConn(true)} data-testid="sh-bot-connect">{d.connect?.tokenSaved ? 'ویرایش ربات' : 'اتصال ربات'}</button>
             {d.connect?.tokenSaved ? <button type="button" className="sh-btn sh-del" disabled={!d.connectEnabled} onClick={() => d.connectEnabled && setDel(b)} data-testid="sh-bot-delete"><Trash2 aria-hidden="true" />حذف ربات</button> : null}
             {d.isSuperAdmin && d.connect?.tokenSaved ? <button type="button" className="sh-btn sec" onClick={() => setPaid(true)} data-testid="sh-paid-open">ارسال پولی (سفیر)</button> : null}
-            {d.isSuperAdmin && d.contactSync ? <button type="button" className="sh-btn sec" onClick={() => setCs(true)} data-testid="sh-cs-open">شناسایی خودکار از دفترچه</button> : null}</>
+            {d.contactSync ? <button type="button" className="sh-btn sec" onClick={() => setCs(true)} data-testid="sh-cs-open">شناسایی خودکار از دفترچه</button> : null}</>
             : <>
               <button type="button" className="sh-btn sec" onClick={() => setEditB(b)} data-testid={`sh-bot-edit-${b.id}`}>ویرایش ربات</button>
               <button type="button" className="sh-btn sh-del" onClick={() => setDel(b)} data-testid={`sh-bot-delete-${b.id}`}><Trash2 aria-hidden="true" />حذف ربات</button></>}</div>
@@ -79,7 +79,7 @@ export function BotsTab({ toast }: { toast: (t: string) => void }) {
     {del ? <DeleteBotWizard bot={del} username={d.connect?.username ?? null} onClose={() => setDel(null)} onDone={() => { setDel(null); void q.refetch(); toast('ربات حذف شد.'); }} /> : null}
     {editB ? <EditBotWizard bot={editB} onClose={() => setEditB(null)} onSaved={() => { setEditB(null); void q.refetch(); toast('ذخیره شد.'); }} /> : null}
     {campaign ? <RedirectWizard onClose={() => setCampaign(false)} toast={toast} /> : null}
-    {cs ? <ContactSyncWizard onClose={() => setCs(false)} toast={toast} /> : null}
+    {cs ? <ContactSyncWizard onClose={() => setCs(false)} toast={toast} teamViewer={d.contactSyncViewer === 'team'} /> : null}
     {paid ? <PaidSendWizard onClose={() => setPaid(false)} toast={toast} /> : null}
   </>;
 }

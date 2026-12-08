@@ -11,8 +11,10 @@ import {
 import { execute, queryRow } from "../lib/crm-db";
 import { BB_PAID_CAP_KEY, bbLog, paidStatus, savePaidKey } from "../lib/bale-bot";
 import {
-  CsError, csAcceptSuggestion, csBackfill, csCancelLogin, csClearMap, csDisconnect, csDismissSuggestion, csFlagOn, csSaveSettings, csStartLogin, csStatus, csSubmitCode, csSubmitPassword, csSuggestions,
+  CsError, csAcceptSuggestion, csAssertCustomersInScope, csBackfill, csCancelLogin, csClearMap, csDisconnect, csDismissSuggestion, csFlagOn, csSalesManagerTeams, csSaveSettings, csStartLogin, csStatus,
+  csSubmitCode, csSubmitPassword, csSuggestions, csTeamLookup, csTeamStatus,
 } from "../lib/bale-contact-sync";
+import { isSalesManagerUser } from "../lib/sales-manager";
 import { requireAuth, getAuthenticatedUser, type AuthUser } from "../lib/auth";
 import { elCustomerAccess, elFlagOn, elTarget } from "../lib/expert-lockdown";
 import { smcCanViewCustomer, smcCanEditCustomer } from "../lib/smc-access-scope";
@@ -59,7 +61,7 @@ router.get("/social-hub/plans", requireAuth, user, hubOn, staff, (_q, res) => ru
 function botsBody(res: Response) {
   const d = shRedirectCampaignDone();
   const connect = shConnectView();
-  const body = { ...shBots(), connect, isSuperAdmin: shIsSuperAdmin(me(res)), contactSync: shIsSuperAdmin(me(res)) && csFlagOn(), redirectDone: d.done, redirectDoneAt: d.finishedAt, redirectDisabledReason: shRedirectDisabledReason() };
+  const body = { ...shBots(), connect, isSuperAdmin: shIsSuperAdmin(me(res)), contactSync: csCanSee(me(res)) && csFlagOn(), contactSyncViewer: shIsSuperAdmin(me(res)) ? "super" : isSalesManagerUser(me(res)) ? "team" : null, redirectDone: d.done, redirectDoneAt: d.finishedAt, redirectDisabledReason: shRedirectDisabledReason() };
   body.bots = body.bots.map((b) => (b.unified && b.network === "bale"
     ? { ...b, status: connect.status, handle: connect.username }
     : b));
@@ -170,7 +172,32 @@ function csRun(res: Response, fn: () => Promise<unknown> | unknown) {
   });
 }
 const csJson = express.json({ limit: "2kb" });
-router.get("/social-hub/contact-sync", requireAuth, user, hubOn, superAdm, csOn, (_q, res) => csRun(res, () => csStatus()));
+/* t1063: the sales manager («مدیر فروش») may SEE the wizard and run the lookup for their own team(s) only. Everything else stays super-admin only (server-enforced). */
+const csCanSee = (u: AuthUser) => shIsSuperAdmin(u) || isSalesManagerUser(u);
+const csViewer = (_q: Request, res: Response, next: NextFunction) => { if (!csCanSee(me(res))) { fail(res, 403, "forbidden", "این بخش فقط برای مدیر سیستم و مدیر فروش است."); return; } next(); };
+const csTeamScope = (u: AuthUser) => csSalesManagerTeams(u);
+router.get("/social-hub/contact-sync", requireAuth, user, hubOn, csViewer, csOn, (_q, res) => csRun(res, () => {
+  if (shIsSuperAdmin(me(res))) return { ...csStatus(), viewer: "super", canManageAccount: true, canFullImport: true };
+  const t = csTeamScope(me(res));
+  return csTeamStatus(t.teamIds, t.salespersonIds);
+}));
+router.post("/social-hub/contact-sync/team-lookup", requireAuth, user, hubOn, csViewer, csOn, csJson, (req, res) => csRun(res, async () => {
+  const u = me(res);
+  let sps: number[]; let teams: number[];
+  if (shIsSuperAdmin(u)) { sps = []; teams = []; throw new CsError("super_admin_use_import", 403, "برای مدیر سیستم از «واردکردن شماره‌ها» استفاده کنید."); }
+  ({ salespersonIds: sps, teamIds: teams } = csTeamScope(u));
+  if (!sps.length) throw new CsError("no_team_scope", 403, "تیمی برای این حساب مشخص نشده است.");
+  const raw = req.body?.customerIds;
+  let ids: number[] | undefined;
+  if (raw !== undefined) {
+    if (!Array.isArray(raw) || raw.length > 500) throw new CsError("bad_request", 400, "درخواست نامعتبر است.");
+    ids = raw.map(Number);
+    if (ids.some((n) => !Number.isSafeInteger(n) || n <= 0)) throw new CsError("bad_request", 400, "درخواست نامعتبر است.");
+    csAssertCustomersInScope(sps, ids);
+  }
+  const result = await csTeamLookup(u.id, sps, ids);
+  return { result, status: csTeamStatus(teams, sps) };
+}));
 router.put("/social-hub/contact-sync/settings", requireAuth, user, hubOn, superAdm, csOn, csJson, (req, res) => csRun(res, () => {
   const b = req.body ?? {}; csSaveSettings(me(res).id, { importEnabled: typeof b.importEnabled === "boolean" ? b.importEnabled : undefined, batchSize: b.batchSize, intervalS: b.intervalS, dailyCap: b.dailyCap, maxTotal: b.maxTotal });
   return csStatus();
