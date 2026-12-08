@@ -4,7 +4,12 @@
  * while flag.sales_manager_console_v1 = '1'. Flag OFF → view helpers return { kind: "none" }.
  * Write (t997): customers_write / loan_files_write = none | own | team | all, default "own"
  * when missing (backward compatible), always capped by the view level. User 29 is never widened.
+ * t1068: on top of the write REACH, a per-expert, per-resource ACCESS LEVEL on cases the expert does not own:
+ * customers_level / loan_files_level = read | write | edit (read = see only; write = add entries: notes, call logs, reminders, messages;
+ * edit = also change fields / stage / documents). Missing level = legacy grant → «edit» when the reach is team|all (exactly today's behaviour), else read.
+ * Every request is classified write-class vs edit-class (smcNeedFor); anything not listed as write-class needs «edit» (fail closed).
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { AuthUser } from "./auth";
 import { bvaSalespersonIds } from "./bale-view-as";
 import { queryRow, queryRows } from "./crm-db";
@@ -23,7 +28,10 @@ export type ScopeActor = Pick<AuthUser, "id" | "role" | "salespersonId" | "custo
   baseRole?: string;
 };
 
-type AccessPolicy = { customers?: string; loan_files?: string; customers_write?: string; loan_files_write?: string };
+type AccessPolicy = {
+  customers?: string; loan_files?: string; customers_write?: string; loan_files_write?: string;
+  customers_level?: string; loan_files_level?: string;
+};
 type TeamExpert = { id: string; userId: number | null; salespersonId: number | null; teamId: string | null };
 type TeamsPayload = { experts?: TeamExpert[] };
 type AccessPayload = { policies?: Record<string, AccessPolicy> };
@@ -168,9 +176,57 @@ export function smcAssignedOwnerClause(
   };
 }
 
+
+/* ---------------- t1068 access levels (read | write | edit) ---------------- */
+export type SmcAccessLevel = "read" | "write" | "edit";
+export const SMC_ACCESS_LEVELS: SmcAccessLevel[] = ["read", "write", "edit"];
+const LEVEL_RANK: Record<SmcAccessLevel, number> = { read: 0, write: 1, edit: 2 };
+export const isAccessLevel = (v: unknown): v is SmcAccessLevel => v === "read" || v === "write" || v === "edit";
+/**
+ * Level that applies to cases the expert does not own. Only meaningful while the write REACH covers others (team | all);
+ * reach none|own is always «read» for others. A missing/invalid stored level on a team|all reach is a LEGACY grant made before levels existed;
+ * those behaved as full edit, so they stay «edit» (nothing changes for anyone on release day).
+ */
+export function effectiveAccessLevel(reach: SmcWriteLevel, raw: unknown): SmcAccessLevel {
+  if (reach !== "team" && reach !== "all") return "read";
+  return isAccessLevel(raw) ? raw : "edit";
+}
+export const accessLevelAtLeast = (have: SmcAccessLevel, need: SmcAccessLevel): boolean => LEVEL_RANK[have] >= LEVEL_RANK[need];
+
+/** What the request in flight needs on a teammate's case. Set per request by smcAccessLevelClassifier; no store → «edit» (fail closed). */
+const needStore = new AsyncLocalStorage<{ need: SmcAccessLevel }>();
+export const smcRunWithNeed = <T>(need: SmcAccessLevel, fn: () => T): T => needStore.run({ need }, fn);
+export const smcCurrentNeed = (): SmcAccessLevel => needStore.getStore()?.need ?? "edit";
+
+/**
+ * Write-class requests = «add an entry» (a note, a call log / call report, a reminder, a Bale/SMS message, a tag, an AI-consult message).
+ * They are satisfied by level «write». Every other non-GET request (PATCH/PUT/DELETE, status, files, documents, loan stages, credit, wallet…) is edit-class.
+ */
+const WRITE_CLASS: { method: string; re: RegExp }[] = [
+  { method: "POST", re: /^\/(calls|voip\/calls|voip\/click-to-call)$/ },
+  { method: "POST", re: /^\/calls\/\d+\/report$/ },
+  { method: "POST", re: /^\/voip\/after-call\/\d+\/report$/ },
+  { method: "POST", re: /^\/reminders$/ },
+  { method: "PATCH", re: /^\/reminders$/ },
+  { method: "POST", re: /^\/daily-customer-inline\/customers\/\d+\/notes$/ },
+  { method: "POST", re: /^\/daily-customer-inline\/inbounds\/\d+\/note$/ },
+  { method: "POST", re: /^\/lead-annotator\/customers\/\d+\/notes$/ },
+  { method: "POST", re: /^\/consult-tags\/customers\/\d+\/tags$/ },
+  { method: "POST", re: /^\/consultation-ai\/(conversations|conversations\/\d+\/messages)$/ },
+  { method: "POST", re: /^\/social-hub\/customers\/\d+\/send$/ },
+];
+export function smcNeedFor(method: string, path: string): SmcAccessLevel | null {
+  const m = method.toUpperCase();
+  if (m === "GET" || m === "HEAD" || m === "OPTIONS") return null;
+  const p = path.replace(/\/+$/, "") || "/";
+  return WRITE_CLASS.some((w) => w.method === m && w.re.test(p)) ? "write" : "edit";
+}
+
 /* ---------------- t997 write scope ---------------- */
 export type SmcWriteLevel = "none" | "own" | "team" | "all";
-export type CustomerFileAccess = { canView: boolean; canEdit: boolean; access: "own" | "view" | "edit" | null; isOwner: boolean };
+/** canEdit = the expert may do at least write-class actions here (notes, calls, reminders, messages); `level` = what they may do on a case they do not own;
+ *  canEditFields = may also change fields / stage / documents. Owners, admins and the sales manager: level "edit". */
+export type CustomerFileAccess = { canView: boolean; canEdit: boolean; access: "own" | "view" | "edit" | null; isOwner: boolean; level: SmcAccessLevel | null; canEditFields: boolean };
 
 const WRITE_RANK: Record<string, number> = { none: 0, own: 1, team: 2, all: 3 };
 
@@ -230,21 +286,73 @@ function ownerOfCustomer(customerId: number): number | null | undefined {
   return row.salesperson_id == null ? null : Number(row.salesperson_id);
 }
 
-/**
- * Tri-state write decision (t997). Backward compatible on purpose:
- *  - false only when the manager set «فقط مشاهده» (write = none): every customer/file write is closed for this expert;
- *  - true only when the grant WIDENS today's rule (write = team on a teammate's customer, write = all on anyone's);
- *  - null in every other case (flag off, not a console expert, write = own, or an owner outside the grant):
- *    callers keep today's checks exactly (own customer, Bale view-as delegation, incoming-call rules, registrar, …).
- */
-function writeDecision(u: ScopeActor, write: SmcWriteLevel, ownerId: number | null, me: TeamExpert): boolean | null {
-  if (write === "none") return false;
-  if (write === "own") return null;
-  if (ownerId == null) return write === "all" ? true : null;
+/** Effective level (read | write | edit) the manager gave this expert on OTHER people's cases for the resource. null = helper does not apply. */
+export function smcAccessLevel(u: ScopeActor | null | undefined, resource: SmcResource = "customers"): SmcAccessLevel | null {
+  const ctx = expertPolicy(u);
+  if (!ctx) return null;
+  const reach = smcWriteLevel(u, resource);
+  if (reach == null) return null;
+  return effectiveAccessLevel(reach, ctx.view[resource === "customers" ? "customers_level" : "loan_files_level"]);
+}
+
+/** Does the write REACH (team | all) cover a case owned by `ownerId`? Own cases are not «covered» (the expert's own rules apply). */
+function reachCovers(u: ScopeActor, write: SmcWriteLevel, ownerId: number | null, me: TeamExpert): boolean {
+  if (write !== "team" && write !== "all") return false;
+  if (ownerId == null) return write === "all";
   if (write === "all") return true;
   const teams = readSmcDoc<TeamsPayload>("teams");
   const experts = Array.isArray(teams?.experts) ? teams!.experts : readFallbackTeams();
-  return teamIdsFor(u, me, experts).has(Number(ownerId)) ? true : null;
+  return teamIdsFor(u, me, experts).has(Number(ownerId));
+}
+
+/**
+ * Tri-state write decision (t997, levels t1068). Backward compatible on purpose:
+ *  - false only when the manager set «فقط مشاهده» (write = none): every customer/file write is closed for this expert;
+ *  - true only when the grant WIDENS today's rule (reach covers the owner AND the expert's level satisfies what this request needs:
+ *    write-class = «write» or «edit», everything else = «edit»);
+ *  - null in every other case (flag off, not a console expert, reach = own, an owner outside the reach, or a level too low for this request):
+ *    callers keep today's checks exactly (own customer, Bale view-as delegation, incoming-call rules, registrar, …).
+ */
+function writeDecision(u: ScopeActor, write: SmcWriteLevel, ownerId: number | null, me: TeamExpert, level: SmcAccessLevel): boolean | null {
+  if (write === "none") return false;
+  if (write === "own") return null;
+  if (!reachCovers(u, write, ownerId, me)) return null;
+  return accessLevelAtLeast(level, smcCurrentNeed()) ? true : null;
+}
+
+/**
+ * For the 403 guard: the grant COVERS this case (view + write reach) but the level is too low for what the request needs.
+ * Returns the facts for the message, or null when the guard has nothing to say (own case, not covered, level is enough, no policy).
+ */
+export function smcLevelShortfall(
+  u: ScopeActor | null | undefined,
+  target: { customerId: number } | { applicationId: number },
+  resource: SmcResource,
+  need: SmcAccessLevel,
+): { level: SmcAccessLevel; need: SmcAccessLevel } | null {
+  const ctx = expertPolicy(u);
+  if (!ctx || !u) return null;
+  const reach = smcWriteLevel(u, resource);
+  if (reach == null || (reach !== "team" && reach !== "all")) return null;
+  let owner: number | null | undefined;
+  if ("customerId" in target) owner = ownerOfCustomer(target.customerId);
+  else {
+    const row = queryRow<{ salesperson_id: number | null }>(
+      `SELECT current_customer.salesperson_id
+       FROM loan_applications a
+       JOIN customers c ON c.id = a.customer_id
+       LEFT JOIN customer_merge_audit merge_audit ON merge_audit.source_customer_id = c.id AND merge_audit.survivor_customer_id = c.merged_into_customer_id
+       JOIN customers current_customer ON current_customer.id = CASE WHEN c.merged_into_customer_id IS NULL THEN c.id ELSE merge_audit.survivor_customer_id END AND current_customer.merged_into_customer_id IS NULL
+       WHERE a.id = ? AND a.deleted_at IS NULL`,
+      [target.applicationId],
+    );
+    owner = row ? (row.salesperson_id == null ? null : Number(row.salesperson_id)) : undefined;
+  }
+  if (owner === undefined) return null;
+  if (owner != null && u.salespersonId != null && Number(owner) === Number(u.salespersonId)) return null; // own case: the levels only govern other people's cases
+  if (!reachCovers(u, reach, owner, ctx.expert)) return null;
+  const level = effectiveAccessLevel(reach, ctx.view[resource === "customers" ? "customers_level" : "loan_files_level"]);
+  return accessLevelAtLeast(level, need) ? null : { level, need };
 }
 
 /**
@@ -262,7 +370,7 @@ export function smcCanEditCustomer(
   if (write === "none") return false;
   const owner = ownerOfCustomer(customerId);
   if (owner === undefined) return null;
-  return writeDecision(u, write, owner, ctx.expert);
+  return writeDecision(u, write, owner, ctx.expert, smcAccessLevel(u, resource) ?? "read");
 }
 
 export function smcCanEditLoanFile(u: ScopeActor | null | undefined, applicationId: number): boolean | null {
@@ -281,7 +389,7 @@ export function smcCanEditLoanFile(u: ScopeActor | null | undefined, application
     [applicationId],
   );
   if (!row) return null;
-  return writeDecision(u, write, row.salesperson_id == null ? null : Number(row.salesperson_id), ctx.expert);
+  return writeDecision(u, write, row.salesperson_id == null ? null : Number(row.salesperson_id), ctx.expert, smcAccessLevel(u, "loan_files") ?? "read");
 }
 
 /**
@@ -293,15 +401,18 @@ export function customerFileAccess(
   customerId: number,
   resource: SmcResource = "customers",
 ): CustomerFileAccess {
-  const none: CustomerFileAccess = { canView: false, canEdit: false, access: null, isOwner: false };
+  const none: CustomerFileAccess = { canView: false, canEdit: false, access: null, isOwner: false, level: null, canEditFields: false };
   if (!u || !u.id) return none;
   const owner = ownerOfCustomer(customerId);
   if (owner === undefined) return none;
   const isOwner = u.salespersonId != null && owner != null && Number(owner) === Number(u.salespersonId);
   const isAdminLike = u.role === "admin" || u.role === "sales_manager" || u.salesManager === true || u.baseRole === "sales_manager";
-  if (isAdminLike) return { canView: true, canEdit: true, access: "edit", isOwner };
-  const edit = smcCanEditCustomer(u, customerId, resource);
+  if (isAdminLike) return { canView: true, canEdit: true, access: "edit", isOwner, level: "edit", canEditFields: true };
+  const edit = smcRunWithNeed("write", () => smcCanEditCustomer(u, customerId, resource));
+  const fieldsOk = smcRunWithNeed("edit", () => smcCanEditCustomer(u, customerId, resource));
   const delegated = !isOwner && owner != null && (() => { try { return bvaSalespersonIds(u).map(Number).includes(Number(owner)); } catch { return false; } })();
   const canEdit = edit === true ? true : edit === false ? false : (isOwner || delegated || u.customerScope === "all");
-  return { canView: true, canEdit, access: canEdit ? (isOwner ? "own" : "edit") : "view", isOwner };
+  const viaGrant = edit === true; // the manager's grant (not ownership / delegation) is what opens this case
+  const level: SmcAccessLevel | null = isOwner || delegated || u.customerScope === "all" ? "edit" : viaGrant ? (fieldsOk === true ? "edit" : "write") : canEdit ? "edit" : "read";
+  return { canView: true, canEdit, access: canEdit ? (isOwner ? "own" : "edit") : "view", isOwner, level, canEditFields: canEdit && level === "edit" };
 }

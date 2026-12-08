@@ -36,6 +36,7 @@ import { smartFilingRunnerRouter } from "./routes/smart-filing";
 import { assistantRunnerRouter } from "./routes/assistants";
 import { baleInternalRouter } from "./routes/bale";
 import { expertLockdownGuard } from "./lib/expert-lockdown";
+import { smcAccessLevelGuard } from "./lib/smc-access-level-guard";
 import { filesCarouselGuard } from "./lib/files-carousel";
 
 import { sabBaleAdminRedirect } from "./lib/sales-admin-bale";
@@ -152,6 +153,6 @@ const requireApiAuth: RequestHandler = (req, res, next): void => {
 // expert_lockdown (assistants54): users 2 / 3 / 8 only while flag.expert_lockdown = 1 — everyone else passes straight through.
 // files_carousel (FILES-61): users 2 / 3 / 8 only while flag.files_carousel = 1 — writes on a not-yet-current open file → 423.
 // page_access (t942u): flag.page_access_v1 only — «بستن» on page-local endpoints + admin-only pages opened by a grant. OFF → next().
-app.use("/api", requireApiAuth, leadAnnotatorMask, makeRegistrarWriteGuard(() => crmDb), pageAccessLockdownBypass, expertLockdownGuard, filesCarouselGuard, pageAccessGuard, router);
+app.use("/api", requireApiAuth, leadAnnotatorMask, makeRegistrarWriteGuard(() => crmDb), pageAccessLockdownBypass, smcAccessLevelGuard, expertLockdownGuard, filesCarouselGuard, pageAccessGuard, router);
 
 export default app;

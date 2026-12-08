@@ -17,6 +17,7 @@ import { crmDb, execute, executeChanges, queryRow, queryRows, runImmediateTransa
 import { dqBlocks, dqQueue, type DqItem, type DqKind } from "./dci-queue";
 import { withPlanPrefix } from "./plan-label";
 import { bvaSalespersonIds } from "./bale-view-as";
+import { effectiveAccessLevel, isAccessLevel, SMC_ACCESS_LEVELS, type SmcAccessLevel } from "./smc-access-scope";
 
 export const SMC_FLAG = "flag.sales_manager_console_v1";
 export const SMC_NEVER_USER = 29;
@@ -126,7 +127,10 @@ export type DailyOp = { op: "add" | "remove" | "move" | "restore"; expertId: str
 export type DailyDoc = { blocks: { global: Block[] | null; team: Record<string, Block[]>; expert: Record<string, Block[]> }; ops?: DailyOp[] };
 export type Level = "locked" | "own" | "team" | "all";
 export type WriteLevel = "none" | "own" | "team" | "all";
-export type AccessPolicy = { customers: Level; loan_files: Level; customers_write?: WriteLevel; loan_files_write?: WriteLevel };
+/** t1068: what the expert may do on cases they do not own, once the write reach is team|all: read | write (add entries) | edit. Missing = legacy → edit on team|all (today's behaviour). */
+export type AccessLevel = SmcAccessLevel;
+export const ACCESS_LEVELS: AccessLevel[] = SMC_ACCESS_LEVELS;
+export type AccessPolicy = { customers: Level; loan_files: Level; customers_write?: WriteLevel; loan_files_write?: WriteLevel; customers_level?: AccessLevel; loan_files_level?: AccessLevel };
 export type AccessDoc = { policies: Record<string, AccessPolicy> };
 export const WRITE_LEVELS: WriteLevel[] = ["none", "own", "team", "all"];
 /** Missing write key defaults to "own" (today's behaviour). Write never exceeds view (locked view still allows own). */
@@ -149,11 +153,12 @@ export function normalizeAccessDoc(d: AccessDoc): AccessDoc {
     const customers = v?.customers;
     const loan_files = v?.loan_files;
     if (!customers || !loan_files) { policies[id] = v; continue; }
-    policies[id] = {
-      customers, loan_files,
-      customers_write: capWriteLevel(customers, v.customers_write),
-      loan_files_write: capWriteLevel(loan_files, v.loan_files_write),
-    };
+    const cw = capWriteLevel(customers, v.customers_write), lw = capWriteLevel(loan_files, v.loan_files_write);
+    const next: AccessPolicy = { customers, loan_files, customers_write: cw, loan_files_write: lw };
+    // t1068: a stored level only matters (and is only kept) while the write reach covers other people's cases; a legacy policy without one stays without one.
+    if (isAccessLevel(v.customers_level) && (cw === "team" || cw === "all")) next.customers_level = v.customers_level;
+    if (isAccessLevel(v.loan_files_level) && (lw === "team" || lw === "all")) next.loan_files_level = v.loan_files_level;
+    policies[id] = next;
   }
   return { policies };
 }
@@ -403,6 +408,9 @@ export function validateAccess(d: AccessDoc): VErr[] {
     for (const key of ["customers_write", "loan_files_write"] as const) {
       if (v[key] != null && !WRITE_LEVELS.includes(v[key]!)) e.push({ section: "access", field: k, message: "سطح ویرایش معتبر نیست." });
     }
+    for (const key of ["customers_level", "loan_files_level"] as const) {
+      if (v[key] != null && !ACCESS_LEVELS.includes(v[key]!)) e.push({ section: "access", field: k, message: "سطح دسترسی روی پرونده‌های دیگران معتبر نیست." });
+    }
   }
   return e;
 }
@@ -525,6 +533,7 @@ export function planChips(): { key: string; name: string }[] {
 /* ---------------- summaries (full Persian sentences for the history) ---------------- */
 export const LEVEL_FA: Record<Level, string> = { locked: "قفل", own: "فقط خودش", team: "تیمش", all: "همه" };
 export const WRITE_LEVEL_FA: Record<WriteLevel, string> = { none: "فقط مشاهده", own: "فقط خودش", team: "تیمش", all: "همه" };
+export const ACCESS_LEVEL_FA: Record<AccessLevel, string> = { read: "فقط خواندن", write: "نوشتن (یادداشت و ثبت)", edit: "ویرایش" };
 export const validFa = (v: Validity) => v.mode === "forever" ? "همیشه معتبر"
   : v.hours === 24 * 7 ? "یک هفته" : v.hours === 24 * 30 ? "یک ماه" : v.hours === 24 * 365 ? "یک سال"
   : v.hours % 24 === 0 && v.hours > 24 ? `${fa(v.hours / 24)} روز` : `${fa(v.hours)} ساعت`;
@@ -565,6 +574,10 @@ export function summarize(section: Section, before: any, after: any): string[] {
       if (!p || pw !== cw) out.push(`${expertName(t, id)}، ویرایش و یادداشت مشتریان: ${WRITE_LEVEL_FA[cw]}`);
       const lw = capWriteLevel(v.loan_files, v.loan_files_write), plw = capWriteLevel(p?.loan_files, p?.loan_files_write);
       if (!p || plw !== lw) out.push(`${expertName(t, id)}، ویرایش و یادداشت پرونده‌ها: ${WRITE_LEVEL_FA[lw]}`);
+      const cl = effectiveAccessLevel(cw, v.customers_level), pcl = effectiveAccessLevel(pw, p?.customers_level);
+      if (cl !== pcl || (cl !== "read" && !p)) out.push(`${expertName(t, id)}، سطح روی مشتریان دیگران: ${ACCESS_LEVEL_FA[cl]}`);
+      const ll = effectiveAccessLevel(lw, v.loan_files_level), pll = effectiveAccessLevel(plw, p?.loan_files_level);
+      if (ll !== pll || (ll !== "read" && !p)) out.push(`${expertName(t, id)}، سطح روی پرونده‌های دیگران: ${ACCESS_LEVEL_FA[ll]}`);
     }
   } else if (section === "valid") {
     const b = before as ValidDoc, a = after as ValidDoc;

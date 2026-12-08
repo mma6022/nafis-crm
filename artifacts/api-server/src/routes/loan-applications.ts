@@ -287,7 +287,7 @@ function shape(r: any, actor: AuthUser): any {
       registrarReview,
       canCancel: canCancelLoanCase(r, actor),
       cancellationReason: cancellation?.reason ?? null,
-      ...(() => { const a = customerFileAccess(actor, Number(r.customer_id), "loan_files"); return { canEdit: a.canEdit, access: a.access ?? (a.canEdit ? "edit" : "view") }; })(),
+      ...(() => { const a = customerFileAccess(actor, Number(r.customer_id), "loan_files"); return { canEdit: a.canEdit, access: a.access ?? (a.canEdit ? "edit" : "view"), level: a.level, canEditFields: a.canEditFields }; })(),
       actionRequired: !["primary_contract_pending_signature", "approved_contract_pending_signature"].includes(r.stage) && canAct(r.stage, actor, Number(r.customer_id), r.status), actionRole: actionRoles[r.stage] ?? "customer", businessStatus, createdAt: r.created_at, updatedAt: r.updated_at ?? r.created_at };
 }
 function parseJson(value: any) { try { return value ? JSON.parse(value) : null; } catch { return null; } }
