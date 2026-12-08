@@ -179,3 +179,10 @@
 /* t1083 r2 (Armita): dual-role success — primary button, secondary link under it */
 .gauth .alt.suc{flex-direction:column;align-items:stretch;gap:6px}
 .gauth .alt.suc .link{align-self:center}
+
+/* t1084 fix (Mohammad: mobile login card lopsided — touches the left edge, gap on the right): .stage is a grid whose single
+   implicit auto column is sized by its max-content. The phone <input> (intrinsic size ≈ 20 chars, 20px + letter-spacing)
+   pushes that column to ~383px; on viewports narrower than that + 32px padding the column overflows, and in RTL the overflow
+   goes to the LEFT. minmax(0,1fr) caps the column at the stage's content width, so the card (width:min(100%,456px)) gets
+   equal side gutters (16px) on every width. */
+.gauth .stage{grid-template-columns:minmax(0,1fr)}
