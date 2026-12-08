@@ -10,10 +10,11 @@ import { customerDoc, dcList, ensureDcSchema, openReturn, planRequirements, reso
 type BotRow = { id: number; user_id: number; [k: string]: unknown };
 type ChatRow = { id: number; owner_id?: number; customer_id?: number | null; [k: string]: unknown };
 import { LOAN_STAGE_LABELS } from "./manager-work";
+import { normalizeMobile } from "./ics24";
 import { planChoiceLabel, planLabelForCustomer, publicBankNames } from "./plan-label";
 import { aiAutoOffIfNoKey, aiEnabled } from "./ai-master";
 import {
-  CB_IDENTITY_STEPS_TEXTS, extractIdentity, formatJalaliConfirm, isNo, isYes,
+  CB_IDENTITY_STEPS_TEXTS, extractIdentity, formatJalaliConfirm, isNo, isYes, parseNationalId, normalizeDigits as normalizeDigitsFa,
   type JalaliDate,
 } from "./bale-identity-parse";
 
@@ -65,6 +66,20 @@ export const CB_TEXTS = {
   identityAfter: "پس از بررسی، از همین گفتگو ادامه می‌دهید.",
   creditConsent: "هویت شما تأیید شده است. برای ادامه، با استعلام اعتبار از سرویس موجود موافقت کنید. کد یک‌بارمصرف به شماره‌ی خودتان پیامک می‌شود.",
   creditOtp: "کد یک‌بارمصرف به شماره‌تان پیامک شد. کد را اینجا وارد کنید؛ در پیام‌ها تکرار نمی‌شود.",
+  /* t1068: Shahkar (national ID ↔ mobile) runs BEFORE the OTP is sent. */
+  creditShahkarOk: "تطابق کد ملی و شماره‌ی موبایل تأیید شد.",
+  creditConsentTo: (m: string) => `کد به شماره‌ی ${m} پیامک می‌شود. اگر این شماره درست نیست، قبل از ارسال آن را ویرایش کنید.`,
+  creditMismatch: (m: string) =>
+    `کد ملی با شماره‌ی موبایل ${m} تطابق ندارد؛ یعنی این شماره به نام صاحب این کد ملی ثبت نشده است. شماره‌ی موبایل یا کد ملی را اصلاح کنید و دوباره امتحان کنید.`,
+  creditAskMobile: "شماره‌ی موبایل درست را بفرستید؛ شماره باید به نام خودتان ثبت شده باشد. مثال: ۰۹۱۲۳۴۵۶۷۸۹",
+  creditInvalidMobile: "شماره‌ی موبایل معتبر نیست. شماره را ۱۱ رقمی و با ۰۹ شروع کنید. مثال: ۰۹۱۲۳۴۵۶۷۸۹",
+  creditEditNid: "کد ملی را دوباره می‌گیریم و بعد تطابق آن با شماره‌ی موبایل را بررسی می‌کنیم.",
+  creditNeedNid: "برای بررسی تطابق با شماره‌ی موبایل، کد ملی‌تان را یک بار دیگر می‌گیریم.",
+  creditOtpTo: (m: string) => `کد به شماره‌ی ${m} فرستاده شد. اگر پیامک نرسید، چند لحظه صبر کنید و «ارسال مجدد کد» را بزنید یا شماره را ویرایش کنید.`,
+  creditOtpFormat: "کد پیامکی فقط رقم است (۴ تا ۸ رقم). کد را بفرستید؛ اگر پیامک نرسیده، «ارسال مجدد کد» را بزنید.",
+  creditOtpWrong: (left: number) => `کد درست نبود. دوباره بفرستید (${faDigits(left)} فرصت دیگر).`,
+  creditResent: "کد دوباره فرستاده شد.",
+  creditResendWait: "کد را تازه فرستاده‌ایم؛ حدود یک دقیقه صبر کنید و اگر نرسید دوباره بزنید.",
   creditFail: "استعلام اعتبار این بار انجام نشد. این مرحله جریان را نمی‌بندد.",
   creditFailNext: "کارشناس خودتان استعلام را پیگیری می‌کند. زمان مشخصی اعلام نمی‌شود.",
   creditFailHint: "می‌توانید از او کمک بگیرید یا بعداً از همین مرحله ادامه دهید.",
@@ -137,6 +152,9 @@ export const CB_BTNS = {
   sendPhoto: "ارسال عکس",
   replace: "جایگزینی",
   submitCode: "ثبت کد",
+  editMobile: "ویرایش شماره‌ی موبایل",
+  editNid: "ویرایش کد ملی",
+  resendCode: "ارسال مجدد کد",
   continue: "ادامه",
 } as const;
 
@@ -354,6 +372,7 @@ export function ensureCustomerBaleSchema(): void {
   try { execute("ALTER TABLE customer_bale_kb ADD COLUMN category TEXT"); } catch { /* already there */ }
   try { execute("ALTER TABLE customer_bale_kb ADD COLUMN scope TEXT"); } catch { /* already there */ }
   try { execute("ALTER TABLE customer_bale_filings ADD COLUMN identity_draft_json TEXT"); } catch { /* already there */ }
+  try { execute("ALTER TABLE customer_bale_filings ADD COLUMN credit_draft_json TEXT"); } catch { /* already there */ }
   schemaReady = true;
   try { ensureSharedCustomerBot(); } catch { /* bale_bots may not exist until ensureBaleBotSchema */ }
 }
@@ -411,7 +430,7 @@ export function last30DaysTehranWindow(now = new Date()): { start: string; end: 
 
 /* ---------------- queue ---------------- */
 
-export type CbKeyboard = "cb_menu" | "cb_back" | "cb_docs" | "cb_otp" | "cb_identity" | "cb_identity_confirm" | "contact" | null;
+export type CbKeyboard = "cb_menu" | "cb_back" | "cb_docs" | "cb_otp" | "cb_credit_consent" | "cb_credit_mismatch" | "cb_identity" | "cb_identity_confirm" | "contact" | null;
 
 export function cbQueueText(chat: { id: number }, bot: { id: number; user_id: number }, text: string, keyboard: CbKeyboard = null, at = nowIso()): number | null {
   if (!bcMaySendFromBot(bot as BotRow)) {
@@ -448,7 +467,10 @@ export function cbReplyMarkup(keyboard: string | null): Record<string, unknown> 
   if (keyboard === "cb_menu") return cbMenuKeyboard();
   if (keyboard === "cb_back") return cbBackKeyboard();
   if (keyboard === "cb_docs") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.sendPhoto }], [{ text: CB_BTNS.replace }], [{ text: CB_TEXTS.backMenu }]] };
-  if (keyboard === "cb_otp") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.submitCode }]] };
+  // t1068: «ثبت کد» used to be the only button here and only repeated the prompt (the customer thought it submitted the code). The code is typed as a message.
+  if (keyboard === "cb_otp") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.resendCode }], [{ text: CB_BTNS.editMobile }, { text: CB_BTNS.editNid }], [{ text: CB_TEXTS.backMenu }]] };
+  if (keyboard === "cb_credit_consent") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.sendCode }], [{ text: CB_BTNS.editMobile }, { text: CB_BTNS.editNid }], [{ text: CB_TEXTS.backMenu }]] };
+  if (keyboard === "cb_credit_mismatch") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.editMobile }, { text: CB_BTNS.editNid }], [{ text: CB_TEXTS.backMenu }]] };
   if (keyboard === "cb_identity") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.continue }]] };
   if (keyboard === "cb_identity_confirm") return { resize_keyboard: true, keyboard: [[{ text: CB_IDENTITY_STEPS_TEXTS.yes }, { text: CB_IDENTITY_STEPS_TEXTS.no }]] };
   return null;
@@ -621,6 +643,7 @@ export type FilingRow = {
   updated_at: string;
   created_at: string;
   identity_draft_json?: string | null;
+  credit_draft_json?: string | null;
 };
 
 export function cbActiveFiling(chatRow: number): FilingRow | null {
@@ -634,10 +657,10 @@ function saveFiling(f: FilingRow, at = nowIso()) {
   executeChanges(
     `UPDATE customer_bale_filings SET step=?, wait_kind=?, plan_id=?, identity_status=?, credit_status=?,
      docs_json=?, doc_index=?, review_ok=?, fee_paid=?, application_id=?, contract_generation_id=?,
-     contract_status=?, cancelled=?, identity_draft_json=?, updated_at=? WHERE id=?`,
+     contract_status=?, cancelled=?, identity_draft_json=?, credit_draft_json=?, updated_at=? WHERE id=?`,
     [f.step, f.wait_kind, f.plan_id, f.identity_status, f.credit_status, f.docs_json, f.doc_index,
       f.review_ok, f.fee_paid, f.application_id, f.contract_generation_id, f.contract_status, f.cancelled,
-      f.identity_draft_json ?? null, at, f.id],
+      f.identity_draft_json ?? null, f.credit_draft_json ?? null, at, f.id],
   );
 }
 
@@ -931,6 +954,47 @@ function setIdentityDraft(f: FilingRow, draft: IdentityDraft | null) {
   f.identity_draft_json = draft && (draft.nid || draft.birth || draft.sub) ? JSON.stringify(draft) : null;
 }
 
+/* ---------------- t1068: credit step (Shahkar → OTP) state ---------------- */
+
+/** nid = verified national ID of this filing (kept only here + masked in customer_credit_checks), mobile = number used for Shahkar and the OTP
+ *  (defaults to the customer's number; an edit stays on the filing and never rewrites the customer's phone), sub = waiting for a new mobile,
+ *  shahkar/wrong/resent = spend and abuse caps, sentAt = last OTP send (resend cooldown). */
+type CreditDraft = { nid?: string; mobile?: string; sub?: "mobile"; shahkar?: number; wrong?: number; resent?: number; sentAt?: string };
+export const CB_SHAHKAR_MAX = 6;
+export const CB_OTP_WRONG_MAX = 3;
+export const CB_OTP_RESEND_MAX = 3;
+export const CB_OTP_RESEND_COOLDOWN_MS = 60_000;
+
+function creditDraft(f: FilingRow): CreditDraft {
+  try { return f.credit_draft_json ? JSON.parse(f.credit_draft_json) as CreditDraft : {}; }
+  catch { return {}; }
+}
+function setCreditDraft(f: FilingRow, d: CreditDraft | null) {
+  const clean = d ? Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) : null;
+  f.credit_draft_json = clean && Object.keys(clean).length ? JSON.stringify(clean) : null;
+}
+function patchCreditDraft(f: FilingRow, patch: CreditDraft) { setCreditDraft(f, { ...creditDraft(f), ...patch }); }
+
+/** 0912***789: enough for the customer to recognise the number, never the full mobile in a chat line. */
+export function cbMaskMobile(m: string | null | undefined): string {
+  const d = String(m ?? "").replace(/\D/g, "");
+  return d.length >= 8 ? `${d.slice(0, 4)}***${d.slice(-3)}` : "***";
+}
+
+function creditMobile(f: FilingRow, customerId: number): string | undefined {
+  const d = creditDraft(f);
+  if (d.mobile) return d.mobile;
+  const c = queryRow("SELECT phone FROM customers WHERE id=?", [customerId]) as { phone?: string | null } | undefined;
+  return normalizeMobile(String(c?.phone ?? ""));
+}
+function creditNid(f: FilingRow, customerId: number): string | undefined {
+  const d = creditDraft(f);
+  if (d.nid) return d.nid;
+  const c = queryRow("SELECT national_code FROM customers WHERE id=?", [customerId]) as { national_code?: string | null } | undefined;
+  const nid = parseNationalId(String(c?.national_code ?? ""));
+  return nid.ok ? nid.nid : undefined;
+}
+
 function identityStepsPrompt(f: FilingRow): CbReply {
   const d = identityDraft(f);
   const head = stepLine(1) + "\n";
@@ -944,7 +1008,7 @@ function identityStepsPrompt(f: FilingRow): CbReply {
 function filingPrompt(f: FilingRow, customerId: number): CbReply {
   const head = (n: number) => stepLine(n) + "\n";
   if (f.wait_kind === "identity") return { text: head(1) + CB_TEXTS.identityWait, keyboard: "cb_back", wait: { title: CB_TEXTS.waitExpert, next: CB_TEXTS.identityWaitNext }, extras: [CB_TEXTS.identityAfter] };
-  if (f.wait_kind === "credit_otp") return { text: head(2) + CB_TEXTS.creditOtp, keyboard: "cb_otp" };
+  if (f.wait_kind === "credit_otp") return { text: head(2) + CB_TEXTS.creditOtp, keyboard: "cb_otp", extras: [CB_TEXTS.creditOtpTo(cbMaskMobile(creditMobile(f, customerId)))] };
   if (f.wait_kind === "credit_fail") return { text: head(2) + CB_TEXTS.creditFail, keyboard: "cb_back", wait: { title: CB_TEXTS.waitExpert, next: CB_TEXTS.creditFailNext }, extras: [CB_TEXTS.creditFailHint], buttons: [CB_BTNS.expert, CB_BTNS.later] };
   if (f.wait_kind === "docs") return { text: head(4) + CB_TEXTS.docsWait, keyboard: "cb_back", wait: { title: CB_TEXTS.waitExpert, next: CB_TEXTS.docsWaitNext } };
   if (f.wait_kind === "fee") return { text: head(6) + CB_TEXTS.feeWait, keyboard: "cb_back", wait: { title: CB_TEXTS.waitFee, next: CB_TEXTS.feeWaitNext }, extras: [CB_TEXTS.feeHint], buttons: [CB_BTNS.expert] };
@@ -956,7 +1020,7 @@ function filingPrompt(f: FilingRow, customerId: number): CbReply {
     else return { text: head(1) + CB_TEXTS.identityNeeded, keyboard: "cb_identity" };
   }
   if (f.step <= 2 && f.identity_status === "ok" && f.credit_status !== "ok") {
-    return { text: head(2) + CB_TEXTS.creditConsent, keyboard: "cb_back", buttons: [CB_BTNS.sendCode] };
+    return { text: head(2) + CB_TEXTS.creditConsent, keyboard: "cb_credit_consent", extras: [CB_TEXTS.creditConsentTo(cbMaskMobile(creditMobile(f, customerId)))], buttons: [CB_BTNS.sendCode, CB_BTNS.editMobile, CB_BTNS.editNid] };
   }
   if (f.step <= 3 && (f.credit_status === "ok" || f.credit_status === "fail_continue") && !f.plan_id) {
     const plans = cbTop3Plans(customerId);
@@ -1003,8 +1067,13 @@ export type InboundCtx = {
   hasPhoto?: boolean;
   // injectable services for tests
   identityFn?: (nationalId: string, birth: string) => Promise<"ok" | "wait" | "fail">;
-  creditStartFn?: () => Promise<"otp" | "fail">;
-  creditValidateFn?: (code: string) => Promise<"ok" | "fail">;
+  /** t1068: Shahkar national-ID ↔ mobile match. "error" = the provider could not answer (never shown to the customer as a mismatch). */
+  shahkarFn?: (nationalId: string, mobile: string) => Promise<"match" | "mismatch" | "error">;
+  /** Starts the credit inquiry for this national ID + mobile; "otp" only when the provider really accepted it (the SMS is sent by the provider). */
+  creditStartFn?: (p: { nationalId: string; mobile: string }) => Promise<"otp" | "fail">;
+  /** "wrong" = the code was rejected but the request is still open (the customer may retry); "fail" = the request is over. */
+  creditValidateFn?: (code: string) => Promise<"ok" | "wrong" | "fail">;
+  creditResendFn?: () => Promise<"sent" | "fail">;
   contractPath?: ContractPath;
   aiFetch?: ChatCompletionsFn;
   at?: string;
@@ -1157,6 +1226,7 @@ async function applyIdentityResult(ctx: InboundCtx, f: FilingRow, customerId: nu
   if (res === "ok") {
     f.identity_status = "ok"; f.step = 2; f.wait_kind = null;
     setIdentityDraft(f, null);
+    patchCreditDraft(f, { nid, sub: undefined });
     saveFiling(f, at);
     return send(ctx, filingPrompt(f, customerId));
   }
@@ -1225,6 +1295,129 @@ async function handleIdentitySteps(ctx: InboundCtx, f: FilingRow, t: string): Pr
   return send(ctx, identityStepsPrompt(f));
 }
 
+/* ---------------- t1068: credit step ---------------- */
+
+function creditFailed(ctx: InboundCtx, f: FilingRow, customerId: number, at: string): CbReply {
+  f.credit_status = "fail"; f.wait_kind = "credit_fail"; saveFiling(f, at);
+  cbOpenTask("credit_fail", { chatRow: ctx.chat.id, filingId: f.id, customerId, ownerId: cbHandoffOwnerId(customerId, ctx.chat.owner_id) }, at);
+  return send(ctx, filingPrompt(f, customerId));
+}
+
+/** Back to step 1 for a new national ID: it must be re-checked against the birth date (the identity check was for the old one). The mobile edit is kept. */
+function creditBackToNid(ctx: InboundCtx, f: FilingRow, customerId: number, at: string, intro: string): CbReply {
+  f.step = 1; f.identity_status = null; f.wait_kind = null; f.credit_status = null;
+  setIdentityDraft(f, { sub: "nid" });
+  patchCreditDraft(f, { nid: undefined, sub: undefined, wrong: 0 });
+  saveFiling(f, at);
+  const p = identityStepsPrompt(f);
+  return send(ctx, { text: p.text, keyboard: p.keyboard, extras: [intro] });
+}
+
+/** Shahkar first; a mismatch is told clearly with edit options; only a match sends the OTP. */
+async function creditShahkarThenOtp(ctx: InboundCtx, f: FilingRow, customerId: number, at: string): Promise<CbReply> {
+  const nid = creditNid(f, customerId);
+  if (!nid) return creditBackToNid(ctx, f, customerId, at, CB_TEXTS.creditNeedNid);
+  const mobile = creditMobile(f, customerId);
+  if (!mobile) {
+    patchCreditDraft(f, { sub: "mobile" }); f.wait_kind = null; saveFiling(f, at);
+    return send(ctx, { text: stepLine(2) + "\n" + CB_TEXTS.creditAskMobile, keyboard: "cb_back" });
+  }
+  const d = creditDraft(f);
+  if ((d.shahkar ?? 0) >= CB_SHAHKAR_MAX) { cbAudit("credit_shahkar_cap", ctx.chat.id, { filing: f.id }); return creditFailed(ctx, f, customerId, at); }
+  patchCreditDraft(f, { nid, mobile, sub: undefined, shahkar: (d.shahkar ?? 0) + 1 });
+  let sh: "match" | "mismatch" | "error" = "error";
+  try { if (ctx.shahkarFn) sh = await ctx.shahkarFn(nid, mobile); } catch { sh = "error"; }
+  cbAudit("credit_shahkar", ctx.chat.id, { filing: f.id, result: sh });
+  if (sh === "mismatch") {
+    f.wait_kind = null; f.credit_status = null; saveFiling(f, at);
+    return send(ctx, { text: stepLine(2) + "\n" + CB_TEXTS.creditMismatch(cbMaskMobile(mobile)), keyboard: "cb_credit_mismatch", buttons: [CB_BTNS.editMobile, CB_BTNS.editNid] });
+  }
+  if (sh !== "match") return creditFailed(ctx, f, customerId, at);
+  let start: "otp" | "fail" = "fail";
+  try { if (ctx.creditStartFn) start = await ctx.creditStartFn({ nationalId: nid, mobile }); } catch { start = "fail"; }
+  cbAudit("credit_otp_start", ctx.chat.id, { filing: f.id, result: start });
+  if (start !== "otp") return creditFailed(ctx, f, customerId, at);
+  f.wait_kind = "credit_otp"; f.credit_status = null;
+  patchCreditDraft(f, { wrong: 0, resent: 0, sentAt: at });
+  saveFiling(f, at);
+  const p = filingPrompt(f, customerId);
+  return send(ctx, { ...p, text: stepLine(2) + "\n" + CB_TEXTS.creditShahkarOk, extras: [CB_TEXTS.creditOtp, ...(p.extras ?? [])] });
+}
+
+async function creditResend(ctx: InboundCtx, f: FilingRow, customerId: number, at: string): Promise<CbReply> {
+  const d = creditDraft(f);
+  const age = d.sentAt ? Date.parse(at) - Date.parse(d.sentAt) : Infinity;
+  if (Number.isFinite(age) && age >= 0 && age < CB_OTP_RESEND_COOLDOWN_MS) {
+    return send(ctx, { text: stepLine(2) + "\n" + CB_TEXTS.creditResendWait, keyboard: "cb_otp" });
+  }
+  if ((d.resent ?? 0) >= CB_OTP_RESEND_MAX) return creditFailed(ctx, f, customerId, at);
+  let r: "sent" | "fail" = "fail";
+  try { if (ctx.creditResendFn) r = await ctx.creditResendFn(); } catch { r = "fail"; }
+  cbAudit("credit_otp_resend", ctx.chat.id, { filing: f.id, result: r });
+  if (r !== "sent") return creditFailed(ctx, f, customerId, at);
+  patchCreditDraft(f, { resent: (d.resent ?? 0) + 1, sentAt: at }); saveFiling(f, at);
+  return send(ctx, { text: stepLine(2) + "\n" + CB_TEXTS.creditResent, keyboard: "cb_otp", extras: [CB_TEXTS.creditOtpTo(cbMaskMobile(creditMobile(f, customerId)))] });
+}
+
+async function handleCreditStep(ctx: InboundCtx, f: FilingRow, t: string): Promise<CbReply | null> {
+  const at = ctx.at!;
+  const customerId = ctx.customerId!;
+  const d = creditDraft(f);
+  const isStart = t === CB_BTNS.sendCode || t.includes("موافقم");
+
+  if (t === CB_BTNS.editNid) return creditBackToNid(ctx, f, customerId, at, CB_TEXTS.creditEditNid);
+  if (t === CB_BTNS.editMobile) {
+    patchCreditDraft(f, { sub: "mobile" }); f.wait_kind = null; saveFiling(f, at);
+    return send(ctx, { text: stepLine(2) + "\n" + CB_TEXTS.creditAskMobile, keyboard: "cb_back" });
+  }
+
+  // waiting for a corrected mobile: validate its shape, then re-run Shahkar with it
+  if (d.sub === "mobile") {
+    const m = normalizeMobile(t);
+    if (!m) return send(ctx, { text: stepLine(2) + "\n" + CB_TEXTS.creditInvalidMobile, keyboard: "cb_back" });
+    patchCreditDraft(f, { mobile: m, sub: undefined }); saveFiling(f, at);
+    return await creditShahkarThenOtp(ctx, f, customerId, at);
+  }
+
+  if (f.wait_kind === "credit_otp") {
+    if (t === CB_BTNS.resendCode || isStart) return await creditResend(ctx, f, customerId, at);
+    // OTP is validated but NEVER stored or echoed. A code is digits only: anything else («ثبت کد», «پیامک نیومده») is NOT sent to the provider.
+    const code = normalizeDigitsFa(t).replace(/\s+/g, "");
+    if (!/^\d{4,8}$/.test(code)) return send(ctx, { text: stepLine(2) + "\n" + CB_TEXTS.creditOtpFormat, keyboard: "cb_otp" });
+    let res: "ok" | "wrong" | "fail" = "fail";
+    try { if (ctx.creditValidateFn) res = await ctx.creditValidateFn(code); } catch { res = "fail"; }
+    cbAudit("credit_otp_validate", ctx.chat.id, { filing: f.id, result: res });
+    if (res === "ok") {
+      f.credit_status = "ok"; f.step = 3; f.wait_kind = null; setCreditDraft(f, null); saveFiling(f, at);
+      return send(ctx, filingPrompt(f, customerId));
+    }
+    if (res === "wrong") {
+      const wrong = (d.wrong ?? 0) + 1;
+      if (wrong < CB_OTP_WRONG_MAX) {
+        patchCreditDraft(f, { wrong }); saveFiling(f, at);
+        return send(ctx, { text: stepLine(2) + "\n" + CB_TEXTS.creditOtpWrong(CB_OTP_WRONG_MAX - wrong), keyboard: "cb_otp" });
+      }
+    }
+    return creditFailed(ctx, f, customerId, at);
+  }
+
+  // a mobile typed on its own at the consent / mismatch screen is the corrected number (no need to press the edit button first)
+  if ((!f.wait_kind || f.wait_kind === "credit_fail") && /^[\d۰-۹٠-٩+\s-]{10,16}$/.test(t)) {
+    const m = normalizeMobile(t);
+    if (m) {
+      if (f.wait_kind === "credit_fail") { f.wait_kind = null; f.credit_status = null; patchCreditDraft(f, { wrong: 0, resent: 0 }); }
+      patchCreditDraft(f, { mobile: m, sub: undefined }); saveFiling(f, at);
+      return await creditShahkarThenOtp(ctx, f, customerId, at);
+    }
+  }
+
+  if (isStart) {
+    if (f.wait_kind === "credit_fail") { f.wait_kind = null; f.credit_status = null; patchCreditDraft(f, { wrong: 0, resent: 0 }); }
+    return await creditShahkarThenOtp(ctx, f, customerId, at);
+  }
+  return null;
+}
+
 /* ---------------- t991: never re-send an unchanged step prompt for free text ---------------- */
 
 /** A step prompt (e.g. «مرحله ۲ از ۷ — اعتبارسنجی») is sent when the filing enters or is resumed at that step.
@@ -1274,7 +1467,9 @@ async function handleFilingInput(ctx: InboundCtx, f: FilingRow, t: string): Prom
     if (m && ctx.identityFn) {
       const res = await ctx.identityFn(m[1], m[2]);
       if (res === "ok") {
-        f.identity_status = "ok"; f.step = 2; f.wait_kind = null; saveFiling(f, at);
+        f.identity_status = "ok"; f.step = 2; f.wait_kind = null;
+        const legacyNid = parseNationalId(m[1]); if (legacyNid.ok) patchCreditDraft(f, { nid: legacyNid.nid });
+        saveFiling(f, at);
         return send(ctx, filingPrompt(f, customerId));
       }
       f.identity_status = "wait"; f.wait_kind = "identity"; saveFiling(f, at);
@@ -1286,29 +1481,10 @@ async function handleFilingInput(ctx: InboundCtx, f: FilingRow, t: string): Prom
 
   if (f.wait_kind === "identity") return sendPromptOnce(ctx, f, customerId);
 
-  if (f.step <= 2 && (t === CB_BTNS.sendCode || t.includes("موافقم"))) {
-    const start = ctx.creditStartFn ? await ctx.creditStartFn() : "otp";
-    if (start === "otp") {
-      f.wait_kind = "credit_otp"; saveFiling(f, at);
-      return send(ctx, filingPrompt(f, customerId));
-    }
-    f.credit_status = "fail"; f.wait_kind = "credit_fail"; saveFiling(f, at);
-    cbOpenTask("credit_fail", { chatRow: ctx.chat.id, filingId: f.id, customerId, ownerId: cbHandoffOwnerId(customerId, ctx.chat.owner_id) }, at);
-    return send(ctx, filingPrompt(f, customerId));
-  }
-
-  if (f.wait_kind === "credit_otp") {
-    // OTP is validated but NEVER stored or echoed
-    const code = t.replace(/\s+/g, "");
-    if (t === CB_BTNS.submitCode) return send(ctx, filingPrompt(f, customerId));
-    const res = ctx.creditValidateFn ? await ctx.creditValidateFn(code) : "ok";
-    if (res === "ok") {
-      f.credit_status = "ok"; f.step = 3; f.wait_kind = null; saveFiling(f, at);
-      return send(ctx, filingPrompt(f, customerId));
-    }
-    f.credit_status = "fail"; f.wait_kind = "credit_fail"; saveFiling(f, at);
-    cbOpenTask("credit_fail", { chatRow: ctx.chat.id, filingId: f.id, customerId, ownerId: cbHandoffOwnerId(customerId, ctx.chat.owner_id) }, at);
-    return send(ctx, filingPrompt(f, customerId));
+  // t1068: the credit step = Shahkar (national ID ↔ mobile) → OTP sent by the provider → code verified. See handleCreditStep.
+  if (f.step <= 2 && f.identity_status === "ok" && f.credit_status !== "ok") {
+    const r = await handleCreditStep(ctx, f, t);
+    if (r) return r;
   }
 
   if (f.step <= 3 && !f.plan_id) {
