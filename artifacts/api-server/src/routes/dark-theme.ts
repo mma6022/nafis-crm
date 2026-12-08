@@ -5,7 +5,11 @@
  */
 import { Router, type IRouter, type Request, type Response } from "express";
 import { requireAuth, type AuthUser } from "../lib/auth";
-import { DARK_THEME_FLAG, darkThemeOn, getThemePref, isThemePref, setThemePref } from "../lib/dark-theme";
+import { DARK_THEME_FLAG, darkThemeOn as darkFlagOn, getThemePref, isThemePref, setThemePref } from "../lib/dark-theme";
+import { glassUiOn } from "../lib/glass-ui";
+
+// t1082: the glass UI (flag.crm_glass_ui_v1) carries the theme switch in its avatar menu with the same dark palette, so either flag enables it. Both OFF → unchanged.
+const darkThemeOn = () => darkFlagOn() || glassUiOn();
 
 const router: IRouter = Router();
 const uid = (res: Response) => Number((res.locals.authUser as AuthUser).id);

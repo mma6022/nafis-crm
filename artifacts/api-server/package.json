@@ -8,6 +8,7 @@
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:t1082-glass-ui": "node scripts/t1082-glass-ui-fixture.mjs",
     "test:t1069-dark-theme": "node scripts/t1069-dark-theme-fixture.mjs",
     "test:release-registry": "node --experimental-strip-types scripts/release-registry-fixture.mjs && bash scripts/release-registry-append-fixture.sh",
     "fixture": "node scripts/contracts-fixture.mjs",

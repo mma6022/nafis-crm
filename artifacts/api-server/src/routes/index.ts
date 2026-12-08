@@ -4,6 +4,7 @@ import crmRouter from "./crm";
 import consultationReportRouter from "./consultation-report";
 import customerSegmentsRouter from "./customer-segments";
 import darkThemeRouter from "./dark-theme";
+import glassUiRouter from "./glass-ui";
 import docResendRouter from "./doc-resend";
 import { staffChatRouter } from "./customer-chat";
 import { startDatabaseBackupScheduler } from "../lib/database-backup";
@@ -125,6 +126,7 @@ router.use("/internal-chat",createInternalChatRouter({db:crmDb,requireAuth,requi
   saveFile:saveChatObject,readFile:readChatObject,deleteFile:deleteChatObject,validateFile:validateInternalChatFile}));
 // Before crmRouter: «/consultations/report» must not reach «/consultations/:id».
 router.use(consultationReportRouter);
+router.use(glassUiRouter); // t1082 «ظاهر شیشه‌ای» (flag.crm_glass_ui_v1, OFF → /glass-ui/me enabled:false, دیگر مسیرها ۴۰۴)
 router.use(darkThemeRouter); // t1069 «تم تیره» (flag.dark_theme_v1, OFF → /me enabled:false)
 router.use(customerSegmentsRouter); // t878 گزارش مشتریان (flag.customer_segments_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴)
 router.use(docResendRouter); // t882 بازگشت مرحله و ارسال دوباره سند (flag.doc_resend_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴)
