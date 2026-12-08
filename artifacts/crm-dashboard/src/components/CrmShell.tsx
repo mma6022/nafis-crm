@@ -173,7 +173,6 @@ const titleFor = (location: string) => {
   const path = location.split("?")[0];
   if (path === "/today" || path.startsWith("/today/")) return "کارهای امروز من";
   if (/^\/social-hub\/bots\/\d+\/access/.test(path)) return "دسترسی ربات"; // social-hub v1.1 (Armita build-r1 §1)
-  if (path === "/settings/menus") return "مدیریت منوها"; // t1082 (page exists only while flag.crm_glass_ui_v1 is ON)
   const match = allNavItems
     .filter(item => item.href !== '/' && (location === item.href || location.startsWith(`${item.href}/`)))
     .sort((a, b) => b.href.length - a.href.length)[0];
@@ -434,7 +433,8 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const [pageTitleOv, setPageTitleOv] = useState<string | null>(null);
   useEffect(() => { const on = (e: Event) => setPageTitleOv((e as CustomEvent<{ title?: string | null }>).detail?.title ?? null);
     window.addEventListener('nafis:page-title', on); return () => window.removeEventListener('nafis:page-title', on); }, []);
-  const pageTitle = mcSurface && /^\/customers\/\d+/.test(location) ? 'پرونده‌ی مشتری'
+  const pageTitle = glassFlag && location === '/settings/menus' ? 'مدیریت منوها' // t1082: the page exists only while flag.crm_glass_ui_v1 is ON
+    : mcSurface && /^\/customers\/\d+/.test(location) ? 'پرونده‌ی مشتری'
     : mcSurface && location === '/loan-applications' ? 'ثبت درخواست تسهیلات'
     : (location === '/today' || location.startsWith('/today/')) ? 'کارهای امروز من'
     : (ssV2 && ssMobile && pageTitleOv) || (shCompact && shMobileTitle(location)) || (roleTitle ?? basePageTitle);

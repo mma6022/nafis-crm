@@ -37,6 +37,8 @@ type Props<T extends Item> = {
   extra?: ReactNode;
 };
 
+/** Tab labels = bottom-nav-v2 wording (HANDOFF §3.10). */
+const TAB_LABELS: Record<string, string> = { '/today': 'امروز', '/': 'امروز', '/payment-orders': 'دستور پرداخت', '/loan-applications': 'پرونده‌ها', '/customers': 'مشتری‌ها', '/bale-bot': 'ربات بله', '/internal-chat': 'داخلی' };
 const RAIL_KEY = 'nafis.glass.rail';
 const readRail = () => { try { return localStorage.getItem(RAIL_KEY) === '1'; } catch { return false; } };
 const fa = (n: number) => n.toLocaleString('fa-IR');
@@ -136,7 +138,7 @@ export function GlassNav<T extends Item>(p: Props<T>) {
     return (
       <>
         <nav className="gl-tabs" aria-label="ناوبری اصلی" data-testid="glass-tabs">
-          {tabs.map((t) => <div key={t.href} className={`gl-tab${isActive(t.href) ? ' on' : ''}`}>{renderLink(t, true, true)}</div>)}
+          {tabs.map((t) => <div key={t.href} className={`gl-tab${isActive(t.href) ? ' on' : ''}`}>{renderLink({ ...t, label: TAB_LABELS[t.href] ?? t.label }, true)}</div>)}
           <button ref={moreBtnRef} type="button" className={`gl-tab gl-tab-more${moreOpen || moreActive ? ' on' : ''}`} aria-haspopup="dialog" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)} data-testid="glass-more">
             <MoreHorizontal aria-hidden="true" /><span>بیشتر</span>
           </button>

@@ -161,9 +161,9 @@ html[data-theme='dark'] .gl-tabs { background: rgba(13,18,36,.72); border-color:
 }
 
 /* Beat the old sidebar's tablet / phone rules (index.css ≤980 / ≤640, nafis-theme.css) inside the glass surfaces. */
-.glass-ui .gl-side .side-link, .glass-ui .gl-sheet .side-link, .glass-ui .gl-flyout .side-link { justify-content: flex-start; padding: 0 12px 0 10px; min-height: 44px; }
+.glass-ui .gl-side .side-link, .glass-ui .gl-sheet .side-link, .glass-ui .gl-flyout .side-link { flex: 0 0 auto; width: 100%; flex-direction: row; justify-content: flex-start; gap: 10px; padding: 0 12px 0 10px; min-height: 44px; font-size: 14px; }
 .glass-ui .gl-side .side-link > span, .glass-ui .gl-sheet .side-link > span, .glass-ui .gl-flyout .side-link > span { display: block; flex: 1 1 0; min-width: 0; max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.glass-ui .gl-side .side-link .side-badge, .glass-ui .gl-sheet .side-link .side-badge, .glass-ui .gl-flyout .side-link .side-badge { position: static; top: auto; inset-inline-end: auto; }
+.glass-ui .gl-side .side-link :is(.side-badge, .sn-nav-badge), .glass-ui .gl-sheet .side-link :is(.side-badge, .sn-nav-badge), .glass-ui .gl-flyout .side-link :is(.side-badge, .sn-nav-badge) { position: static; top: auto; inset-inline-end: auto; flex: 0 0 auto; }
 .glass-ui .gl-tabs .side-link > span { display: block; }
 .glass-ui .gl-tabs .side-link .side-badge { position: absolute; }
 
