@@ -15,6 +15,7 @@ import customerPortalWalletRouter from "./routes/customer-portal-wallet";
 import { logger } from "./lib/logger";
 import { requireAuth } from "./lib/auth";
 import customerPortalAuthRouter from "./routes/customer-portal-auth";
+import glassAuthRouter from "./routes/glass-auth";
 import customerPortalProfileRouter from "./routes/customer-portal-profile";
 import customerPortalIntakeRouter from "./routes/customer-portal-intake";
 import { customerChatRouter } from "./routes/customer-chat";
@@ -111,6 +112,8 @@ app.use((req, res, next): void => {
   }
   next();
 });
+// t1083 glass «ورود یا ثبت‌نام» (flag.crm_glass_ui_v1, OFF → /status enabled:false, other routes 404)
+app.use("/api/auth/glass", glassAuthRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/customer-portal/auth", customerPortalAuthRouter);
 app.use("/api/customer-portal", customerPortalProfileRouter);
