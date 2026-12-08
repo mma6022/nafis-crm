@@ -23,6 +23,8 @@ import crypto from "node:crypto";
 import { crmDb, execute, executeChanges, queryRow, queryRows } from "./crm-db";
 import { isSalesManagerUser } from "./sales-manager";
 import { bfhOn } from "./bale-fullheight";
+import { bvaCanAccessSalesperson } from "./bale-view-as";
+import { smcCanViewCustomer } from "./smc-access-scope";
 import { sharedRouteAvailable, BB_EXCLUDED_USER_IDS, BB_LIMITS, bbLog, bbUser, bbView, botById, botLive, botSends, chatName, filesDir, nameOf, normPhone, type BbUser } from "./bale-bot";
 
 export const BWS_FLAG = "flag.bale_workspace_v1";
@@ -117,6 +119,22 @@ export function bwsSeesCustomer(u: BbUser, customerId: number | null): boolean {
   if (bwsCanManage(u)) return true;
   const c = queryRow<{ s: number | null }>("SELECT salesperson_id s FROM customers WHERE id=?", [customerId]);
   return !!c && u.salesperson_id != null && Number(c.s) === Number(u.salesperson_id);
+}
+/**
+ * t1047 (READ only): may this viewer see the customer's file in the Bale workspace context column / wallet tab / brief?
+ * = bwsSeesCustomer (own customer, manager/admin) OR the t927 view-as grant (Hasani → Kazemi 8 + Ghasemi 3, flag.bale_view_as_v1)
+ * OR a manager «دسترسی کارشناس‌ها» view grant (customers/loan_files = team|all). Writes (stars, invite, send) keep the strict gates:
+ * a view grant never sends as another expert and never texts a customer.
+ */
+export function bwsCanViewCustomer(u: BbUser, customerId: number | null): boolean {
+  if (!customerId) return false;
+  if (bwsSeesCustomer(u, customerId)) return true;
+  const c = queryRow<{ s: number | null }>("SELECT salesperson_id s FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [customerId]);
+  if (!c) return false;
+  if (u.role !== "salesperson" || u.salesperson_id == null) return false;
+  if (bvaCanAccessSalesperson(u, c.s)) return true;
+  const actor = { id: u.id, role: u.role, salespersonId: u.salesperson_id, customerScope: "assigned" as const };
+  return smcCanViewCustomer(actor, customerId, "customers") || smcCanViewCustomer(actor, customerId, "loan_files");
 }
 /** Send gate: Ghasemi's bot is read-only here, bots on bale_bot.no_send_sp and dead bots never send. */
 export function bwsBotSendable(botId: number): boolean {

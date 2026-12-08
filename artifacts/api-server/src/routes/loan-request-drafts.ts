@@ -2,7 +2,7 @@ import { Router, type RequestHandler } from "express";
 import { requireAuth, type AuthUser } from "../lib/auth";
 import {
   DraftError, canViewDrafts, createDraft, deleteDraft, draftCounts, ensureLoanRequestDraftSchema, getDraft, listDrafts,
-  autoDeleteEnabled, listLegacyPreRegistrations, listOpenDraftsForCustomer, listOrphanPaidFees, openDraftForCustomer, seesAllDrafts, startLoanRequestDraftScheduler, updateDraft,
+  autoDeleteEnabled, draftCustomerAllowed, listLegacyPreRegistrations, listOpenDraftsForCustomer, listOrphanPaidFees, openDraftForCustomer, seesAllDrafts, startLoanRequestDraftScheduler, updateDraft,
 } from "../lib/loan-request-drafts";
 import { queryRow } from "../lib/crm-db";
 import { mcFlagOn } from "../lib/multi-case";
@@ -41,7 +41,7 @@ router.get("/loan-request-drafts/counts", wrap((_req, res) => { res.json(draftCo
 router.get("/loan-request-drafts/by-customer/:customerId", wrap((req, res) => {
   const u = user(res), customerId = intId(req.params.customerId);
   const c = queryRow<any>("SELECT salesperson_id FROM customers WHERE id=?", [customerId]);
-  if (!c || (!seesAllDrafts(u) && c.salesperson_id !== u.salespersonId)) throw new DraftError(404, "customer_not_found");
+  if (!c || !draftCustomerAllowed(u, customerId, c.salesperson_id)) throw new DraftError(404, "customer_not_found");
   const draft = openDraftForCustomer(customerId, u);
   res.json(mcFlagOn(u.id) ? { draft, drafts: listOpenDraftsForCustomer(customerId, u) } : { draft });
 }));

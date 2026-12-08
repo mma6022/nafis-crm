@@ -1027,6 +1027,8 @@ export async function cbDrainInbound(): Promise<void> {
   for (const j of jobs) await cbHandleInbound(j);
 }
 
+export const CB_START_RE = /^\/start(?:@[A-Za-z0-9_]+)?(?:[\s_]\S*)?$/i;
+
 export async function cbHandleInbound(ctx: InboundCtx): Promise<CbReply | null> {
   ensureCustomerBaleSchema();
   if (!cbAnyFlagOn()) return null;
@@ -1035,6 +1037,12 @@ export async function cbHandleInbound(ctx: InboundCtx): Promise<CbReply | null> 
   ctx.at = at;
 
   if (!ctx.customerId) return null; // number not linked yet — bale-contact owns this
+
+  // t1057: «/start» (also «/start <token>» from a redirect link) from an already-linked customer must always show the menu again.
+  // Before, it fell through every branch below and the bot stayed silent (no «پیگیری پرونده‌ی تسهیلات» / «ثبت درخواست»).
+  if (CB_START_RE.test(t)) {
+    return send(ctx, { text: CB_TEXTS.welcomeBack(firstName(ctx.customerName)), keyboard: "cb_menu" });
+  }
 
   if (t === CB_TEXTS.backMenu || t === CB_BTNS.gotIt) {
     return send(ctx, { text: CB_TEXTS.welcomeBack(firstName(ctx.customerName)), keyboard: "cb_menu" });

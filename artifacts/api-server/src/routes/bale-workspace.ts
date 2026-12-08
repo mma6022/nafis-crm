@@ -13,7 +13,7 @@ import { queryRow, queryRows } from "../lib/crm-db";
 import { BB_LIMITS, bbUser, nameOf, type BbUser } from "../lib/bale-bot";
 import {
   BWS_NEVER_USER_IDS, BWS_NO_BALE_TEXT, K, adminState, audienceChats, bwsBotSendable, bwsCanManage, bwsChatFor, bwsCustomerAccess, bwsInvite, bwsInviteRefresh,
-  bwsMe, bwsOn, bwsQueue, bwsSeesCustomer, bwsStageFile, bwsTick, ensureBwsSchema, explainedOf, fill, inviteView, invitesOf, parseAudience, planTermsMessage, plans,
+  bwsMe, bwsOn, bwsQueue, bwsCanViewCustomer, bwsSeesCustomer, bwsStageFile, bwsTick, ensureBwsSchema, explainedOf, fill, inviteView, invitesOf, parseAudience, planTermsMessage, plans,
   recordExplained, scenarioById, scenarioConfirm, scenarioSave, scenarioSetStatus, setBwsKick, setSetting, setStars, setTerms, starsOf, termsOf, trainingAdd,
   trainingDir, trainingList, trainingView, inSendHours,
 } from "../lib/bale-workspace";
@@ -43,7 +43,7 @@ function context(u: BbUser, customerId: number) {
   const c = queryRow<any>("SELECT id,name,phone,national_code,salesperson_id,credit_grade,credit_rank,registration_source,lead_source,source FROM customers WHERE id=?", [customerId]);
   if (!c) return null;
   const owner = queryRow<any>("SELECT id,full_name,username FROM users WHERE salesperson_id=? AND role='salesperson' ORDER BY active DESC, id LIMIT 1", [c.salesperson_id ?? -1]);
-  if (!bwsSeesCustomer(u, customerId)) return { restricted: true, customer: { id: c.id, name: c.name, expert: owner && !BWS_NEVER_USER_IDS.includes(owner.id) ? nameOf(owner) : null } };
+  if (!bwsCanViewCustomer(u, customerId)) return { restricted: true, customer: { id: c.id, name: c.name, expert: owner && !BWS_NEVER_USER_IDS.includes(owner.id) ? nameOf(owner) : null } };
   let dossier: Record<string, unknown> | null = null;
   try {
     const d = buildDossier(customerId, {});
@@ -115,7 +115,7 @@ export function createBaleWorkspaceRouter(opts: { kick?: () => void } = {}): IRo
     if (!bfhOn()) return fail(res, 404, "not_found");
     const u = U(res); const c = bwsChatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
     if (!c.customer_id) return fail(res, 409, "not_linked");
-    if (!bwsSeesCustomer(u, c.customer_id) || !bfhCanViewWallet(res.locals.authUser as AuthUser | undefined, c.customer_id)) return fail(res, 403, "forbidden");
+    if (!bwsCanViewCustomer(u, c.customer_id) || !bfhCanViewWallet(res.locals.authUser as AuthUser | undefined, c.customer_id)) return fail(res, 403, "forbidden");
     res.setHeader("Cache-Control", "no-store");
     res.json({ chatId: c.id, ...bfhWallet(c.customer_id) });
   });
@@ -176,7 +176,7 @@ export function createBaleWorkspaceRouter(opts: { kick?: () => void } = {}): IRo
   });
   /* ه: invite (Bale + SMS). Today card (customer id) or the chat's linked customer. */
   r.get("/bale-workspace/customers/:id/brief", (req, res) => {
-    const u = U(res); const cid = num(req.params.id); const c = bwsCustomerAccess(u, cid); if (!c) return fail(res, 403, "forbidden");
+    const u = U(res); const cid = num(req.params.id); if (!bwsCanViewCustomer(u, cid)) return fail(res, 403, "forbidden"); // t1047: read-only brief; invite/stars stay strict
     const chat = queryRow<{ id: number }>("SELECT c.id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.customer_id=? AND b.user_id NOT IN (3,29) ORDER BY COALESCE(c.last_at,c.created_at) DESC LIMIT 1", [cid]);
     const visibleChat = chat && bwsChatFor(u, chat.id) ? chat.id : null;
     res.json({ customerId: cid, chatId: visibleChat, invites: invitesOf(cid), stars: starsOf(cid) });

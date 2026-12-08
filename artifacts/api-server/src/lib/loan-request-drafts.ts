@@ -7,6 +7,7 @@ import { crmDb, execute, executeChanges, queryRow, queryRows, runImmediateTransa
 import type { AuthUser } from "./auth";
 import { customerSearchSql } from "./customer-id-search";
 import { mcFlagOn } from "./multi-case";
+import { smcCanEditCustomer } from "./smc-access-scope";
 
 export const DRAFT_STEP_LABELS = [
   "انتخاب مشتری", "اطلاعات هویتی", "احراز هویت", "رتبه اعتباری", "طرح و شرط",
@@ -100,6 +101,17 @@ export class DraftError extends Error {
 // ---------------------------------------------------------------- access
 /** Admin and any «all»-scope role (e.g. registrar) may see/continue every draft; «assigned» roles only their customers'. */
 export function seesAllDrafts(u: AuthUser) { return u.role === "admin" || u.customerScope === "all"; }
+/**
+ * t1047: can this user work a draft of this customer? admin / «all»-scope roles: yes; the owner: yes; otherwise only when the
+ * sales manager's «دسترسی کارشناس‌ها» grant WIDENS file writes (loan_files_write = team on a teammate's customer, = all on anyone's).
+ * Same tri-state as POST /loan-applications (smcCanEditCustomer(..., "loan_files") === true); «فقط مشاهده» / own never widens.
+ * Lists and counts stay own-only on purpose (the «در انتظار ثبت» queue is not widened by this grant).
+ */
+export function draftCustomerAllowed(u: AuthUser, customerId: number | null | undefined, ownerSalespersonId: number | null | undefined): boolean {
+  if (seesAllDrafts(u)) return true;
+  if (u.salespersonId != null && ownerSalespersonId != null && Number(ownerSalespersonId) === Number(u.salespersonId)) return true;
+  return customerId != null && smcCanEditCustomer(u, Number(customerId), "loan_files") === true;
+}
 export function canCreateDrafts(u: AuthUser) { return u.role === "admin" || u.permissions.includes("loan_applications.create"); }
 /** Drafts are pre-case work: only roles that can start a request (admin, registrar, salesperson), not funder/accounting. */
 export function canViewDrafts(u: AuthUser) { return canCreateDrafts(u); }
@@ -183,7 +195,7 @@ export function shapeDraft(r: any, u: AuthUser | null, nowMs = Date.now()) {
     applicationId: r.application_id ?? r.fee_application_id ?? null,
     requestKey: r.request_key ?? null,
     deletedAt: r.deleted_at ?? null, deleteReason: r.delete_reason ?? null,
-    canContinue: !!u && !r.deleted_at && canCreateDrafts(u) && (seesAllDrafts(u) || r.customer_salesperson_id === u.salespersonId),
+    canContinue: !!u && !r.deleted_at && canCreateDrafts(u) && draftCustomerAllowed(u, r.customer_id, r.customer_salesperson_id),
     canDelete: !!u && !r.deleted_at && u.role === "admin" && r.fee_charge_id == null,
   };
 }
@@ -294,7 +306,7 @@ export function listLegacyPreRegistrations(u: AuthUser, opts: { scope?: "mine" |
 function rowById(id: number) { return queryRow<any>(`${SELECT} WHERE d.id=?`, [id]); }
 export function getDraft(id: number, u: AuthUser, nowMs = Date.now()) {
   const r = rowById(id);
-  if (!r || (!seesAllDrafts(u) && r.customer_salesperson_id !== u.salespersonId)) throw new DraftError(404, "draft_not_found");
+  if (!r || !draftCustomerAllowed(u, r.customer_id, r.customer_salesperson_id)) throw new DraftError(404, "draft_not_found");
   return shapeDraft(r, u, nowMs);
 }
 export function openDraftForCustomer(customerId: number, u: AuthUser | null) {
@@ -311,13 +323,13 @@ function audit(draftId: number, customerId: number, action: string, actorId: num
     [draftId, customerId, action, actorId, reason, detail == null ? null : JSON.stringify(detail), ts]);
 }
 function scopedCustomer(customerId: number, u: AuthUser) {
-  const s = scopeSql(u);
-  return queryRow<any>(`SELECT c.id,c.name,c.salesperson_id FROM customers c WHERE c.id=? AND c.merged_into_customer_id IS NULL${s.sql}`, [customerId, ...s.params]);
+  const c = queryRow<any>("SELECT c.id,c.name,c.salesperson_id FROM customers c WHERE c.id=? AND c.merged_into_customer_id IS NULL", [customerId]);
+  return c && draftCustomerAllowed(u, customerId, c.salesperson_id) ? c : undefined;
 }
 /** Row for continuing/changing: must exist, be open and be continuable by this user. */
 function writableRow(id: number, u: AuthUser) {
   const r = rowById(id);
-  if (!r || (!seesAllDrafts(u) && r.customer_salesperson_id !== u.salespersonId)) throw new DraftError(404, "draft_not_found");
+  if (!r || !draftCustomerAllowed(u, r.customer_id, r.customer_salesperson_id)) throw new DraftError(404, "draft_not_found");
   if (r.deleted_at || r.fee_application_id) throw new DraftError(410, "draft_closed", { applicationId: r.application_id ?? r.fee_application_id ?? null });
   if (!canCreateDrafts(u)) throw new DraftError(403, "Forbidden");
   return r;
@@ -401,7 +413,7 @@ export function draftForFeeCharge(draftId: unknown, customerId: number, planId: 
   const id = Number(draftId);
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error("invalid_draft");
   const r = rowById(id);
-  if (!r || Number(r.customer_id) !== customerId || (!seesAllDrafts(u) && r.customer_salesperson_id !== u.salespersonId)) throw new Error("draft_not_found");
+  if (!r || Number(r.customer_id) !== customerId || !draftCustomerAllowed(u, customerId, r.customer_salesperson_id)) throw new Error("draft_not_found");
   if (r.deleted_at || r.fee_application_id) throw new Error("draft_closed");
   if (r.fee_charge_id != null && Number(r.fee_plan_id) !== planId) throw new Error("draft_fee_plan_locked");
   return r;
@@ -425,7 +437,7 @@ export function draftForSubmit(draftId: unknown, customerId: number, feeChargeId
     const id = Number(draftId);
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error("invalid_draft");
     const row = rowById(id);
-    if (!row || Number(row.customer_id) !== customerId || (!seesAllDrafts(u) && row.customer_salesperson_id !== u.salespersonId)) throw new Error("draft_not_found");
+    if (!row || Number(row.customer_id) !== customerId || !draftCustomerAllowed(u, customerId, row.customer_salesperson_id)) throw new Error("draft_not_found");
     if (row.deleted_at) throw new Error("draft_closed");
     if (row.fee_charge_id != null) throw new Error("draft_fee_mismatch");
     return row;
