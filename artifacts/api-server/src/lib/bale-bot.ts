@@ -420,9 +420,11 @@ export function storeUpdate(bot: BotRow, u: any): number[] {
   } else executeChanges("UPDATE bale_bot_chats SET first_name=COALESCE(?,first_name), last_name=COALESCE(?,last_name), username=COALESCE(?,username) WHERE id=?",
     [m.from.first_name ?? null, m.from.last_name ?? null, m.from.username ?? null, c.id]);
   const p = parseMessage(m);
+  // t1057: remember whether this very update linked the chat through a redirect «start» link, so the welcome + menu go out below.
+  let linkedByStartLink = false;
   if (p.text && shSendHooks?.shClaimStartParam(bot, c.id, p.text)) {
     const fresh = queryRow<{ id: number; customer_id: number | null }>("SELECT id,customer_id FROM bale_bot_chats WHERE id=?", [c.id]);
-    if (fresh) c = fresh;
+    if (fresh) { linkedByStartLink = !c.customer_id && !!fresh.customer_id; c = fresh; }
   }
   if (edited) {
     executeChanges("UPDATE bale_bot_messages SET text=?, edited_at=? WHERE chat_row=? AND dir='in' AND bale_message_id=?", [p.text, t, c.id, m.message_id]);
@@ -447,7 +449,7 @@ export function storeUpdate(bot: BotRow, u: any): number[] {
     const after = queryRow<any>("SELECT * FROM bale_bot_chats WHERE id=?", [c.id]);
     if (after && customerBale.cbAnyFlagOn()) {
       customerBale.ensureCustomerBaleSchema();
-      const linkedNow = after.customer_id && !c.customer_id;
+      const linkedNow = (after.customer_id && !c.customer_id) || linkedByStartLink; // t1057: a start-link link also gets the welcome + menu
       if (linkedNow) {
         const cust = queryRow<{ first_name: string; last_name: string; name: string }>("SELECT first_name, last_name, name FROM customers WHERE id=?", [after.customer_id]);
         const nm = cust ? (cust.first_name || cust.name || "") : "";

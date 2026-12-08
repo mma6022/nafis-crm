@@ -38,6 +38,8 @@ export const BC_GHASEMI_USER_ID = 3;
 /** Hasani, Kazemi, Tajik — the only bots that may send contact-capture messages. */
 export const BC_SEND_USER_IDS = [2, 8, 7] as const;
 export const BC_RESEND_MS = 5 * 60_000;
+export const BC_START_REASK_MS = 20_000;
+const BC_START_RE = /^\/start(?:@[A-Za-z0-9_]+)?(?:[\s_]\S*)?$/i;
 export const BC_REMINDER_MS = 24 * 60 * 60_000;
 
 export const BC_PRIV = "شماره فقط برای پیگیری خودتان استفاده می‌شود.";
@@ -269,6 +271,19 @@ export function bcAfterInbound(bot: BotRow, chatId: number, p: {
       bcQueueText(chat, bot, BC_TYPED_BAD, "contact", at);
       return;
     }
+  }
+
+  // t1057: the «اشتراک شماره» keyboard is one-time (Bale hides it after one tap or dismissal). A repeated «/start» from a chat that is still
+  // unlinked gets it again (at most one per BC_START_REASK_MS), instead of silence. Never for a linked chat or a pending typed number.
+  if (p.kind === "text" && p.text && BC_START_RE.test(p.text.trim()) && !chat.customer_id && !chat.pending_typed_phone && chat.contact_asked_at) {
+    const lastAsk = Date.parse(chat.contact_asked_at);
+    if (!Number.isFinite(lastAsk) || Date.now() - lastAsk >= BC_START_REASK_MS) {
+      if (bcQueueText(chat, bot, bcAskFirst(bot), "contact", at)) {
+        markAsked(chat.id, at, false);
+        bcAudit({ chatRow: chat.id, botId: bot.id, baleUserId: chat.bale_user_id, source: "start_reask", outcome: "queued" });
+      }
+    }
+    return;
   }
 
   // First contact: one automatic «اشتراک شماره» request. Not on Ghasemi. Not if already asked / linked / typed-pending.
