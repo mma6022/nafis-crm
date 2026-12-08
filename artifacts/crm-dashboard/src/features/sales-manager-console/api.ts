@@ -12,7 +12,13 @@ export type DailyOp = { op: 'add' | 'remove' | 'move' | 'restore'; expertId: str
 export type DailyDoc = { blocks: { global: Block[] | null; team: Record<string, Block[]>; expert: Record<string, Block[]> }; ops?: DailyOp[] };
 export type Level = 'locked' | 'own' | 'team' | 'all';
 export type WriteLevel = 'none' | 'own' | 'team' | 'all';
-export type AccessPolicy = { customers: Level; loan_files: Level; customers_write?: WriteLevel; loan_files_write?: WriteLevel };
+/** t1068: what the expert may do on cases they do not own once the write reach is team|all: read | write (add entries) | edit. Missing = legacy → edit on team|all. */
+export type AccessLevel = 'read' | 'write' | 'edit';
+export type AccessPolicy = { customers: Level; loan_files: Level; customers_write?: WriteLevel; loan_files_write?: WriteLevel; customers_level?: AccessLevel; loan_files_level?: AccessLevel };
+export const ACCESS_LEVELS: AccessLevel[] = ['read', 'write', 'edit'];
+export const reachCoversOthers = (reach: WriteLevel): boolean => reach === 'team' || reach === 'all';
+export const effectiveAccessLevel = (reach: WriteLevel, raw: unknown): AccessLevel =>
+  !reachCoversOthers(reach) ? 'read' : raw === 'read' || raw === 'write' || raw === 'edit' ? raw : 'edit';
 export type AccessDoc = { policies: Record<string, AccessPolicy> };
 export const capWriteLevel = (view: Level | string | undefined, write: WriteLevel | string | null | undefined): WriteLevel => {
   const v = view === 'locked' || view === 'own' || view === 'team' || view === 'all' ? view : 'own';
