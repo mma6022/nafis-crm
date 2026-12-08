@@ -320,8 +320,9 @@ function planLabel(bankName: string | null | undefined, planName: string | null 
   return "لندتک";
 }
 
-function caseHref(id: number, stage: string | null, customerId: number): string {
-  if (stage === "draft") return `/loan-applications?new=1&customerId=${customerId}&from=customer`;
+function caseHref(id: number, _stage: string | null, _customerId: number): string {
+  // t1068 (Mohammad): a case card on «کارهای امروز من» opens THAT facility case directly. Draft-stage cases used to link to
+  // /loan-applications?new=1&…, which for sales experts renders the «پرونده‌های من» kanban (no wizard) → they had to search.
   return `/loan-applications/${id}`;
 }
 

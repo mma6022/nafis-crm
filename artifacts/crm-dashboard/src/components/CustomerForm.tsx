@@ -50,7 +50,7 @@ export function CustomerForm({ open, customer, salespersons, onClose, onSaved, l
   const [intakeTouched, setIntakeTouched] = useState(false);
   const [urgentPick, setUrgentPick] = useState<UrgentPickValue>({ on: false, reasonCode: '', reasonText: '' });
   const [triedSave, setTriedSave] = useState(false);
-  const [done, setDone] = useState<{ name: string; owner: string; source: string; rank: string; urgent: string } | null>(null);
+  const [done, setDone] = useState<{ id: number; name: string; owner: string; source: string; rank: string; urgent: string } | null>(null);
   useEffect(() => { if (open && !intakeTouched && intakeOpts.data) setIntake(emptyIntake(intakeOpts.data)); }, [open, intakeOpts.data, intakeTouched]);
   const changeIntake = (v: IntakeValue) => { setIntakeTouched(true); setIntake(v); };
   const urgentPayload = () => urgentPick.on ? { isUrgent: true, urgentReasonCode: urgentPick.reasonCode, urgentReasonText: urgentPick.reasonCode === 'other' ? urgentPick.reasonText.trim() : undefined } : { isUrgent: false };
@@ -96,7 +96,7 @@ export function CustomerForm({ open, customer, salespersons, onClose, onSaved, l
       }
     }
     refreshCustomerViews(queryClient, saved.id);
-    if (summary) { setDone({ name: saved.name, owner: saved.salespersonName || 'بدون تخصیص', source: labelOf(intakeOpts.data?.leadSources, intake.leadSource) + (intake.leadSource === 'other' && intake.leadSourceOther.trim() ? ` (${intake.leadSourceOther.trim()})` : ''),
+    if (summary) { setDone({ id: saved.id, name: saved.name, owner: saved.salespersonName || 'بدون تخصیص', source: labelOf(intakeOpts.data?.leadSources, intake.leadSource) + (intake.leadSource === 'other' && intake.leadSourceOther.trim() ? ` (${intake.leadSourceOther.trim()})` : ''),
       rank: labelOf(intakeOpts.data?.ranks, intake.intakeCreditRank), urgent: saved.isUrgent ? 'بله؛ به کارشناس خبر داده شد' : 'خیر' }); return; }
     onSaved();
   };
@@ -193,7 +193,10 @@ export function CustomerForm({ open, customer, salespersons, onClose, onSaved, l
       {done ? <div className="li-sum" data-testid="li-create-summary" role="status">
         <div className="csx-note ok"><p>مشتری «{done.name}» ثبت شد.</p></div>
         <dl><dt>کارشناس</dt><dd>{done.owner}</dd><dt>منبع</dt><dd>{done.source}</dd><dt>رتبه‌ی اعتباری</dt><dd>{done.rank}</dd><dt>فوری</dt><dd>{done.urgent}</dd></dl>
-        <button type="button" className="csx-primary" onClick={onSaved} data-testid="li-summary-done">تمام</button>
+        <div className="li-sum-acts">
+          <Link href={`/customers/${done.id}`} className="csx-primary" onClick={onSaved} data-testid="li-summary-go-customer">رفتن به پرونده مشتری</Link>
+          <button type="button" className="csx-ghost" onClick={onSaved} data-testid="li-summary-done">تمام</button>
+        </div>
       </div> : null}
       <form id="customer-form-el" hidden={Boolean(done)} onSubmit={submit} noValidate>
         <div className="form-grid">

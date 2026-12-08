@@ -255,3 +255,14 @@ section.ldx { container-type: inline-size; container-name: ldx; }
 
 /* t1049: identity document that came from a Bale chat tag (flag.bale_doc_tagging_v1) */
 .lwz-src-bale { display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; background: #F3BD47; color: #0B1450; font-size: 13px; font-weight: 700; margin-inline-start: 6px; }
+
+/* t1068 (Mohammad): success screen after «ثبت پرونده», with navigation to the customer file / the facility case. */
+.lwz .lwz-done { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 28px 12px 20px; max-width: 520px; margin: 0 auto; }
+.lwz .lwz-done-ic { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: #e8f7ee; color: #15803d; }
+.lwz .lwz-done h2 { margin: 4px 0 0; font-size: 22px; font-weight: 800; }
+.lwz .lwz-done-sub { margin: 0; color: var(--nf-ink-muted, #556); line-height: 1.9; }
+.lwz .lwz-done-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; margin-top: 8px; }
+.lwz .lwz-done-acts .btn { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; }
+.lwz .lwz-done-acts .lwz-done-loan { border: 1px solid var(--nf-brand-300, #c7d2fe); }
+.lwz .lwz-done-close { background: none; border: 0; font: inherit; color: var(--nf-ink-muted, #667); text-decoration: underline; cursor: pointer; min-height: 44px; padding: 0 12px; }
+@media (max-width: 699.98px) { .lwz .lwz-done-acts { grid-template-columns: 1fr; } .lwz .lwz-done { padding-top: 16px; } }
