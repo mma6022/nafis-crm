@@ -46,11 +46,12 @@ export function mountGlassAuth(root: HTMLElement): () => void {
   const setTheme = (t: 'dark' | 'light') => {
     root.dataset.theme = t;
     $('themeIcon').firstElementChild?.setAttribute('href', t === 'dark' ? '#ga-i-sun' : '#ga-i-moon');
-    try { localStorage.setItem(THEME_KEY, t); } catch { /* private mode */ }
   };
+  const saveTheme = (t: 'dark' | 'light') => { try { localStorage.setItem(THEME_KEY, t); } catch { /* private mode */ } };
+  // t1083 r2: dark by default; light only if the user picked light before and it is saved.
   let saved: string | null = null; try { saved = localStorage.getItem(THEME_KEY); } catch { /* */ }
   setTheme(saved === 'light' ? 'light' : 'dark');
-  on($('themeBtn'), 'click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
+  on($('themeBtn'), 'click', () => { const t = root.dataset.theme === 'dark' ? 'light' : 'dark'; setTheme(t); saveTheme(t); });
 
   on(card, 'scroll', () => { if (card.scrollLeft) card.scrollLeft = 0; if (card.scrollTop) card.scrollTop = 0; });
   on(steps, 'scroll', () => { if (steps.scrollLeft) steps.scrollLeft = 0; });
@@ -97,8 +98,12 @@ export function mountGlassAuth(root: HTMLElement): () => void {
     showPhoneErr('');
   });
   function showPhoneErr(t: string) { msg('phoneMsg', t); $('phoneField').classList.toggle('bad', !!t); }
+  let pendingResend: { secs: number; tooMany: boolean } | null = null;
+  const readResend = (json: Json): { secs: number; tooMany: boolean } | null =>
+    typeof json.resend_in === 'number' ? { secs: Math.max(0, json.resend_in), tooMany: json.too_many === true } : null;
   async function requestCode(): Promise<boolean> {
     const r = await post('/auth/glass/otp/request', { mobile: phoneVal });
+    pendingResend = readResend(r.json);
     if (r.status === 202) return true;
     if (r.status === 404) { window.location.reload(); return false; } // flag turned off meanwhile → the classic login
     const t = typeof r.json.message === 'string' ? r.json.message : NET_FA;
@@ -137,7 +142,7 @@ export function mountGlassAuth(root: HTMLElement): () => void {
   }
   function onInput(i: number) {
     if (locked || busy) return;
-    clearBad();
+    if (digits(boxes[i].value)) clearBad(); else clearBoxStyles();
     let raw = digits(boxes[i].value); const prev = boxes[i]._p || '';
     if (raw.length === 2 && prev) raw = raw[0] === prev ? raw[1] : raw[0];
     if (raw.length > 1) { fill(raw, i); return; } // paste or SMS autofill
@@ -147,7 +152,7 @@ export function mountGlassAuth(root: HTMLElement): () => void {
   }
   function onKey(e: KeyboardEvent, i: number) {
     if (e.key === 'Backspace') {
-      e.preventDefault(); if (locked || busy) return; clearBad();
+      e.preventDefault(); if (locked || busy) return; clearBoxStyles();
       if (boxes[i].value) setBox(i, ''); else if (i > 0) { boxes[i - 1].focus(); setBox(i - 1, ''); }
       paint();
     } else if (e.key === 'ArrowLeft' && i < OTP_LEN - 1) { e.preventDefault(); boxes[i + 1].focus(); }
@@ -155,7 +160,7 @@ export function mountGlassAuth(root: HTMLElement): () => void {
   }
   function fill(str: string, from: number) {
     if (locked || busy) return;
-    clearBad();
+    if (str) clearBad(); else clearBoxStyles();
     const s = str.slice(0, OTP_LEN - from);
     [...s].forEach((d, k) => setBox(from + k, d));
     paint();
@@ -170,32 +175,55 @@ export function mountGlassAuth(root: HTMLElement): () => void {
     locked = false; clearBoxes(); clearBad(); resetMerge();
     showStep(sOtp);
     later(() => boxes[0].focus(), T.step);
-    startCountdown();
+    startCountdown(pendingResend ?? { secs: RESEND_SEC, tooMany: false });
   }
   on($('editPhone'), 'click', () => { if (busy) return; stopCountdown(); showStep(sPhone); later(() => phone.focus(), T.step); });
 
   /* ---- ارسال دوباره (۶۰ ثانیه، مطابق سرور) ---- */
-  function startCountdown() {
-    stopCountdown(); cdEnd = Date.now() + RESEND_SEC * 1000;
-    $('resendTxt').hidden = false; $('resendBtn').hidden = true; tick(); cdTimer = window.setInterval(tick, 250);
+  /* t1083 r2: the countdown runs to the server's own deadline (resend_in). Normal: «ارسال دوباره تا ۰:۵۹».
+     Cooldown / lockout (too_many): «تلاش‌های زیاد؛ ارسال دوباره تا ۰:۴۵». The button only appears when it reaches 0. */
+  let tooMany = false;
+  function fmtCd(total: number) {
+    const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), sec = total % 60;
+    return fa(h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`);
+  }
+  function paintCountdownLabel() {
+    $('resendLead').textContent = tooMany ? '' : 'کد را دریافت نکردید؟ ';
+    $('resendPrefix').textContent = tooMany ? 'تلاش‌های زیاد؛ ارسال دوباره تا ' : 'ارسال دوباره تا ';
+  }
+  function startCountdown(state: { secs: number; tooMany: boolean }) {
+    stopCountdown(); tooMany = state.tooMany; paintCountdownLabel();
+    cdEnd = Date.now() + state.secs * 1000;
+    $('resendTxt').hidden = false; $('resendBtn').hidden = true;
+    ($('resendBtn') as HTMLButtonElement).disabled = true;
+    tick();
+    if (state.secs > 0) cdTimer = window.setInterval(tick, 250);
   }
   function stopCountdown() { window.clearInterval(cdTimer); cdTimer = 0; }
   function tick() {
     const rem = Math.max(0, (cdEnd - Date.now()) / 1000);
-    if (rem <= 0) { stopCountdown(); $('resendTxt').hidden = true; $('resendBtn').hidden = false; return; }
-    const s = Math.max(0, Math.ceil(rem) - 1);
-    $('cd').textContent = fa(`0:${String(s).padStart(2, '0')}`);
+    if (rem <= 0) {
+      stopCountdown(); $('resendTxt').hidden = true; $('resendBtn').hidden = false;
+      ($('resendBtn') as HTMLButtonElement).disabled = false; tooMany = false;
+      return;
+    }
+    $('cd').textContent = fmtCd(Math.max(0, Math.ceil(rem) - 1));
   }
   on($('resendBtn'), 'click', async () => {
     if (busy) return; busy = true;
     const sent = await requestCode();
     busy = false;
-    if (!sent) return;
-    locked = false; clearBoxes(); clearBad(); startCountdown(); boxes[0].focus();
+    if (!sent) {
+      if (pendingResend && pendingResend.secs > 0) startCountdown({ secs: pendingResend.secs, tooMany: true });
+      return;
+    }
+    locked = false; clearBoxes(); clearBad(); startCountdown(pendingResend ?? { secs: RESEND_SEC, tooMany: false }); boxes[0].focus();
   });
 
   /* ---- بررسی کد ---- */
   function clearBad() { otp.classList.remove('bad', 'shake'); $('otpMsg').classList.remove('show'); }
+  /** t1083 r2 (optional, Armita): after a wrong code the red boxes are cleared but the message stays until the next digit. */
+  const clearBoxStyles = () => otp.classList.remove('bad', 'shake');
   function resetMerge() {
     otp.classList.remove('merge', 'gone'); $('vpill').classList.remove('on', 'verifying', 'ok'); card.classList.remove('ok', 'leaving');
     boxes.forEach((b) => b.style.removeProperty('--dx'));
@@ -216,8 +244,13 @@ export function mountGlassAuth(root: HTMLElement): () => void {
     const t = status === 401 ? 'کد اشتباه است' : status === 429 ? LOCK_FA : typeof json.message === 'string' ? json.message : NET_FA;
     msg('otpMsg', t);
     later(() => otp.classList.remove('shake'), T.shake);
-    if (locked) { busy = false; return; } // boxes stay read-only; «ارسال دوباره» appears when the server cooldown ends
-    later(() => { clearBoxes(); busy = false; boxes[0].focus(); }, T.clear);
+    if (locked) {
+      busy = false;
+      const st = readResend(json);
+      startCountdown({ secs: st?.secs ?? RESEND_SEC, tooMany: true });
+      return; // boxes stay read-only until a new code can be requested
+    }
+    later(() => { clearBoxes(); clearBoxStyles(); busy = false; boxes[0].focus(); }, T.clear);
   }
   function mergeAnim(after: () => void) {
     const wrap = $('otpWrap').getBoundingClientRect(); const cx = wrap.left + wrap.width / 2;

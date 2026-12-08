@@ -17,9 +17,9 @@ import { createSession, getAuthenticatedUser, getAuthUserById } from "../lib/aut
 import { createCustomerPortalSession } from "../lib/customer-portal-auth";
 import { execute, runImmediateTransaction } from "../lib/crm-db";
 import { markPortalRegistration, portalNewCustomerOwner, portalOwnerLogged } from "../lib/customer-portal-features";
-import { canonicalCustomersForMobile, consumePortalOtp, mobileFrom, requestPortalOtp } from "../lib/portal-otp";
+import { SEND_COOLDOWN_MS, canonicalCustomersForMobile, consumePortalOtp, mobileFrom, requestPortalOtp } from "../lib/portal-otp";
 import {
-  GLASS_UI_FLAG, consumeGlassToken, glassAuthOn, issueGlassToken, localMobile, normalizePersonName, staffIdsForMobile,
+  GLASS_UI_FLAG, challengesSince, glassResendState, sendBlockedBy, hasCustomerPortalSession, consumeGlassToken, glassAuthOn, issueGlassToken, localMobile, normalizePersonName, staffIdsForMobile,
 } from "../lib/glass-auth";
 
 const router = Router();
@@ -32,14 +32,25 @@ const gate = (_req: Request, res: Response, next: () => void) => {
   next();
 };
 
-router.get("/status", (_req, res) => {
+// t1083 r2: while ON, say whether the visitor already has a session, so the login page can send them to their own panel
+// (staff → CRM, customer → customer panel; both → staff). OFF keeps the old body { enabled:false, flag }.
+router.get("/status", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
-  res.json({ enabled: glassAuthOn(), flag: GLASS_UI_FLAG });
+  if (!glassAuthOn()) { res.json({ enabled: false, flag: GLASS_UI_FLAG }); return; }
+  const signedIn = getAuthenticatedUser(req) ? "staff" : hasCustomerPortalSession(req) ? "customer" : null;
+  res.json({ enabled: true, flag: GLASS_UI_FLAG, signed_in: signedIn });
 });
 
 router.post("/otp/request", gate, async (req, res): Promise<void> => {
+  const mobile = mobileFrom(req.body?.mobile);
+  // t1083 r2: did the engine refuse this send (cooldown / daily send limit)? Read-only snapshot BEFORE the request.
+  const blocked = sendBlockedBy(challengesSince(req), mobile);
   const outcome = await requestPortalOtp(req.body?.mobile, req);
-  res.status(outcome.status).json(outcome.body);
+  const state = glassResendState(mobile, req);
+  // Same shape for every number (existing, new, invalid, throttled): the engine's body + resend_in + too_many.
+  // An invalid number is never sent a code and gets the same 60 s countdown and too_many:false as a fresh valid number.
+  if (!mobile) { res.status(outcome.status).json({ ...outcome.body, resend_in: Math.round(SEND_COOLDOWN_MS / 1000), too_many: false }); return; }
+  res.status(outcome.status).json({ ...outcome.body, resend_in: state.resend_in, too_many: blocked || state.too_many });
 });
 
 type Who =
@@ -69,7 +80,8 @@ router.post("/otp/verify", gate, (req, res): void => {
   const result = consumePortalOtp(mobile, code, req, () => classify(mobile));
   if (!result.valid) {
     if (result.rateLimited || result.locked) {
-      res.status(429).json({ error: result.rateLimited ? "otp_rate_limited" : "otp_locked", locked: true, message: LOCK_FA });
+      const state = glassResendState(mobile, req);
+      res.status(429).json({ error: result.rateLimited ? "otp_rate_limited" : "otp_locked", locked: true, message: LOCK_FA, resend_in: state.resend_in, too_many: true });
     } else {
       res.status(401).json({ error: "invalid_code", message: "کد اشتباه است" });
     }

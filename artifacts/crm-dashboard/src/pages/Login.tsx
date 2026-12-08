@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { useLocation, Link } from 'wouter';
+import { useLocation, Link, Redirect } from 'wouter';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -8,7 +8,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import '@/customer-portal/portal.css';
 import './login.css';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
-import { useGlassAuthEnabled } from '@/features/glass-auth/useGlassAuth';
+import { useGlassLoginGate } from '@/features/glass-auth/useGlassAuth';
 
 // t1083 glass «ورود یا ثبت‌نام» (flag.crm_glass_ui_v1 ON only; OFF → ClassicLoginPage below, unchanged)
 const GlassAuth = lazy(() => import('@/features/glass-auth/GlassAuth'));
@@ -23,7 +23,9 @@ const loginSchema = z.object({
 type LoginFormValues = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
-  const glass = useGlassAuthEnabled();
+  const { glass, redirect, waiting } = useGlassLoginGate();
+  if (glass && waiting) return null;
+  if (glass && redirect) return <Redirect to={redirect} />; // t1083 r2: already signed in → own panel
   if (glass) return <Suspense fallback={null}><GlassAuth /></Suspense>;
   return <ClassicLoginPage />;
 }

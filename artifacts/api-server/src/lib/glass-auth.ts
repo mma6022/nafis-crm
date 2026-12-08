@@ -100,3 +100,94 @@ export function normalizePersonName(value: unknown): string | undefined {
 
 /** Local display form of a +98 mobile (0912…). */
 export const localMobile = (mobile: string) => mobile.replace(/^\+98/, "0");
+
+/* ---- t1083 r2 (Armita review): when may this mobile / IP ask for a NEW code, and when may it VERIFY again? ----
+ * Read-only over customer_portal_otp_challenges, the same rows and limits the portal engine uses (lib/portal-otp.ts), so the answer
+ * depends only on earlier requests from this mobile / IP, never on whether the number is staff, customer or new. */
+import type { Request } from "express";
+import {
+  portalHmac, MAX_DAILY_IP_ATTEMPTS, MAX_DAILY_IP_SENDS, MAX_DAILY_MOBILE_ATTEMPTS, MAX_DAILY_MOBILE_SENDS, MAX_OTP_ATTEMPTS, SEND_COOLDOWN_MS, requestIp,
+} from "./portal-otp";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ts = (iso: string) => Date.parse(iso);
+/** Seconds from `now` until `at`, rounded up; 0 when already passed. */
+const secsUntil = (at: number, now: number) => Math.max(0, Math.ceil((at - now) / 1000));
+
+/** Earliest t ≥ now at which the rows inside the rolling 24 h window (created_at > t − 24 h) weigh < max. */
+function rollingFree(rows: Array<{ created_at: string; w: number }>, max: number, now: number): number {
+  const sorted = rows.filter((r) => ts(r.created_at) > now - DAY_MS).sort((a, b) => ts(a.created_at) - ts(b.created_at));
+  let sum = sorted.reduce((a, r) => a + Number(r.w), 0);
+  let t = now;
+  for (const r of sorted) {
+    if (sum < max) break;
+    sum -= Number(r.w);
+    t = Math.max(t, ts(r.created_at) + DAY_MS);
+  }
+  return t;
+}
+
+export type GlassResendState = { resend_in: number; too_many: boolean };
+
+/**
+ * resend_in = seconds until this mobile / IP may get a new code (normal 60 s cooldown after a send, or a longer limit).
+ * too_many  = «تلاش‌های زیاد»: the newest code for this mobile used all its tries, or a daily send / verify limit is reached.
+ */
+export function glassResendState(mobile: string | undefined, req: Request, now = Date.now()): GlassResendState {
+  return evaluateResend(challengesSince(req), mobile, req, now);
+}
+
+type ChallengeRow = { mobile: string; ip_hash: string; attempts: number; created_at: string; expires_at: string; consumed_at: string | null; delivery_status: string };
+/** Snapshot of the recent challenge rows (last 24 h / today), so «before» and «after» a request can be compared. */
+export function challengesSince(req: Request, now = Date.now()): { rows: ChallengeRow[]; ipHash: string } {
+  const ipHash = portalHmac(requestIp(req), "customer-portal-ip");
+  const dayStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
+  const rows = queryRows<ChallengeRow>(
+    "SELECT mobile, ip_hash, attempts, created_at, expires_at, consumed_at, delivery_status FROM customer_portal_otp_challenges WHERE created_at>=? OR created_at>=?",
+    [new Date(now - DAY_MS).toISOString(), new Date(dayStart).toISOString()],
+  );
+  return { rows, ipHash };
+}
+/** The engine refuses a send while this mobile or IP has a request in the last 60 s, or hit its daily send limit. */
+export function sendBlockedBy(snapshot: { rows: ChallengeRow[]; ipHash: string }, mobile: string | undefined, now = Date.now()): boolean {
+  const dayStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
+  const mine = mobile ? snapshot.rows.filter((r) => r.mobile === mobile) : [];
+  const ip = snapshot.rows.filter((r) => r.ip_hash === snapshot.ipHash);
+  const recent = (list: ChallengeRow[]) => list.some((r) => ts(r.created_at) > now - SEND_COOLDOWN_MS);
+  const today = (list: ChallengeRow[]) => list.filter((r) => ts(r.created_at) >= dayStart).length;
+  return recent(mine) || recent(ip) || today(mine) >= MAX_DAILY_MOBILE_SENDS || today(ip) >= MAX_DAILY_IP_SENDS;
+}
+function evaluateResend(snapshot: { rows: ChallengeRow[]; ipHash: string }, mobile: string | undefined, _req: Request, now: number): GlassResendState {
+  const { rows, ipHash } = snapshot;
+  const dayStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
+  const mine = mobile ? rows.filter((r) => r.mobile === mobile) : [];
+  const ip = rows.filter((r) => r.ip_hash === ipHash);
+  const lastCreated = (list: typeof rows) => list.reduce((a, r) => Math.max(a, ts(r.created_at)), 0);
+  // send cooldown (60 s after the last request of this mobile or IP)
+  let sendAt = Math.max(lastCreated(mine) + SEND_COOLDOWN_MS, lastCreated(ip) + SEND_COOLDOWN_MS, now);
+  // daily send limits (UTC day, like the engine)
+  const today = (list: typeof rows) => list.filter((r) => ts(r.created_at) >= dayStart);
+  if (today(mine).length >= MAX_DAILY_MOBILE_SENDS || today(ip).length >= MAX_DAILY_IP_SENDS) sendAt = Math.max(sendAt, dayStart + DAY_MS);
+  // daily verify-attempt limits (rolling 24 h of summed attempts, like the engine)
+  const verifyAt = Math.max(
+    rollingFree(mine.map((r) => ({ created_at: r.created_at, w: r.attempts })), MAX_DAILY_MOBILE_ATTEMPTS, now),
+    rollingFree(ip.map((r) => ({ created_at: r.created_at, w: r.attempts })), MAX_DAILY_IP_ATTEMPTS, now),
+  );
+  // per-code lockout: the newest sent challenge of this mobile used all its tries → a new code is needed
+  const newestSent = mine.filter((r) => r.delivery_status === "sent").sort((a, b) => ts(b.created_at) - ts(a.created_at))[0];
+  const codeLocked = Boolean(newestSent && newestSent.consumed_at == null && ts(newestSent.expires_at) > now && Number(newestSent.attempts) >= MAX_OTP_ATTEMPTS);
+  // «تلاش‌های زیاد»: per-code lockout, daily verify limit, or a send limit LONGER than the normal 60 s cooldown
+  const dailySend = sendAt > Math.max(lastCreated(mine), lastCreated(ip), now) + SEND_COOLDOWN_MS;
+  const tooMany = codeLocked || verifyAt > now || dailySend;
+  return { resend_in: secsUntil(Math.max(sendAt, verifyAt), now), too_many: tooMany };
+}
+
+/** Read-only: does the request carry a live customer-portal session? (same token hash as lib/customer-portal-auth.ts; never clears cookies) */
+export function hasCustomerPortalSession(req: Request): boolean {
+  const cookies = req.cookies as Record<string, unknown> | undefined;
+  const token = cookies?.customer_portal_session;
+  const secret = process.env.SESSION_SECRET;
+  if (typeof token !== "string" || !token || !secret) return false;
+  const hash = createHmac("sha256", secret).update(`customer-portal-session:${token}`).digest("hex");
+  return Boolean(queryRow("SELECT 1 AS x FROM customer_portal_sessions WHERE token_hash=? AND expires_at>?", [hash, new Date().toISOString()]));
+}

@@ -44,7 +44,7 @@ const smsStub = {
   },
 };
 await build({
-  stdin: { contents: `export { default as glassAuthRouter } from './src/routes/glass-auth'; export { default as portalAuthRouter } from './src/routes/customer-portal-auth'; export { default as authRouter } from './src/routes/auth'; export * from './src/lib/glass-auth'; export * from './src/lib/portal-otp'; export { execute, queryRow, queryRows } from './src/lib/crm-db';`, resolveDir: process.cwd(), loader: "ts" },
+  stdin: { contents: `export { default as glassAuthRouter } from './src/routes/glass-auth'; export { default as portalAuthRouter } from './src/routes/customer-portal-auth'; export { default as authRouter } from './src/routes/auth'; export * from './src/lib/glass-auth'; export * from './src/lib/portal-otp'; export { execute, queryRow, queryRows } from './src/lib/crm-db'; `, resolveDir: process.cwd(), loader: "ts" },
   bundle: true, platform: "node", format: "esm", outfile: out, external: ["express", "node:*", "pino", "pino-http", "pino-pretty"], logLevel: "error",
   plugins: [smsStub],
   banner: { js: "import {createRequire as __cr} from 'node:module'; const require = __cr(import.meta.url); import {fileURLToPath as __f} from 'node:url'; const __filename=__f(import.meta.url); const __dirname=__filename.slice(0,__filename.lastIndexOf('/'));" },
@@ -118,7 +118,12 @@ ok((await call("GET", "/api/auth/glass/status")).json.enabled === true, "ON → 
   const ip = freshIp(); answers.push(await call("POST", "/api/auth/glass/otp/request", { mobile: LOCK }, { ip })); answers.push(await call("POST", "/api/auth/glass/otp/request", { mobile: EXP }, { ip })); // 2nd = IP cooldown
   answers.push(await call("POST", "/api/auth/glass/otp/request", { mobile: STAFF })); // mobile cooldown (throttled, no SMS)
   const ref = answers[0];
-  ok(answers.every((a) => a.status === ref.status && a.text === ref.text && a.cookies.length === 0), "identical status+body, no cookie, for every kind of number (incl. invalid + throttled)");
+  const generic = (a) => { const { resend_in, too_many, ...rest } = a.json; return JSON.stringify(rest); };
+  ok(answers.every((a) => a.status === ref.status && generic(a) === generic(ref) && a.cookies.length === 0), "identical status+generic body, no cookie, for every kind of number (incl. invalid + throttled)");
+  // t1083 r2: resend_in / too_many are always present; a fresh request → 60 s / false for EVERY number (staff, dual, customer, new, inactive, invalid)
+  ok(answers.every((a) => typeof a.json.resend_in === "number" && typeof a.json.too_many === "boolean"), "resend_in + too_many present");
+  ok(answers.slice(0, 8).every((a) => a.json.resend_in === 60 && a.json.too_many === false), "fresh request: same 60 s countdown, too_many=false, for every kind of number");
+  ok(answers[8].json.too_many === true && answers[9].json.too_many === true && answers[8].json.resend_in > 0 && answers[8].json.resend_in <= 60, "cooldown (same IP / same mobile within 60 s) → too_many with the real remaining seconds");
   ok(ref.status === 202 && ref.json.ok === true, "generic 202");
   ok(sms().filter((s) => s.mobile === "+98" + STAFF.slice(1)).length === 1, "cooldown is the portal's: 2nd request within 60s sends nothing");
   ok(!sms().some((s) => s.mobile === "+98" + EXP.slice(1)), "per-IP cooldown is the portal's");
@@ -207,6 +212,11 @@ ok((await call("GET", "/api/auth/glass/status")).json.enabled === true, "ON → 
   ok(MAX_OTP_ATTEMPTS === 5 && statuses.slice(0, 4).every((s) => s === 401) && statuses[4] === 429, `wrong ×5 → 401,401,401,401,429 (${statuses})`);
   const after = await call("POST", "/api/auth/glass/otp/verify", { mobile: LOCK, code });
   ok(after.status === 429 && after.json.locked === true && after.cookies.length === 0, "locked: even the right code is refused");
+  ok(after.json.too_many === true && after.json.resend_in === 0, "lockout, cooldown already over → too_many, 0 s (a new code may be requested now)");
+  // lockout while still inside the 60 s cooldown → remaining seconds of that cooldown
+  execute("UPDATE customer_portal_otp_challenges SET created_at=? WHERE mobile=?", [new Date(Date.now() - 20_000).toISOString(), "+98" + LOCK.slice(1)]);
+  const again = await call("POST", "/api/auth/glass/otp/verify", { mobile: LOCK, code: wrongOf(code) });
+  ok(again.status === 429 && again.json.too_many === true && again.json.resend_in >= 38 && again.json.resend_in <= 41, `lockout 20 s after the send → ~40 s (${again.json.resend_in})`);
   ok((await call("POST", "/api/customer-portal/auth/otp/verify", { mobile: LOCK, code })).status === 401, "the portal sees the same exhausted challenge (one engine)");
 }
 
@@ -251,6 +261,52 @@ ok((await call("GET", "/api/auth/glass/status")).json.enabled === true, "ON → 
     assert.ok(!/console\.(log|info|debug)\([^)]*code/i.test(t), `no code logging in ${f}`);
   }
   n++;
+}
+
+// ---------------- t1083 r2: resend deadline = real server deadline; identical for existing and new numbers ----------------
+{
+  const A = mob(1).replace("0919", "0918"), B = mob(2).replace("0919", "0918"); // A existing customer, B new
+  mkCustomer(A);
+  const ip = freshIp();
+  // 5 sends today for each (daily mobile send limit), spaced > 60 s apart
+  for (const m of [A, B]) {
+    for (let k = 0; k < 5; k++) {
+      await call("POST", "/api/auth/glass/otp/request", { mobile: m }, { ip: freshIp() });
+      execute("UPDATE customer_portal_otp_challenges SET created_at=? WHERE mobile=?", [new Date(Date.now() - (k + 2) * 120_000).toISOString(), "+98" + m.slice(1)]);
+    }
+  }
+  const before = sms().length;
+  const ra = await call("POST", "/api/auth/glass/otp/request", { mobile: A }, { ip });
+  const rb = await call("POST", "/api/auth/glass/otp/request", { mobile: B }, { ip: freshIp() });
+  ok(sms().length === before, "daily send limit: nothing sent");
+  const midnight = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()) + 86_400_000;
+  const expect = Math.ceil((midnight - Date.now()) / 1000);
+  ok(ra.json.too_many === true && rb.json.too_many === true, "daily limit → too_many");
+  ok(Math.abs(ra.json.resend_in - expect) <= 3 && Math.abs(rb.json.resend_in - expect) <= 3, `daily limit → seconds until UTC midnight (${ra.json.resend_in} ≈ ${expect})`);
+  ok(ra.status === rb.status && ra.text === rb.text, "daily limit: identical answer for an existing customer and a new number");
+  // cooldown remaining reflects the real last request time
+  const C = mob(3).replace("0919", "0918");
+  await call("POST", "/api/auth/glass/otp/request", { mobile: C }, { ip: freshIp() });
+  execute("UPDATE customer_portal_otp_challenges SET created_at=? WHERE mobile=?", [new Date(Date.now() - 15_000).toISOString(), "+98" + C.slice(1)]);
+  const rc = await call("POST", "/api/auth/glass/otp/request", { mobile: C }, { ip: freshIp() });
+  ok(rc.json.too_many === true && rc.json.resend_in >= 43 && rc.json.resend_in <= 46, `cooldown 15 s after a send → ~45 s left (${rc.json.resend_in})`);
+}
+
+// ---------------- t1083 r2: /status signed_in (flag ON only) ----------------
+{
+  setFlag(null);
+  ok(!("signed_in" in (await call("GET", "/api/auth/glass/status")).json), "OFF → status has no signed_in");
+  setFlag("1");
+  ok((await call("GET", "/api/auth/glass/status")).json.signed_in === null, "ON, anonymous → signed_in null");
+  // staff session
+  // customer session via the portal OTP
+  execute("UPDATE customer_portal_otp_challenges SET created_at=? WHERE mobile=?", [new Date(Date.now() - 120_000).toISOString(), "+98" + CUST.slice(1)]);
+  const ip = freshIp();
+  await call("POST", "/api/customer-portal/auth/otp/request", { mobile: CUST }, { ip });
+  const cv = await call("POST", "/api/customer-portal/auth/otp/verify", { mobile: CUST, code: lastCode(CUST) }, { ip });
+  const cc = cv.cookies.find((c) => c.startsWith("customer_portal_session="));
+  ok(Boolean(cc), "customer session cookie issued");
+  ok((await call("GET", "/api/auth/glass/status", null, { cookie: cc })).json.signed_in === "customer", "customer session → signed_in customer");
 }
 
 server.close();

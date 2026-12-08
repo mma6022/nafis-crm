@@ -93,13 +93,14 @@ export function GlassAuth() {
               </div>
               <p className="msg" data-ga="otpMsg" role="alert" />
               <div className="foot">
-                <span className="resend">کد را دریافت نکردید؟ <span data-ga="resendTxt">ارسال دوباره تا <b className="num" data-ga="cd">۰:۵۹</b></span><button type="button" className="link" data-ga="resendBtn" hidden>ارسال دوباره</button></span>
+                <span className="resend"><span data-ga="resendLead">کد را دریافت نکردید؟ </span><span data-ga="resendTxt"><span data-ga="resendPrefix">ارسال دوباره تا </span><b className="num" data-ga="cd">۰:۵۹</b></span><button type="button" className="link" data-ga="resendBtn" hidden>ارسال دوباره</button></span>
                 <button type="button" className="link edit" data-ga="editPhone"><I n="edit" />ویرایش شماره</button>
               </div>
             </div>
           </div>
           <div className="alt suc" data-ga="custSwitch" hidden>
-            <button type="button" className="link small" data-ga="staffBtn">ادامه در پنل CRM</button>
+            {/* t1083 r2 (Armita): primary «ادامه در پنل CRM ←», secondary link «ورود به پنل مشتری» below it */}
+            <button type="button" className="cta" data-ga="staffBtn">ادامه در پنل CRM ←</button>
             <button type="button" className="link small" data-ga="custBtn">ورود به پنل مشتری</button>
           </div>
           <i className="okglow" aria-hidden="true" />

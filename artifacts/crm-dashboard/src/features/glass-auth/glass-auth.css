@@ -169,3 +169,10 @@
 .gauth .field input:-webkit-autofill{-webkit-text-fill-color:var(--text);transition:background-color 9999s 0s}
 .gauth .ob[readonly]{cursor:default}
 .gauth .cta[aria-busy="true"]{opacity:.75;cursor:progress}
+
+/* t1083 r2 (optional, Armita): the top handle only on phones (bottom-sheet look), not on desktop */
+.gauth .grab{display:none}
+@media (max-width:480px){.gauth .grab{display:block}}
+/* t1083 r2 (Armita): dual-role success — primary button, secondary link under it */
+.gauth .alt.suc{flex-direction:column;align-items:stretch;gap:6px}
+.gauth .alt.suc .link{align-self:center}

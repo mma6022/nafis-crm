@@ -8,7 +8,7 @@ import { ExpertPickerButton } from './ExpertPicker';
 import logoUrl from './assets/nafis-logo-full.svg';
 import './portal.css';
 import './nfp.css';
-import { useGlassAuthEnabled } from '@/features/glass-auth/useGlassAuth';
+import { useGlassLoginGate } from '@/features/glass-auth/useGlassAuth';
 
 /** The customer sign-in / sign-up journey, shared by CustomerLogin (steps 1–2) and IdentityPage (step 3). */
 export const CUSTOMER_AUTH_STEPS: readonly WizardStep<'mobile' | 'code' | 'identity'>[] = [
@@ -130,7 +130,9 @@ function OtpBoxes({ value, onChange, disabled, invalid }: { value: string; onCha
 // t1083 glass «ورود یا ثبت‌نام» (flag.crm_glass_ui_v1 ON only; OFF → ClassicCustomerLogin below, unchanged)
 const GlassAuth = lazy(() => import('@/features/glass-auth/GlassAuth'));
 export function CustomerLogin() {
-  const glass = useGlassAuthEnabled();
+  const { glass, redirect, waiting } = useGlassLoginGate();
+  if (glass && waiting) return null;
+  if (glass && redirect) return <Redirect to={redirect} />; // t1083 r2: already signed in → own panel
   if (glass) return <Suspense fallback={null}><GlassAuth /></Suspense>;
   return <ClassicCustomerLogin />;
 }
