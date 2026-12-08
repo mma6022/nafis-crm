@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useLocation, Link } from 'wouter';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -8,6 +8,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import '@/customer-portal/portal.css';
 import './login.css';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
+import { useGlassAuthEnabled } from '@/features/glass-auth/useGlassAuth';
+
+// t1083 glass «ورود یا ثبت‌نام» (flag.crm_glass_ui_v1 ON only; OFF → ClassicLoginPage below, unchanged)
+const GlassAuth = lazy(() => import('@/features/glass-auth/GlassAuth'));
 
 const nafissLogoUrl = `${import.meta.env.BASE_URL}nafiss-financial-logo.png`;
 
@@ -19,6 +23,12 @@ const loginSchema = z.object({
 type LoginFormValues = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
+  const glass = useGlassAuthEnabled();
+  if (glass) return <Suspense fallback={null}><GlassAuth /></Suspense>;
+  return <ClassicLoginPage />;
+}
+
+function ClassicLoginPage() {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

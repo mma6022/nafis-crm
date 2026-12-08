@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Redirect, useLocation, useSearch } from 'wouter';
 import { AlertCircle, ArrowRight, ChevronLeft, Clock, LockKeyhole, Pencil, RefreshCw } from 'lucide-react';
@@ -8,6 +8,7 @@ import { ExpertPickerButton } from './ExpertPicker';
 import logoUrl from './assets/nafis-logo-full.svg';
 import './portal.css';
 import './nfp.css';
+import { useGlassAuthEnabled } from '@/features/glass-auth/useGlassAuth';
 
 /** The customer sign-in / sign-up journey, shared by CustomerLogin (steps 1–2) and IdentityPage (step 3). */
 export const CUSTOMER_AUTH_STEPS: readonly WizardStep<'mobile' | 'code' | 'identity'>[] = [
@@ -126,7 +127,15 @@ function OtpBoxes({ value, onChange, disabled, invalid }: { value: string; onCha
   </div>;
 }
 
+// t1083 glass «ورود یا ثبت‌نام» (flag.crm_glass_ui_v1 ON only; OFF → ClassicCustomerLogin below, unchanged)
+const GlassAuth = lazy(() => import('@/features/glass-auth/GlassAuth'));
 export function CustomerLogin() {
+  const glass = useGlassAuthEnabled();
+  if (glass) return <Suspense fallback={null}><GlassAuth /></Suspense>;
+  return <ClassicCustomerLogin />;
+}
+
+function ClassicCustomerLogin() {
   const queryClient = useQueryClient();
   const [, navigate] = useLocation();
   // Progress (step + number + when the code was sent) survives a refresh; the OTP itself is never stored.
