@@ -91,5 +91,23 @@ ok("needs-review «وصل به این پرونده» buttons are outlined (sec),
   assert.doesNotMatch(src, /className="sh-btn pri pick"/);
 });
 
+const team = src.slice(src.indexOf("function TeamLookupView"));
+ok("t1063 sales-manager team view uses the SAME etaText helper (79d56f2) with the FULL remaining count, daily cap 500, today's count", () => {
+  assert.ok(team.length > 100, "TeamLookupView not found");
+  assert.match(team, /etaText\(c\.remaining, st\.settings\.batchSize, st\.settings\.intervalS, \{ dailyCap: st\.settings\.dailyCap, importedToday: c\.importedToday \}\)/);
+  assert.doesNotMatch(team, /Math\.min\(c\.remaining/, "remaining must not be clamped to one batch (that gave «کمتر از ۱ دقیقه مانده»)");
+});
+ok("t1063 sales-manager ETA for 2282 remaining at 500/day, 0 done today = about 5 days (same as super-admin)", () => {
+  const expected = "حدود ۵ روز؛ امروز تا ۵۰۰ شماره و بقیه از فردا خودکار ادامه پیدا می‌کنه";
+  assert.equal(etaText(2282, ...rate, cap), expected);
+  assert.equal(etaText(2282, ...rate, { dailyCap: 500, importedToday: 0 }), etaText(2282, ...rate, cap));
+  assert.notEqual(etaText(2282, ...rate, cap), etaText(Math.min(2282, 10), ...rate, cap));
+  assert.equal(etaText(Math.min(2282, 10), ...rate, cap), "کمتر از ۱ دقیقه مانده");
+});
+ok("t1063 not-connected: status chip is just «وصل نیست»; «سوپرادمین باید وصل کند» only in the paragraph", () => {
+  assert.match(team, /data-testid="sh-cs-account">\{connected \? 'حساب بله وصل است' : 'وصل نیست'\}/);
+  assert.equal((team.match(/سوپرادمین باید وصل کند/g) || []).length, 1);
+});
+
 if (failed) { console.error("\nFAILED", failed); process.exit(1); }
 console.log("\nALL OK");
