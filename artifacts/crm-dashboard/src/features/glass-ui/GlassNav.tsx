@@ -37,6 +37,8 @@ type Props<T extends Item> = {
   logoUrl: string;
   /** e.g. the assistant-dock slot, shown above the user card */
   extra?: ReactNode;
+  /** t1082 r3: phone «بیشتر» sheet — assistant + chat slots (they do not fit in the 390 top bar) */
+  sheetExtra?: ReactNode;
 };
 
 /** Tab labels = bottom-nav-v2 wording (HANDOFF §3.10). */
@@ -167,6 +169,7 @@ export function GlassNav<T extends Item>(p: Props<T>) {
                   <GlassThemeSwitch userId={user.id} />
                 </div>
               ) : null}
+              {p.sheetExtra}
               <div className="gl-sheet-groups"><Accordion groups={groups} isActive={isActive} renderLink={renderLink} mobile openId={openId} setOpenId={setOpenId} activeId={activeId} prefix="m-" /></div>
               <div className="gl-sheet-foot">
                 {p.menuAdmin ? <Link href={MENU_ADMIN_HREF} className="gl-am-item" data-testid="glass-sheet-menus"><SlidersHorizontal size={18} aria-hidden="true" />مدیریت منوها</Link> : null}
@@ -225,7 +228,7 @@ export function GlassNav<T extends Item>(p: Props<T>) {
           <div className="gl-items">{flyGroup.items.map((i) => <div role="menuitem" key={i.href} className={isActive(i.href) ? 'is-active' : undefined}>{renderLink(i, false)}</div>)}</div>
         </div>
       ) : null}
-      {rail ? null : p.extra}
+      {p.extra}{/* t1082 r3: also in the collapsed rail (icon only, via CSS) */}
       {user ? (
         <div ref={amRef} className="gl-user-wrap">
           {am}

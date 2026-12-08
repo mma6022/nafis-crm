@@ -304,7 +304,7 @@ function MsgActions({ m, onAct, compact }: { m: AsMessage; onAct: (m: AsMessage,
  *  the left over the content; phone — 44px avatar in the sticky top bar next to the bell, bubble full-width under the bar with its tail
  *  on the avatar. Nothing floats over page content, so card buttons at 390px are never covered. Without a slot it falls back to the
  *  old fixed bottom-left dock. */
-export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { user: { id: number; role?: string | null; salespersonId?: number | null } | null | undefined; bottomOffset: number; phone: boolean; slot?: HTMLElement | null; shellV2?: boolean }) {
+export function AssistantDock({ user, bottomOffset, phone, slot, shellV2 = false }: { user: { id: number; role?: string | null; salespersonId?: number | null } | null | undefined; bottomOffset: number; phone: boolean; slot?: HTMLElement | null; shellV2?: boolean }) {
   const allowed = asVisibleTo(user);
   const qc = useQueryClient();
   const [loc, setLocation] = useLocation();
@@ -496,19 +496,32 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
     const p = { ...m[e.key], y: clampN(m[e.key].y, b.minY, b.maxY) }; saveHead(uid, p); place(p);
   };
 
+  // t1082 r3: docked placement (glass only — CrmShell passes a slot only while the glass flag is ON).
+  const slotted = slot !== undefined && !shellV2; // null = glass ON but the slot is not mounted yet → render no head (never the floating one)
+  const [slotEl, setSlotEl] = useState<HTMLElement | null>(null);
+  const [slotRect, setSlotRect] = useState<DOMRect | null>(null);
+  useLayoutEffect(() => {
+    if (!slotted || !slotEl) { setSlotRect(null); return; }
+    const m = () => setSlotRect(slotEl.getBoundingClientRect());
+    m(); const ro = new ResizeObserver(m); ro.observe(slotEl);
+    window.addEventListener('resize', m); window.addEventListener('scroll', m, { passive: true, capture: true });
+    return () => { ro.disconnect(); window.removeEventListener('resize', m); window.removeEventListener('scroll', m, { capture: true }); };
+  }, [slotted, slotEl, list.length]);
+
   useEffect(() => {
     if (!pickerOpen) return;
     const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') setPickerOpen(false); };
     const onPtr = (e: PointerEvent) => {
       const n = e.target as Node;
       if (headRef.current?.contains(n)) return;
+      if (slotEl?.contains(n)) return;
       if ((e.target as HTMLElement).closest?.('[data-testid="assistant-menu"]')) return;
       setPickerOpen(false);
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onPtr);
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('pointerdown', onPtr); };
-  }, [pickerOpen]);
+  }, [pickerOpen, slotEl]);
   // AR30 «سؤال از کارشناس» popup: only Bale-eligible experts (never 29/trainees); shown even when no dock assistant is listed.
   const askPop = uid && baleCanConnect(user) ? <AskExpertPopup uid={uid} /> : null;
   if (!shown) return askPop;
@@ -582,6 +595,63 @@ export function AssistantDock({ user, bottomOffset, phone, shellV2 = false }: { 
     {remindFor ? <CreateReminderForm onClose={() => setRemindFor(null)} /> : null}
     {askPop}
   </>;
+  if (slotted && !slot) return <>{pollers}{askPop}</>;
+  if (slotted && slot) {
+    // Docked: same avatars / dots / badges, but a plain click opens the chat (there is no drag on the docked button).
+    const dockAvs = mergePhone ? <div className="nas-avs nas-avs-merge">
+        <button type="button" className="nas-fav nas-merge" data-merge="1" aria-haspopup="menu" aria-expanded={pickerOpen} onClick={() => setPickerOpen((o) => !o)}
+          aria-label={`دستیارها${unreadTotal ? ` — ${faNum(unreadTotal)} پیام تازه` : ''}${anyTyping ? ' — در حال نوشتن' : ''}`}
+          data-testid="button-assistant-menu">
+          <span className="nas-stack" aria-hidden="true">{list.slice(0, 2).map((a) => {
+            const t = threads[a.threadId];
+            return <AssistantAvatar key={a.id} slug={a.slug} kind={a.kind} typing={Boolean(t?.typing)} state={prefsNow.dnd || overlay ? 'dnd' : t?.typing ? 'think' : 'idle'} size={36} robot={a.unread > 0 || Boolean(t?.typing) ? 'active' : 'idle'} />;
+          })}</span>
+          {unreadTotal > 0 ? <b className="bd2" data-testid="assistant-unread-merged">{faNum(unreadTotal)}</b> : null}
+          {anyTyping ? <span className="tyb" data-testid="assistant-typing-dot-merged"><i /><i /><i /></span> : null}
+          {prefsNow.dnd || overlay ? <span className="moon"><Moon size={12} /></span> : null}
+        </button>
+      </div> : <div className="nas-avs">
+        {list.map(a => {
+          const t = threads[a.threadId]; const st: AvState = prefsNow.dnd || overlay ? 'dnd' : t?.typing ? 'think' : bubble?.threadId === a.threadId ? 'attn' : 'idle';
+          const online = t?.online ?? a.online; const hot = a.unread > 0 || Boolean(t?.typing);
+          return <button key={a.id} type="button" className={`nas-fav${a.kind === 'manager' ? ' mgr' : ''}`} data-thread={a.threadId} onClick={() => tap(a.threadId)} title={a.label}
+            aria-label={`${a.label}${a.unread ? ` — ${faNum(a.unread)} پیام تازه` : ''}${t?.typing ? ' — در حال نوشتن' : ''}`} aria-expanded={openId === a.threadId} data-testid={`button-assistant-${a.slug}`} data-active={hot ? '1' : undefined}>
+            <AssistantAvatar slug={a.slug} kind={a.kind} typing={Boolean(t?.typing)} state={st} size={phone ? 40 : 44} robot={hot ? 'active' : 'idle'} />
+            <i className={`dt${online ? '' : ' nc'}`} title={online ? 'وصل' : 'وصل نیست'} data-testid={`assistant-dot-${a.slug}`} />
+            {a.unread > 0 ? <b className="bd2" data-testid={`assistant-unread-${a.slug}`}>{faNum(a.unread)}</b> : null}
+            {t?.typing ? <span className="tyb" data-testid={`assistant-typing-dot-${a.slug}`}><i /><i /><i /></span> : null}
+            {prefsNow.dnd || overlay ? <span className="moon"><Moon size={12} /></span> : null}
+            {!phone ? <span className="nmt">{a.label}</span> : null}
+          </button>;
+        })}
+      </div>;
+    const dockSide: Side = phone ? 'left' : 'right';
+    return <>
+      {pollers}
+      {createPortal(<div ref={setSlotEl} className={`nas-slotted${phone ? ' top' : ' side'}`} dir="rtl" data-testid="assistant-dock" data-placement={phone ? 'topbar' : 'sidebar'}>
+        <span className="nas-anchor">{dockAvs}</span>
+      </div>, slot)}
+      {!hidePhone && pop ? <HeadPop head={slotRect} side={dockSide} phone={phone} top={bTop} testid="assistant-pop">{pop}</HeadPop> : null}
+      {!hidePhone && pickerOpen && mergePhone && slotRect ? <HeadPop head={slotRect} side={dockSide} phone={phone} top={bTop} testid="assistant-menu">
+        <div className="nas-menu" role="menu" aria-label="دستیارها">
+          {list.map((a) => {
+            const t = threads[a.threadId];
+            const st: AvState = prefsNow.dnd || overlay ? 'dnd' : t?.typing ? 'think' : 'idle';
+            return <button key={a.id} type="button" role="menuitem" className={`nas-mi${a.kind === 'manager' ? ' mgr' : ''}`} data-testid={`button-assistant-${a.slug}`}
+              onClick={() => { setPickerOpen(false); tap(a.threadId); }}>
+              <AssistantAvatar slug={a.slug} kind={a.kind} typing={Boolean(t?.typing)} state={st} size={44} robot={a.unread > 0 || Boolean(t?.typing) ? 'active' : 'idle'} />
+              <span className="lb">{a.label}</span>
+              {t?.typing ? <span className="ty">در حال نوشتن…</span> : a.unread > 0 ? <b className="bd">{faNum(a.unread)}</b> : null}
+            </button>;
+          })}
+        </div>
+      </HeadPop> : null}
+      {openA ? <ChatPanel a={openA} t={openThread ?? EMPTY} prefs={prefsNow} phone={phone} customerId={ctxCustomer} onClose={() => setOpenId(null)} onAct={act} onPrefs={savePrefs} onDecided={decided} onSent={chatSent} /> : null}
+      {quickFor ? <QuickReminder m={quickFor} onClose={() => setQuickFor(null)} onFull={() => { setRemindFor(quickFor); setQuickFor(null); }} /> : null}
+      {remindFor ? <CreateReminderForm onClose={() => setRemindFor(null)} /> : null}
+      {askPop}
+    </>;
+  }
   return <>
     {pollers}
     {!hidePhone ? <div ref={headRef} className={`nas-head s-${side}${dragging ? ' drag' : ''}${active ? ' act' : ''}`} dir="rtl" data-testid="assistant-dock" data-placement="floating" data-side={side} data-dragging={dragging ? '1' : undefined}
