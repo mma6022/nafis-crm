@@ -88,8 +88,8 @@ async function getJson<T>(path: string): Promise<T> {
     err.status = 404;
     throw err;
   }
-  if (r.status === 403) throw new Error('مشاهده این گزارش مجاز نیست.');
-  if (!r.ok) throw new Error('خواندن گزارش ممکن نشد.');
+  if (r.status === 403) throw Object.assign(new Error('مشاهده این گزارش مجاز نیست.'), { status: 403 });
+  if (!r.ok) throw Object.assign(new Error('خواندن گزارش ممکن نشد.'), { status: r.status });
   return r.json() as Promise<T>;
 }
 
@@ -100,18 +100,33 @@ function qs(q: Record<string, string | number | undefined | null>): string {
   return s ? `?${s}` : '';
 }
 
+/** t1068: «بازهٔ دلخواه» without both dates is not a request yet (the API answers 400 and the page showed
+ *  «گزارش الان در دسترس نیست»). */
+export function rangeReady(q: RangeQ): boolean {
+  return q.period !== 'custom' || Boolean(q.from && q.to);
+}
+/** t1068: a 4xx is not retried (it will not change); a 5xx or network error is retried once. */
+export function mpRetry(n: number, e: unknown): boolean {
+  const st = (e as { status?: number } | null)?.status;
+  return !(st != null && st >= 400 && st < 500) && n < 1;
+}
+
 export function useMyWorkKpis(enabled: boolean, q: RangeQ) {
   return useQuery({
     queryKey: ['my-work-kpis', q],
-    enabled,
+    enabled: enabled && rangeReady(q),
     queryFn: () => getJson<MpKpiReport>(`/my-work/kpis${qs(q)}`),
+    retry: mpRetry,
+    staleTime: 30_000,
   });
 }
 
 export function useMyWorkCalls(enabled: boolean, q: RangeQ & { direction?: string; result?: string; waiting?: string; page?: number; q?: string }) {
   return useQuery({
     queryKey: ['my-work-calls', q],
-    enabled,
+    enabled: enabled && rangeReady(q),
     queryFn: () => getJson<MpCallReport>(`/my-work/calls${qs(q)}`),
+    retry: mpRetry,
+    staleTime: 30_000,
   });
 }
