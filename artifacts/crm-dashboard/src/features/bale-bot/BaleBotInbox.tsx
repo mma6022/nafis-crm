@@ -2,7 +2,7 @@
    Design: nafis-design/screens/bale (45 scenes). Nothing here ever sends without an explicit expert action:
    desktop Enter or a click on «ارسال»/«ثبت» sends (t992); Shift+Enter and touch Enter insert a newline;
    canned replies only fill the composer; «درخواست شماره» is an explicit expert action. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'wouter';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import './bale-bot.css';
@@ -16,7 +16,7 @@ import { handleBaleComposerEnter } from './composer-enter';
 // t1049 «ثبت به‌عنوان مدرک» (flag.bale_doc_tagging_v1, OFF → me.docTagging absent → no request, nothing renders)
 import { DocPanel, DocPanelSheet, DocStrip, DocTagSheet, DocTagUnder, jumpToMessage, useDocTags } from './DocTagging';
 import { bbChatAfterCursor, hasBbChatPending, mergeBbChatAfter } from './merge-bb-chat-after';
-import { markBbChatReadLocal } from './mark-bb-chat-read';
+import { markBbChatReadLocal, markBbChatUnreadLocal } from './mark-bb-chat-read';
 import { inboxPath, mergeStickyChats, readInboxPrefs, stickyBag, writeInboxPrefs, type InboxFilter, type InboxPrefs } from './inbox-prefs';
 import { BaleTagFilter, BaleTagSummary, BaleChatTags, TagChips, tagQuery, type TagFilterState } from '@/features/consult-tags';
 import { CustomerNameEdit } from '@/features/customer-name-edit/CustomerNameEdit';
@@ -33,6 +33,7 @@ import { setBwsDockHint } from '@/features/bale-workspace/dock-hint';
 import { WalletModal, HeadMenu } from '@/features/bale-fullheight/Wallet';
 import { ExpertDropdown, ChipRow, StatusChip, StarChip, FhRowLabels } from '@/features/bale-fullheight/ListHead';
 import '@/features/bale-fullheight/bale-fullheight.css';
+import './inbox-t1068.css'; // t1068: after the full-height sheet so its row states win
 
 function faChatPreview(text: string | null | undefined) {
   if (!text) return text ?? null;
@@ -114,7 +115,7 @@ function Inbox({ me }: { me: BbMe }) {
   const chatQ = useQuery<{ chat: BbChat; messages: BbMessage[]; hasMore?: boolean }>({
     queryKey: ['bb-chat', sel],
     enabled: sel != null,
-    queryFn: () => bbFetch(`/bale-bot/chats/${sel}`),
+    queryFn: () => bbFetch(`/bale-bot/chats/${sel}?merged=1`), // t1068: one thread across the person's bots
     staleTime: 3_000,
   });
   // perf t1021: poll only new messages (after=last id) and merge, so a 4s tick does not re-download the whole thread.
@@ -132,7 +133,7 @@ function Inbox({ me }: { me: BbMe }) {
       const after = bbChatAfterCursor(cur?.messages ?? []);
       if (after == null) return;
       inFlight = true;
-      void bbFetch<Page>(`/bale-bot/chats/${sel}?after=${after}`).then((d) => {
+      void bbFetch<Page>(`/bale-bot/chats/${sel}?merged=1&after=${after}`).then((d) => {
         if (!on) return;
         qc.setQueryData(['bb-chat', sel], (old: Page | undefined) => mergeBbChatAfter(old, d));
       }).catch(() => undefined).finally(() => {
@@ -187,6 +188,14 @@ function Inbox({ me }: { me: BbMe }) {
   useEffect(() => { setWalletOpen(false); }, [sel]);
   const bw = ws ? { on: true, fh, wallet: walletOpen, setWallet: setWalletOpen, ctx: ctxQ.data, tray: bwTray, setTray: (v: boolean) => { setBwTray(v); if (!v) setBwSub(null); }, sub: bwSub, tab: bwTab, setTab: setBwTab, star, setStar,
     reload: () => { void qc.invalidateQueries({ queryKey: ['bws-ctx'] }); refresh(); } } : BW_OFF;
+  // t1068 «علامت خوانده‌نشده»: the viewer's own reminder. Marking the open chat closes it (opening it again clears the mark).
+  const markUnread = async (id: number, on: boolean) => {
+    markBbChatUnreadLocal(qc, id, on);
+    if (on && (sel === id || chat?.bots?.some((b) => b.id === id))) nav(inboxPath(null, prefs));
+    try { await bbFetch(`/bale-bot/chats/${id}/${on ? 'mark-unread' : 'mark-read'}`, { body: {} }); toast(on ? 'علامت خوانده‌نشده خورد' : 'علامت خوانده‌نشده برداشته شد'); }
+    catch (e) { markBbChatUnreadLocal(qc, id, !on); err(e); }
+    void qc.invalidateQueries({ queryKey: ['bb-chats'] }); void qc.invalidateQueries({ queryKey: ['bale-bot-me'] });
+  };
   const askContact = async () => { if (!chat) return; try { await bbFetch(`/bale-bot/chats/${chat.id}/request-contact`, { body: {} }); toast('درخواست شماره فرستاده شد'); refresh(); } catch (e) { err(e); } };
 
   return <BwInboxCtx.Provider value={bw}><div className={`bbt${me.contactFeature ? " bc-on" : ""}${me.customerBot?.any ? " cb-on" : ""}${me.quickReplies ? " qr11" : ""}${ws ? ` bw-on bw-t-${sel != null && chat ? bwTab : 'chat'}` : ""}${fh ? ' bw-fh' : ''}`} dir="rtl" data-testid="bale-bot-inbox">
@@ -194,11 +203,11 @@ function Inbox({ me }: { me: BbMe }) {
     <style>{'@media (max-width:1023px){body:has(.bbt .pg.chv) .diag-floating{display:none!important}}'}</style>
     <main className={`pg bbpg${mob === 'chat' ? ' chv' : ''}`}>
       <div className={`bx${allEmpty || !sel ? ' np' : ''}`} data-m={mob}>
-        <ListPane me={me} data={listData} loading={listQ.isLoading} sel={sel} filter={filter} setFilter={setFilter} tagFilter={tagFilter} setTagFilter={setTagFilter} q={q} setQ={setQ} expert={expert} setExpert={setExpert} toast={toast} />
+        <ListPane me={me} data={listData} loading={listQ.isLoading} sel={sel} filter={filter} setFilter={setFilter} tagFilter={tagFilter} setTagFilter={setTagFilter} q={q} setQ={setQ} expert={expert} setExpert={setExpert} toast={toast} onMark={markUnread} />
         {sel != null && chat ? <>
           <ChatPane me={me} chat={chat} messages={chatQ.data!.messages} hasMore={chatQ.data!.hasMore} toast={toast} err={err} refresh={refresh} onAsk={askContact}
             onSearch={() => setModal({ k: 'search' })} onLead={() => setModal({ k: 'lead' })} onDelete={(m) => setModal({ k: 'del', m })} back={() => nav(inboxPath(null, prefs))}
-            wiz={manualWiz} setWiz={setManualWiz} />
+            wiz={manualWiz} setWiz={setManualWiz} onMark={() => void markUnread(chat.id, true)} />
           {ws && chat.customer && !chat.customer.restricted ? <BwContext data={ctxQ.data?.chatId === chat.id ? ctxQ.data : undefined} toast={toast} />
             : <CustPane me={me} chat={chat} toast={toast} err={err} refresh={refresh} onAsk={askContact} onSearch={() => setModal({ k: 'search' })} onLead={() => setModal({ k: 'lead' })}
             onManual={() => setManualWiz(true)} wiz={manualWiz} />}
@@ -222,14 +231,33 @@ function Inbox({ me }: { me: BbMe }) {
   </div></BwInboxCtx.Provider>;
 }
 
-function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTagFilter, q, setQ, expert, setExpert, toast }: { me: BbMe; data?: BbChats; loading: boolean; sel: number | null; filter: string; setFilter: (f: 'all' | 'unread' | 'unlinked' | 'pending') => void; tagFilter: TagFilterState; setTagFilter: (v: TagFilterState) => void; q: string; setQ: (s: string) => void; expert: number | ''; setExpert: (n: number | '') => void; toast: (t: string) => void }) {
+function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTagFilter, q, setQ, expert, setExpert, toast, onMark }: { me: BbMe; data?: BbChats; loading: boolean; sel: number | null; filter: string; setFilter: (f: 'all' | 'unread' | 'unlinked' | 'pending') => void; tagFilter: TagFilterState; setTagFilter: (v: TagFilterState) => void; q: string; setQ: (s: string) => void; expert: number | ''; setExpert: (n: number | '') => void; toast: (t: string) => void; onMark: (id: number, on: boolean) => void }) {
   const [, nav] = useLocation();
+  // t1068: row menu («علامت خوانده‌نشده» / «برداشتن علامت») on right-click / long-press and on the row's ⋮ button.
+  const [rowMenu, setRowMenu] = useState<number | null>(null);
+  useEffect(() => {
+    if (rowMenu == null) return;
+    const h = (e: MouseEvent | TouchEvent) => { if (!(e.target as HTMLElement)?.closest?.('.cv-rm, .cv-rmb')) setRowMenu(null); };
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setRowMenu(null); };
+    document.addEventListener('mousedown', h); document.addEventListener('touchstart', h); document.addEventListener('keydown', k);
+    return () => { document.removeEventListener('mousedown', h); document.removeEventListener('touchstart', h); document.removeEventListener('keydown', k); };
+  }, [rowMenu]);
+  const press = useRef<{ t: ReturnType<typeof setTimeout> | null; fired: boolean }>({ t: null, fired: false });
+  // t1068: keep the list where the expert left it. Desktop: the list stays mounted (lib/page-key). Phone: the list is hidden while a
+  // chat is open (display:none drops scrollTop), so remember the scroller's position and put it back when the list shows again.
+  const secRef = useRef<HTMLElement>(null);
+  const saved = useRef<{ cls: string; top: number } | null>(null);
+  const onScrollCap = (e: React.UIEvent<HTMLElement>) => { const t = e.target as HTMLElement; if (t && t !== secRef.current && (t.classList.contains('bfh-lbody') || t.classList.contains('cvl'))) saved.current = { cls: t.classList.contains('bfh-lbody') ? 'bfh-lbody' : 'cvl', top: t.scrollTop }; };
+  useLayoutEffect(() => {
+    const sv = saved.current; const sec = secRef.current; if (!sv || !sec || sec.offsetParent === null) return;
+    const el = sec.querySelector<HTMLElement>(`.${sv.cls}`); if (el && Math.abs(el.scrollTop - sv.top) > 1) el.scrollTop = sv.top;
+  }, [sel, loading]);
   const fb = (v: 'all' | 'unread' | 'unlinked' | 'pending', t: string, n: number) => <button key={v} className="fb" type="button" role="radio" aria-checked={filter === v} onClick={() => setFilter(v)}>{t}{n ? <span className="n">{fa(n)}</span> : null}</button>;
   const empty = data && data.counts.all === 0 && !q && filter === 'all' && !expert && !tagFilter.none && !tagFilter.ids.length;
   const u = me.bot?.username;
   const bw = useBw(); const fh = bw.fh;
   const showExperts = me.view === 'all' || (data?.experts?.length ?? 0) > 0;
-  return <section className="pane lst" aria-label="گفتگوها">
+  return <section className="pane lst" aria-label="گفتگوها" ref={secRef} onScrollCapture={onScrollCap}>
     {me.view === 'own' && me.bot?.status === 'err' ? <div className="offb" role="alert"><I n="alert" /><div><b>ربات شما قطع است</b><span>بله توکن ربات را قبول نکرد و پیام تازه نمی‌رسد. پیام‌های این مدت فقط ۲۴ ساعت روی بله می‌ماند؛ به مدیر سیستم بگویید توکن را عوض کند.</span></div></div> : null}
     <div className="lh"><div className="r1"><h2>گفتگوهای بله</h2>{fh && me.view === 'own' && u ? <button className="btn lk sm" type="button" title={`ble.ir/${u}`} aria-label={`کپی لینک ربات من، ble.ir/${u}`} onClick={() => copyText(`https://ble.ir/${u}`, toast)}><I n="copy" />لینک ربات من</button> : null}{me.canManage ? <Link className="btn lk sm" href="/bale-bot/admin"><I n="shield" />ربات‌ها</Link> : null}</div>
       {fh ? (showExperts ? <ExpertDropdown experts={data?.experts ?? []} value={expert} onChange={setExpert} /> : null)
@@ -279,10 +307,22 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
         const pvKind = c.lastPreview && PREV_IC[c.lastPreview] ? c.lastPreview : null;
         const showCid = !!c.customer && !c.pendingTypedPhone;
         const pvBody = c.listTag ? c.listTag : <>{c.lastByManager ? 'مدیر: ' : c.lastOut ? 'شما: ' : ''}{pvKind ? <I n={PREV_IC[pvKind]} /> : null}{c.customerBot?.handoff && !c.customerBot.handoff.claimedBy ? 'واگذاری از پاسخ خودکار' : c.customerBot?.filing ? (c.customerBot.filing.stepLine.replace(/\d+/g, (d: string) => fa(d))) : (me.contactFeature && c.lastPreview && !pvKind ? faPhoneString(c.lastPreview) : faChatPreview(c.lastPreview))}</>;
-        return <li key={c.id} className={`cv-r${c.unread ? ' un' : ''}`} aria-current={c.id === sel ? true : undefined} onClick={() => nav(inboxPath(c.id))}>
-          <a className="cv-hit" href={`#${c.id}`} onClick={(e) => { e.preventDefault(); nav(inboxPath(c.id)); }} aria-label={`گفتگو با ${c.name}${c.unread ? `، ${fa(c.unread)} پیام خوانده‌نشده` : ''}`} />
+        const isSel = sel != null && (c.id === sel || !!c.bots?.some((x) => x.id === sel));
+        const counted = c.unread > 0 || !!c.markedUnread;
+        const open = (e?: React.MouseEvent) => { if (press.current.fired) { press.current.fired = false; e?.preventDefault(); return; } setRowMenu(null); nav(inboxPath(c.id)); };
+        const startPress = () => { press.current.fired = false; if (press.current.t) clearTimeout(press.current.t); press.current.t = setTimeout(() => { press.current.fired = true; setRowMenu(c.id); }, 550); };
+        const endPress = () => { if (press.current.t) { clearTimeout(press.current.t); press.current.t = null; } };
+        return <li key={c.id} className={`cv-r${counted ? ' un' : ''}${c.markedUnread ? ' mu' : ''}${isSel ? ' sel' : ''}`} aria-current={isSel ? true : undefined} onClick={(e) => open(e)}
+          onContextMenu={(e) => { e.preventDefault(); setRowMenu(c.id); }} onTouchStart={startPress} onTouchEnd={endPress} onTouchMove={endPress} data-testid={`bb-row-${c.id}`}>
+          <a className="cv-hit" href={`#${c.id}`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(e); }} aria-label={`گفتگو با ${c.name}${c.unread ? `، ${fa(c.unread)} پیام خوانده‌نشده` : ''}${c.markedUnread ? '، علامت خوانده‌نشده' : ''}${c.bots ? `، در ${fa(c.bots.length)} ربات` : ''}`} />
           <Ava name={c.name} seed={c.id} /><span className="nmr"><Nm name={c.name} />{showCid ? <Cid id={c.customer!.id} toast={toast} /> : null}{c.stars ? <StarMark n={c.stars} small /> : null}</span><span className="tm">{bbListTime(c.lastAt)}</span>
-          <span className={fh ? 'pv pvf' : 'pv'}>{fh ? <span className="pt">{pvBody}</span> : pvBody}{fh ? <FhRowLabels labels={tags} expert={expertName} isManager={me.view === 'all'} /> : null}</span>{c.unread ? <span className="ub" aria-hidden="true">{fa(c.unread)}</span> : null}
+          <span className={fh ? 'pv pvf' : 'pv'}>{fh ? <span className="pt">{pvBody}</span> : pvBody}{fh ? <FhRowLabels labels={tags} expert={expertName} isManager={me.view === 'all'} /> : null}</span>{c.unread ? <span className="ub" aria-hidden="true">{fa(c.unread)}</span> : c.markedUnread ? <span className="mud" aria-hidden="true" title="علامت خوانده‌نشده" data-testid="bb-mu-dot" /> : null}
+          <button type="button" className="cv-rmb" aria-label={`کارهای گفتگو با ${c.name}`} aria-haspopup="menu" aria-expanded={rowMenu === c.id} onClick={(e) => { e.stopPropagation(); setRowMenu(rowMenu === c.id ? null : c.id); }} data-testid={`bb-row-menu-${c.id}`}><I n="more" /></button>
+          {rowMenu === c.id ? <div className="cv-rm" role="menu" aria-label="کارهای گفتگو" onClick={(e) => e.stopPropagation()}>
+            {c.markedUnread ? <button type="button" role="menuitem" onClick={() => { setRowMenu(null); onMark(c.id, false); }} data-testid="bb-unmark"><I n="check" />برداشتن علامت خوانده‌نشده</button>
+              : <button type="button" role="menuitem" onClick={() => { setRowMenu(null); onMark(c.id, true); }} data-testid="bb-mark-unread"><I n="dot" />علامت خوانده‌نشده</button>}
+          </div> : null}
+          {c.bots ? <span className="cv-bots" title={c.bots.map((x) => x.label).join('، ')} data-testid="bb-row-bots"><I n="bot" />{fa(c.bots.length)} ربات</span> : null}
           {!fh && tags.length ? <span className="tg">{tags}</span> : null}
           {c.tags?.length ? <span className="ct-root ct-row-chips"><TagChips tags={c.tags} max={2} /></span> : null}
           {me.contactFeature && otherFile(c) && (c.customer?.phone || c.customer?.canOpen) ? <div className="bc-row-more">{c.customer!.phone ? <Ph phone={c.customer!.phone} toast={toast} /> : null}{c.customer!.canOpen ? <Link className="btn gh sm" href={`/customers/${c.customer!.id}`} onClick={(e) => e.stopPropagation()}><I n="file" />مشاهده‌ی پرونده</Link> : null}{c.customer!.expert ? <span className="bc-own">مسئول: {c.customer!.expert}</span> : null}</div> : null}</li>; })}</ul>
@@ -410,7 +450,7 @@ function CustPane({ me, chat, toast, err, refresh, onAsk, onSearch, onLead, onMa
   return <aside className="pane cp" aria-label="مشتری">{prof}{crm}{dt ? <DocPanel dt={dt} onJump={jumpToMessage} chatId={chat.id} /> : null}</aside>;
 }
 
-function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onSearch, onLead, onDelete, back, wiz, setWiz }: { me: BbMe; chat: BbChat; messages: BbMessage[]; hasMore?: boolean; toast: (t: string) => void; err: (e: unknown) => void; refresh: () => void; onAsk: () => void; onSearch: () => void; onLead: () => void; onDelete: (m: BbMessage) => void; back: () => void; wiz: boolean; setWiz: (v: boolean) => void }) {
+function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onSearch, onLead, onDelete, back, wiz, setWiz, onMark }: { me: BbMe; chat: BbChat; messages: BbMessage[]; hasMore?: boolean; toast: (t: string) => void; err: (e: unknown) => void; refresh: () => void; onAsk: () => void; onSearch: () => void; onLead: () => void; onDelete: (m: BbMessage) => void; back: () => void; wiz: boolean; setWiz: (v: boolean) => void; onMark: () => void }) {
   const [menu, setMenu] = useState<number | null>(null);
   const dt = useDocTags(chat.id, !!me.docTagging).data;
   const [tagMsg, setTagMsg] = useState<BbMessage | null>(null);
@@ -434,7 +474,7 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
   const loadOlder = async () => {
     const first = messages[0]?.id; if (!first || loadingOlder) return; setLoadingOlder(true);
     try {
-      const d = await bbFetch<{ messages: BbMessage[]; hasMore?: boolean }>(`/bale-bot/chats/${chat.id}?before=${first}`);
+      const d = await bbFetch<{ messages: BbMessage[]; hasMore?: boolean }>(`/bale-bot/chats/${chat.id}?merged=1&before=${first}`);
       qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) => {
         if (!old) return old;
         const seen = new Set(old.messages.map((m) => m.id));
@@ -446,12 +486,15 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
   const items: React.ReactNode[] = [];
   if (hasMore) items.push(<button key="older" className="btn gh sm" type="button" disabled={loadingOlder} onClick={() => void loadOlder()} style={{ alignSelf: 'center', margin: '8px auto' }}>{loadingOlder ? '…' : 'پیام‌های قبلی'}</button>);
   let day = '';
+  let src = ''; // t1068 merged thread: a divider wherever the bot changes («از ربات آقای کاظمی» …)
+  const multiBot = (chat.bots?.length ?? 0) > 1;
   // «فضای کار بله»: the last successful invite as a system line, at its time in the thread
   let bwInv = (bwc?.invites ?? []).find((x) => x.line) ?? null;
   const bwInvChip = (iv: NonNullable<typeof bwInv>) => <div key={`bwi${iv.id}`} className="sys ok bws-sys" role="status"><I n="bale" /><span>{iv.line}</span></div>;
   for (const m of messages) {
     if (bwInv && m.at > bwInv.at) { items.push(bwInvChip(bwInv)); bwInv = null; }
-    const dk = bbDayKey(m.at); if (dk !== day) { day = dk; items.push(<div key={`d${m.id}`} className="day">{bbDay(m.at)}</div>); }
+    const dk = bbDayKey(m.at); if (dk !== day) { day = dk; items.push(<div key={`d${m.id}`} className="day">{bbDay(m.at)}</div>); src = ''; }
+    if (multiBot && m.src && m.src !== src) { src = m.src; items.push(<div key={`s${m.id}`} className="bsrc" role="note" data-testid="bb-src"><I n="bot" /><span>{m.src}</span></div>); }
     if (m.dir === 'in' && m.kind === 'text' && m.text?.trim() === '/start') { items.push(<div key={m.id} className="sys" role="status"><I n="bale" /><span>{chat.name} گفتگو را شروع کرد</span></div>); continue; }
     items.push(<Bubble key={m.id} m={m} chat={chat} me={me} reply={m.replyTo ? byId.get(m.replyTo) : undefined} sel={menu === m.id} toast={toast} onClick={() => setMenu(menu === m.id ? null : m.id)}
       under={dt ? <DocTagUnder m={m} dt={dt} onOpen={(x) => { setMenu(null); setTagMsg(x); }} /> : null}
@@ -480,7 +523,8 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
     : <p>{chat.username ? <Uname u={chat.username} /> : 'بدون نام کاربری'}{(me.view === 'all' || !chat.mine) && chat.expert.name ? `، کارشناس: ${chat.expert.name}` : ''}</p>;
   return <section className="pane ch" aria-label={`گفتگو با ${chat.name}`}>
     <div className="chh"><button className="ib bkb" type="button" onClick={back} aria-label="برگشت به گفتگوها"><I n="next" /></button><Ava name={chat.name} seed={chat.id} />
-      <div className="t"><div className="nmr"><Nm name={chat.name} />{chat.customer && !chat.pendingTypedPhone ? <Cid id={chat.customer.id} toast={toast} /> : null}</div>{sub}<BwHead chatId={chat.id} toast={toast} /></div>{bw.fh && bwc ? <HeadMenu chatId={chat.id} onWallet={() => bw.setWallet(true)} /> : null}</div>
+      <div className="t"><div className="nmr"><Nm name={chat.name} />{chat.customer && !chat.pendingTypedPhone ? <Cid id={chat.customer.id} toast={toast} /> : null}</div>{sub}<BwHead chatId={chat.id} toast={toast} /></div><button type="button" className="bb-mub" onClick={onMark} aria-label="علامت خوانده‌نشده و بستن گفتگو" title="علامت خوانده‌نشده؛ گفتگو بسته می‌شود و در فهرست با نقطه‌ی آبی می‌ماند" data-testid="bb-head-mark-unread"><span className="mud" aria-hidden="true" /><span>خوانده‌نشده</span></button>{bw.fh && bwc ? <HeadMenu chatId={chat.id} onWallet={() => bw.setWallet(true)} /> : null}</div>
+    {multiBot ? <div className="bbots" role="note" data-testid="bb-head-bots"><I n="bot" /><span>این مشتری در {fa(chat.bots!.length)} ربات پیام داده و همه یک‌جا نشان داده می‌شود:</span>{chat.bots!.map((b) => <span key={b.id} className={`chip${b.id === chat.id ? ' on' : ''}`}>{b.label}</span>)}</div> : null}
     {(chat.tags?.length || chat.canEditTags) ? <BaleChatTags chatId={chat.id} tags={chat.tags} canEdit={chat.canEditTags} onChanged={refresh} /> : null}
     {(() => { const cb = chat.customerBot; const hasCb = !!(cb && !cb.restricted && (cb.handoff || cb.filing || (cb.tasks && cb.tasks.length)));
       const hasSr = !!(chat.signReminder?.enabled && chat.signReminder.state !== 'no_contract' && chat.signReminder.state !== 'hidden');
@@ -557,7 +601,9 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
     const min = parseFloat(getComputedStyle(el).minHeight);
     el.style.height = `${Math.max(min, Math.min(el.scrollHeight, max))}px`;
   };
-  useEffect(() => { setText(edit?.text ?? ''); }, [edit]);
+  // t1068: entering edit fills the box; leaving edit by cancel empties it; finishing an edit never wipes newer typing.
+  const prevEdit = useRef<BbMessage | null>(null); const keepOnEditEnd = useRef(false);
+  useEffect(() => { if (edit) setText(edit.text ?? ''); else if (prevEdit.current && !keepOnEditEnd.current) setText(''); keepOnEditEnd.current = false; prevEdit.current = edit; }, [edit]);
   useEffect(() => { setText(''); setFile(null); setPop(null); }, [chat.id]);
   useEffect(() => { if (!rec) return; const h = setInterval(() => { setRecS(Math.floor((Date.now() - rec.start) / 1000)); setRecB(rec.chunks.reduce((a, c) => a + c.size, 0)); }, 250); return () => clearInterval(h); }, [rec]);
   useEffect(() => { if (bw.on) growComposer(); }, [bw.on, text, rec]);
@@ -585,20 +631,26 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
   };
   const send = async () => {
     if (!canSend || sendingRef.current) return; sendingRef.current = true; setBusy(true);
+    // t1068: take the text out of the box the moment «ارسال» is pressed; whatever the expert types while the send is in flight
+    // stays untouched when it completes. On failure the sent text comes back only if the box is still empty.
+    const sentText = text; const sentFile = file;
+    if (!edit) { setText(''); setFile(null); clear(); }
     try {
       if (!edit) markBbChatReadLocal(qc, chat.id);
-      if (edit) { await bbFetch(`/bale-bot/messages/${edit.id}/edit`, { body: { text } }); toast('پیام ویرایش شد'); }
-      else if (file) {
-        const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/chats/${chat.id}/files`, { raw: file.f, headers: { 'Content-Type': file.f.type || 'application/octet-stream', 'x-kind': file.kind, 'x-file-name': encodeURIComponent(file.f.name), 'x-caption': encodeURIComponent(text) } });
+      if (edit) { await bbFetch(`/bale-bot/messages/${edit.id}/edit`, { body: { text: sentText } }); toast('پیام ویرایش شد'); setText((cur) => (cur === sentText ? '' : cur)); keepOnEditEnd.current = true; clear(); }
+      else if (sentFile) {
+        const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/chats/${chat.id}/files`, { raw: sentFile!.f, headers: { 'Content-Type': sentFile!.f.type || 'application/octet-stream', 'x-kind': sentFile!.kind, 'x-file-name': encodeURIComponent(sentFile!.f.name), 'x-caption': encodeURIComponent(sentText) } });
         if (r?.message) qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) => old ? { ...old, messages: [...old.messages, r.message] } : old);
       } else {
-        const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/chats/${chat.id}/messages`, { body: { text, replyTo: reply?.id ?? null } });
+        const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/chats/${chat.id}/messages`, { body: { text: sentText, replyTo: reply?.id ?? null } });
         if (r?.message) qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) => old ? { ...old, messages: [...old.messages, r.message] } : old);
       }
-      setText(''); setFile(null); clear();
       void qc.invalidateQueries({ queryKey: ['bb-chats'] });
       void qc.invalidateQueries({ queryKey: ['bale-bot-me'] });
-    } catch (e) { err(e); } finally { sendingRef.current = false; setBusy(false); }
+    } catch (e) {
+      if (!edit) { setText((cur) => (cur ? cur : sentText)); setFile((cur) => cur ?? sentFile); }
+      err(e);
+    } finally { sendingRef.current = false; setBusy(false); }
   };
   const startRec = async () => {
     try {

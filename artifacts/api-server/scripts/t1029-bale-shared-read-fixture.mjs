@@ -16,7 +16,8 @@ const ok = (n, fn) => { fn(); passed++; console.log("ok -", n); };
 ok("GET /chats/:id no longer clears unread only for the bot owner", () => {
   assert.doesNotMatch(route, /c\.owner_id === u\.id && c\.unread/);
   assert.doesNotMatch(route, /unread: c\.owner_id === u\.id \? 0 : c\.unread/);
-  assert.match(route, /if \(c\.unread\) executeChanges\("UPDATE bale_bot_chats SET unread=0 WHERE id=\?", \[c\.id\]\)/);
+  // t1068: the opened conversation can span several bot rows of one person (merged=1); every unread part is cleared, for everyone.
+  assert.match(route, /const unreadIds = parts\.filter\(r => r\.unread\)\.map\(r => r\.id\);\s*if \(unreadIds\.length\) executeChanges\(`UPDATE bale_bot_chats SET unread=0 WHERE id IN/);
   assert.match(route, /chatView\(\{ \.\.\.c, unread: 0 \}, u\)/);
 });
 

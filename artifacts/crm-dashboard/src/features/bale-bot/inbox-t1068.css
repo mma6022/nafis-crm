@@ -1,0 +1,40 @@
+/* t1068 (Mohammad, Dec 8): selected-row link to the open chat, «علامت خوانده‌نشده» (blue dot on the red row), merged bots.
+   v1 proposal for Armita: the selected row gets a bracket — a solid bar on its start edge, a tinted body and a tab on its end edge
+   that points into the open conversation; the open conversation repeats the same colour on its header. */
+.bbt .cv-r.sel{background:var(--nf-brand-50);box-shadow:none}
+.bbt .cv-r.sel::before{content:"";position:absolute;inset-block:3px;inset-inline-start:0;width:5px;border-start-end-radius:6px;border-end-end-radius:6px;background:var(--nf-brand-600);z-index:1}
+.bbt .cv-r.sel::after{content:"";position:absolute;inset-inline-end:-1px;top:50%;width:0;height:0;margin-top:-9px;border-block:9px solid transparent;border-inline-end:9px solid var(--nf-brand-600);z-index:2}
+.bbt .cv-r.sel .nmr .nm{color:var(--nf-brand-700)}
+.bbt .cv-r.un.sel{background:#FDECEC}
+.bbt .cv-r.sel+.cv-r{border-top-color:transparent}
+@media (max-width:1023px){.bbt .cv-r.sel::after{display:none}}
+.bbt .pane.ch>.chh{box-shadow:inset 0 3px 0 var(--nf-brand-600)}
+
+/* «علامت خوانده‌نشده»: blue dot; the row keeps the red unread background */
+.bbt .mud{display:inline-block;width:12px;height:12px;border-radius:50%;background:#2563EB;box-shadow:0 0 0 2px #fff}
+.bbt .cv-r .mud{grid-column:3;justify-self:end;align-self:center;margin-inline-end:6px;width:14px;height:14px}
+.bbt.bw-fh .cv-r .mud{position:absolute;inset-inline-end:16px;top:30px;z-index:1;margin:0;width:14px;height:14px;box-shadow:0 0 0 2px #FEF2F2}
+.bbt .cv-r.mu{background:#FEF2F2}
+.bbt .bb-mub{flex:none;align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 10px;border:1px solid #BFDBFE;border-radius:99px;background:#EFF6FF;color:#1E40AF;font:inherit;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap}
+.bbt .bb-mub:hover{background:#DBEAFE}
+.bbt .bb-mub .mud{width:10px;height:10px;box-shadow:none}
+
+/* row menu: ⋮ on hover / keyboard focus (desktop), long-press or right-click opens it too */
+.bbt .cv-rmb{position:absolute;inset-inline-end:6px;bottom:4px;z-index:3;width:28px;height:28px;border-radius:8px;border:1px solid var(--nf-line);background:#fff;color:var(--nf-ink-soft);display:grid;place-items:center;opacity:0;pointer-events:none;cursor:pointer;padding:0}
+.bbt .cv-rmb .i{width:16px;height:16px}
+.bbt .cv-r:hover .cv-rmb,.bbt .cv-rmb:focus-visible,.bbt .cv-rmb[aria-expanded=true]{opacity:1;pointer-events:auto}
+@media (pointer:coarse){.bbt .cv-rmb{display:none}}
+.bbt .cv-rm{position:absolute;inset-inline-end:8px;top:calc(100% - 8px);z-index:6;min-width:210px;background:#fff;border:1px solid var(--nf-line);border-radius:12px;box-shadow:0 10px 28px rgba(15,23,42,.14);padding:6px}
+.bbt .cv-rm button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 12px;border:0;background:none;border-radius:8px;font:inherit;font-size:14.5px;font-weight:700;color:var(--nf-ink);cursor:pointer;text-align:start}
+.bbt .cv-rm button:hover{background:var(--nf-brand-50)}
+.bbt .cv-rm .i{width:18px;height:18px;color:#2563EB}
+
+/* one entry per customer across bots */
+.bbt .cv-r .cv-bots{grid-column:2/4;justify-self:start;display:inline-flex;align-items:center;gap:4px;min-height:20px;padding:0 7px;border-radius:99px;background:#EEF2FF;color:#3730A3;font-size:12px;font-weight:700;white-space:nowrap}
+.bbt .cv-r .cv-bots .i{width:13px;height:13px}
+.bbt .bbots{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 14px;border-bottom:1px solid var(--nf-line);background:#F8FAFF;font-size:13px;color:var(--nf-ink-soft)}
+.bbt .bbots>.i{width:16px;height:16px;color:#3730A3}
+.bbt .bbots .chip{min-height:22px;font-size:12.5px;padding:0 8px;background:#EEF2FF;color:#3730A3;border-radius:99px}
+.bbt .bbots .chip.on{background:#3730A3;color:#fff}
+.bbt .th .bsrc{align-self:center;display:inline-flex;align-items:center;gap:6px;margin:10px auto 4px;padding:3px 12px;border-radius:99px;background:#EEF2FF;color:#3730A3;font-size:12.5px;font-weight:800}
+.bbt .th .bsrc .i{width:14px;height:14px}
