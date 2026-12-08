@@ -585,7 +585,10 @@ export function documentLabel(key: string): string {
 router.post("/customers/:customerId/identity-documents", requirePermission("customers.update"), upload.single("file"), (req, res) => {
   const u = user(res), customerId = Number(req.params.customerId), type = String(req.body?.documentType || "");
   const customer = queryRow<any>("SELECT id,salesperson_id FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [customerId]);
-  if (!customer || (u.customerScope === "assigned" && customer.salesperson_id !== u.salespersonId)) return error(res, 404, "customer_not_found");
+  // t1047: registering a case for a teammate's customer (manager grant loan_files_write / customers_write = team|all) also uploads that customer's identity documents.
+  const widened = customer != null && u.customerScope === "assigned" && customer.salesperson_id !== u.salespersonId
+    && (smcCanEditCustomer(u, customerId, "loan_files") === true || smcCanEditCustomer(u, customerId, "customers") === true);
+  if (!customer || (u.customerScope === "assigned" && customer.salesperson_id !== u.salespersonId && !widened)) return error(res, 404, "customer_not_found");
   if (!req.file || !identityTypes.has(type) || !fileType(req.file)) return error(res, 400, "invalid_identity_document");
   const target = storeIdentityFile(customerId, req.file);
   const digest = crypto.createHash("sha256").update(req.file.buffer).digest("hex");
@@ -641,6 +644,16 @@ function getScopedCustomer(id: number, u: AuthUser, allowSmcView = false) {
     return queryRow<any>("SELECT id,salesperson_id FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [id]);
   }
   return queryRow<any>(`SELECT id,salesperson_id FROM customers WHERE id=? AND merged_into_customer_id IS NULL${u.customerScope === "assigned" ? " AND salesperson_id=?" : ""}`, u.customerScope === "assigned" ? [id, u.salespersonId] : [id]);
+}
+/**
+ * t1047: wizard «ثبت پرونده» reads (eligible plans, filing-fee plans, open pre-registration): today's own-customer rule,
+ * WIDENED only when the manager's loan_files write grant covers the customer (same test as POST /loan-applications).
+ * Never narrows: an expert with «فقط مشاهده» keeps whatever these reads already allowed on their own customers.
+ */
+function getScopedCustomerForRegistration(id: number, u: AuthUser) {
+  const own = getScopedCustomer(id, u, false);
+  if (own) return own;
+  return smcCanEditCustomer(u, id, "loan_files") === true ? getScopedCustomer(id, u, true) : undefined;
 }
 function getScopedCustomerWrite(id: number, u: AuthUser) {
   const edit = smcCanEditCustomer(u, id, "loan_files");
@@ -1594,7 +1607,7 @@ router.get("/customers/:customerId/eligible-plans", requirePermission("loan_appl
   const ignoreCreditRank = req.query.ignoreCreditRank === "true";
   const overrideError = loanCreditRankOverrideError(req.query.ignoreCreditRank, user(res).role, true, req.query.creditRankOverrideReason);
   if (overrideError) return error(res, overrideError.status, overrideError.code);
-  const customer = getScopedCustomer(Number(req.params.customerId), user(res));
+  const customer = getScopedCustomerForRegistration(Number(req.params.customerId), user(res));
   if (!customer) return error(res, 404, "customer_not_found");
   const profile = queryRow<any>("SELECT * FROM customers WHERE id=?", [customer.id]);
   const credit = freshSuccessfulCredit(customer.id);
@@ -1678,7 +1691,7 @@ router.get("/loan-applications/filing-fee-plans", requirePermission("loan_applic
   const overrideError = loanCreditRankOverrideError(req.query.ignoreCreditRank, user(res).role, true, req.query.creditRankOverrideReason);
   if (overrideError) return error(res, overrideError.status, overrideError.code);
   const ignoreCreditRank = req.query.ignoreCreditRank === "true";
-  const customer = getScopedCustomer(Number(req.query.customerId), user(res));
+  const customer = getScopedCustomerForRegistration(Number(req.query.customerId), user(res));
   if (!customer) return error(res, 404, "customer_not_found");
   const profile = queryRow<any>("SELECT * FROM customers WHERE id=?", [customer.id]);
   const cash = wallet(customer.id, "cash");
@@ -1701,7 +1714,7 @@ export function openPreRegistrationCase(customerId: number) {
      ORDER BY a.id DESC LIMIT 1`, [customerId]);
 }
 router.get("/loan-applications/open-pre-registration", requirePermission("loan_applications.create"), (req, res) => {
-  const customer = getScopedCustomer(Number(req.query.customerId), user(res));
+  const customer = getScopedCustomerForRegistration(Number(req.query.customerId), user(res));
   if (!customer) return error(res, 404, "customer_not_found");
   const r = openPreRegistrationCase(Number(customer.id));
   return res.json({ application: r ? {
