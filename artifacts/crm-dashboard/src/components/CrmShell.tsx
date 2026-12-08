@@ -1,4 +1,5 @@
 import { ReminderMustHost } from '@/features/reminder-must/ReminderMust';
+import { pageKey } from '@/lib/page-key';
 import { VcHeaderBadge } from '@/features/voip-call/VoipCall';
 import { VoipAnywhereFirstFormHost } from '@/features/voip-call/VoipAnywhere';
 import { useRmConfig } from '@/features/reminder-must/api';
@@ -441,7 +442,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     setMobileMenuOpen(false);
     const main = document.querySelector<HTMLElement>('.app-main');
     if (main) main.scrollTop = 0;
-  }, [location]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pageKey(location)]); // eslint-disable-line react-hooks/exhaustive-deps -- t1068: same page (e.g. another Bale chat) keeps its scroll
 
   useEffect(() => { if (!phone) setMobileMenuOpen(false); }, [phone]);
   // v3: on phone customer / job pages the top bar (avatars + bell) is sticky; its height feeds the page's own sticky section nav.
@@ -574,7 +575,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     <DiagnosticsProvider actorId={user?.id ?? 'anon'} isAdmin={user?.role === 'admin'}>
     <NotificationProvider user={user}>
     <main className="app-main hx-panel-main" data-testid="hx-panel-main">
-      <DiagnosticPageBoundary key={location}>{elPending ? <div className="el-page" role="status" aria-busy="true" data-testid="el-pending" /> : elLocked && !elPageAllowed(elMe, location) ? <LockdownNotice /> : cqRestricted && !cqAllowed(location) ? <div className="cq-page" data-testid="cq-restricted-guard"><div className="cq-restricted" role="alert"><b>پنل محدود شد</b> · تا وقتی یادآورهای عقب‌افتاده کم نشود این پرونده باز نمی‌شود.</div></div> : children}</DiagnosticPageBoundary>
+      <DiagnosticPageBoundary key={pageKey(location)}>{elPending ? <div className="el-page" role="status" aria-busy="true" data-testid="el-pending" /> : elLocked && !elPageAllowed(elMe, location) ? <LockdownNotice /> : cqRestricted && !cqAllowed(location) ? <div className="cq-page" data-testid="cq-restricted-guard"><div className="cq-restricted" role="alert"><b>پنل محدود شد</b> · تا وقتی یادآورهای عقب‌افتاده کم نشود این پرونده باز نمی‌شود.</div></div> : children}</DiagnosticPageBoundary>
     </main>
     </NotificationProvider>
     </DiagnosticsProvider>
@@ -635,7 +636,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
             </DropdownMenu>
           </div>
         </header>
-        <DiagnosticPageBoundary key={location}>{guard}</DiagnosticPageBoundary>
+        <DiagnosticPageBoundary key={pageKey(location)}>{guard}</DiagnosticPageBoundary>
       </SsMain>
       <SsNavHost mainEl={mainEl} navItems={navItems} isActive={isNavItemActive} location={location} mobile={ssMobile} locked={elLocked} healthOk={health?.status === 'ok'}
         onLogout={() => logoutMutation.mutate()} logoutPending={logoutMutation.isPending} canRem={Boolean(canRem)} onRemind={headerReminder.open} onProfile={() => setProfileOpen(true)}
@@ -753,7 +754,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
             </DropdownMenu>
           </div>
         </header>
-        <DiagnosticPageBoundary key={location}>{elPending ? <div className="el-page" role="status" aria-busy="true" data-testid="el-pending" /> : sfMyCustomers ?? (elLocked && !elPageAllowed(elMe, location)) ? (sfMyCustomers ?? <LockdownNotice />) : cqRestricted && !cqAllowed(location) ? <div className="cq-page" data-testid="cq-restricted-guard"><div className="cq-restricted" role="alert"><b>پنل محدود شد</b> · {faNum(cqCfg?.restriction?.overdue ?? 0)} یادآور عقب‌افتاده داری. تا وقتی به {faNum(cqCfg?.restriction?.threshold ?? 0)} یا کمتر برسد فقط یادآورهای عقب‌افتاده باز است.</div><Link className="btn btn-primary" href={dpOnForMe ? '/today' : '/my-queue'}>{dpOnForMe ? 'رفتن به کارهای امروز' : 'رفتن به صف تماس من'}</Link></div> : children}</DiagnosticPageBoundary>
+        <DiagnosticPageBoundary key={pageKey(location)}>{elPending ? <div className="el-page" role="status" aria-busy="true" data-testid="el-pending" /> : sfMyCustomers ?? (elLocked && !elPageAllowed(elMe, location)) ? (sfMyCustomers ?? <LockdownNotice />) : cqRestricted && !cqAllowed(location) ? <div className="cq-page" data-testid="cq-restricted-guard"><div className="cq-restricted" role="alert"><b>پنل محدود شد</b> · {faNum(cqCfg?.restriction?.overdue ?? 0)} یادآور عقب‌افتاده داری. تا وقتی به {faNum(cqCfg?.restriction?.threshold ?? 0)} یا کمتر برسد فقط یادآورهای عقب‌افتاده باز است.</div><Link className="btn btn-primary" href={dpOnForMe ? '/today' : '/my-queue'}>{dpOnForMe ? 'رفتن به کارهای امروز' : 'رفتن به صف تماس من'}</Link></div> : children}</DiagnosticPageBoundary>
       </main>
       {user && (canChat || canTeam) && !onChatPage ? <FloatingChat key={phone ? 'phone' : 'wide'} bottomOffset={phone ? 84 : 20} actor={`staff:${user.id}`} items={[...(canChat ? [{ href: '/chat', label: 'گفتگو با مشتریان', count: unread.data?.count ?? 0 }] : []), ...(canTeam ? [{ href: '/internal-chat', label: 'گفتگوی داخلی', count: team.data?.unreadCount ?? 0 }] : [])]} /> : null}
       {/* «دستیار هوشمند» (HANDOFF §1): avatars portal into the sidebar-bottom slot (desktop) or the top-bar slot next to the bell (phone); renders nothing unless the server lists an assistant for this user. */}

@@ -30,6 +30,7 @@ import * as baleContact from "./bale-contact";
 import * as customerBale from "./customer-bale";
 import * as contactSync from "./bale-contact-sync";
 import { cbMakeIdentityFn } from "./customer-bale-identity";
+import { cbMakeCreditFns } from "./customer-bale-credit";
 import * as signReminder from "./bale-sign-reminder";
 import { isTraineeSalesperson } from "./multi-team";
 
@@ -462,6 +463,7 @@ export function storeUpdate(bot: BotRow, u: any): number[] {
           text: p.kind === "text" ? (p.text ?? "") : (p.kind === "photo" ? "ارسال عکس" : ""),
           hasPhoto: p.kind === "photo",
           identityFn: customerBale.cbIdentityStepsOn() ? cbMakeIdentityFn(after.customer_id) : undefined,
+          ...cbMakeCreditFns(after.customer_id), // t1068: Shahkar → OTP → verify (these hooks used to be missing, so no code was ever sent)
         });
       }
     }

@@ -57,9 +57,11 @@ export function vcExtension(userId: number): string | null {
 export function vcOn(u: { id: number } | null | undefined): boolean { return !!u && vcFlagOn(u.id) && vcExtension(u.id) != null; }
 
 let ensured = false;
+let tableSeen = false; // t1068 perf: the Simotel sync asked sqlite_master once per CDR row; a created table is never dropped
 export function vcTableExists(): boolean {
-  if (ensured) return true;
-  return !!queryRow("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='voip_click_calls'");
+  if (ensured || tableSeen) return true;
+  tableSeen = !!queryRow("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='voip_click_calls'");
+  return tableSeen;
 }
 export function ensureVcSchema() {
   if (ensured) return;

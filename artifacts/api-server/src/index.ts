@@ -8,7 +8,7 @@ import { startExpertIntroSmsWorker } from "./lib/expert-intro-sms";
 import { startTeamBonusScheduler } from "./lib/team-commission";
 import { startSiteLeadWorker } from "./lib/site-leads";
 import { notifySiteLeadWindow } from "./lib/customer-notifications";
-import { crmDb } from "./lib/crm-db";
+import { crmDb, ensurePerfIndexes } from "./lib/crm-db";
 import { startPlanRateAlerts } from "./lib/plan-rates";
 import { ensureLedgerSchema } from "./lib/ledger";
 import { ensureGlShadowSchema, startGlShadowWorker } from "./lib/gl-shadow";
@@ -55,6 +55,13 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+  // t1068 perf: additive indexes (IF NOT EXISTS). Before the monitors so their first passes use them; tables are small (<50 ms).
+  try {
+    const made = ensurePerfIndexes(crmDb);
+    if (made.length) logger.info({ made }, "perf indexes created");
+  } catch (err) {
+    logger.error({ err }, "perf indexes not ensured");
+  }
   startAfterCallMonitor();
   startTranscriptWorker();
   startWalletPaymentRecovery();

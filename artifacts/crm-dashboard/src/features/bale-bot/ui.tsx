@@ -29,8 +29,8 @@ export const Unverified = () => <span className="chip uv" title="شماره را
 
 export function useToast() {
   const [t, setT] = useState<string | null>(null);
-  useEffect(() => { if (!t) return; const h = setTimeout(() => setT(null), 4000); return () => clearTimeout(h); }, [t]);
-  return { toast: setT, node: t ? <div className="toast on" role="status"><I n="check" /><span>{t}</span></div> : null };
+  useEffect(() => { if (!t) return; const h = setTimeout(() => setT(null), 3000); return () => clearTimeout(h); }, [t]); // t1068: closes itself after 3 s
+  return { toast: setT, on: !!t, node: t ? <div className="toast on" role="status"><I n="check" /><span>{t}</span></div> : null };
 }
 export function Steps({ labels, s, err, onBack }: { labels: string[]; s: number; err?: boolean; onBack?: (n: number) => void }) {
   return <ol className="wst" aria-label="مراحل">{labels.map((l, i) => {

@@ -6,7 +6,7 @@
  * Manual link search: only the bot owner's own customers. Admin bot setup: admin + sales manager (masked token, never returned).
  */
 import express, { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
-import { perfCacheGetOrSet } from "../lib/perf-poll-cache";
+import { perfCacheGetOrSet, perfCacheInvalidate } from "../lib/perf-poll-cache";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -26,6 +26,7 @@ import {
 import { bvaCanAccessSalesperson, bvaCanSeeBotOwner, bvaOwnerUserIds } from "../lib/bale-view-as";
 import { bdtCanTag, bdtChatTags, bdtOn, bdtSlots, bdtTag, bdtTaggable, bdtUntag, ensureBdtSchema } from "../lib/bale-doc-tagging";
 import { dcGet, dcTypesForMedia, mediaClass, returnCustomerDoc } from "../lib/document-catalog";
+import { ensureBbMarksSchema, bbAllKeyRows, bbBotLabel, bbGroupRows, bbMark, bbMarksOf, bbMergeKeys, bbSiblingCandidates, bbUnmark } from "../lib/bale-inbox-merge";
 
 export const baleBotWorker = new BaleBotWorker();
 const ERR_FA: Record<string, string> = {
@@ -72,6 +73,35 @@ function chatFor(u: BbUser, id: number): (ChatRow & { owner_id: number }) | unde
 function bbCanSendAs(u: BbUser, c: { owner_id: number; customer_id?: number | null }): boolean {
   return bbView(u) === "all" || c.owner_id === u.id || sharedBotAssignedTo(u, c);
 }
+/** t1068: the viewer's inbox entries (one per person across bots, newest first) in the viewer's scope; `ex` = optional expert filter.
+ * The list counters AND the menu badge both come from here, so they can never disagree. */
+function bbEntries(u: BbUser, ex: number) {
+  const v = bbView(u)!; const extra = bvaOwnerUserIds(u);
+  const w: string[] = []; const p: any[] = [];
+  if (v === "own") {
+    const allowed = [u.id, ...extra];
+    if (ex && allowed.includes(ex)) { w.push("b.user_id=?"); p.push(ex); }
+    else if (u.salesperson_id != null) {
+      w.push(`(b.user_id IN (${allowed.map(() => "?").join(",")}) OR (b.user_id=? AND c.customer_id IS NOT NULL AND EXISTS (SELECT 1 FROM customers cu WHERE cu.id=c.customer_id AND cu.salesperson_id=?)))`);
+      p.push(...allowed, BB_SHARED_BOT_USER_ID, u.salesperson_id);
+    } else { w.push(`b.user_id IN (${allowed.map(() => "?").join(",")})`); p.push(...allowed); }
+  } else if (ex) { w.push("b.user_id=?"); p.push(ex); }
+  const base = w.length ? `WHERE ${w.join(" AND ")}` : "";
+  const rowsAll = queryRows<ChatRow & { owner_id: number }>(`SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id ${base} ORDER BY COALESCE(c.last_at,c.created_at) DESC LIMIT 500`, p);
+  // t1068: one entry per person across bots (lib/bale-inbox-merge.ts); only rows already in this viewer's scope are joined.
+  const marks = bbMarksOf(rowsAll.map(c => c.id));
+  const groups = bbGroupRows(rowsAll, bbMergeKeys(bbAllKeyRows())).map(g => {
+    const newest = g.rows[0];
+    const head = newest.customer_id != null ? newest : (g.rows.find(r => r.customer_id != null) ?? newest);
+    const unread = g.rows.reduce((a, r) => a + (Number(r.unread) || 0), 0);
+    const mk = g.rows.map(r => marks.get(r.id)).filter((m): m is NonNullable<typeof m> => !!m).sort((x, y) => (x.at < y.at ? 1 : -1))[0];
+    const marked = !!mk;
+    return { rows: g.rows, newest, head, unread, marked, mark: mk, linked: g.rows.some(r => r.customer_id != null) };
+  });
+  return { v, extra, rowsAll, groups };
+}
+/** Number of entries that are unread for this viewer (shared unread or the viewer's own mark). */
+function bbUnreadEntries(u: BbUser): number { return bbEntries(u, 0).groups.filter(g => g.unread > 0 || g.marked).length; }
 function customerBrief(cid: number | null) {
   if (!cid) return null;
   const c = queryRow<any>("SELECT c.id,c.name,c.phone,c.status,c.salesperson_id,s.name spn FROM customers c LEFT JOIN salespersons s ON s.id=c.salesperson_id WHERE c.id=?", [cid]);
@@ -290,27 +320,19 @@ export function createBaleBotRouter(): IRouter {
     res.json(perfCacheGetOrSet(`bale-bot-me:${u.id}`, 3_000, () => {
       const v = bbView(u)!;
       const extra = bvaOwnerUserIds(u);
-      const unread = v === "all" ? queryRow<{ n: number }>("SELECT COUNT(*) n FROM bale_bot_chats WHERE unread>0")!.n
-        : queryRow<{ n: number }>(`SELECT COUNT(*) n FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.unread>0 AND b.user_id IN (${[u.id, ...extra].map(() => "?").join(",")})`, [u.id, ...extra])!.n;
+      const unread = bbUnreadEntries(u); // t1068: same source as the list counter (entries, marks included)
       return { enabled: true, view: v, canManage: bbCanManage(u), name: nameOf(u), bot: botView(botOfUser(u.id)), unread, limits: BB_LIMITS, contactFeature: bcFlagOn(), customerBot: customerBotFlagsPayload(), signReminder: srFlagOn(), ...(bwsOn() ? { workspace: true } : {}), ...(bdtOn() ? { docTagging: true } : {}), ...(qrOn() ? { quickReplies: true } : {}), ...(extra.length ? { viewAs: extra } : {}) };
     }));
   });
 
   r.get("/bale-bot/chats", (req, res) => {
     const u = U(res); const v = bbView(u)!; const f = String(req.query.filter ?? "all"); const q = String(req.query.q ?? "").trim().slice(0, 60); const ex = num(req.query.expert);
-    const extra = bvaOwnerUserIds(u);
-    const w: string[] = []; const p: any[] = [];
-    if (v === "own") {
-      const allowed = [u.id, ...extra];
-      if (ex && allowed.includes(ex)) { w.push("b.user_id=?"); p.push(ex); }
-      else if (u.salesperson_id != null) {
-        w.push(`(b.user_id IN (${allowed.map(() => "?").join(",")}) OR (b.user_id=? AND c.customer_id IS NOT NULL AND EXISTS (SELECT 1 FROM customers cu WHERE cu.id=c.customer_id AND cu.salesperson_id=?)))`);
-        p.push(...allowed, BB_SHARED_BOT_USER_ID, u.salesperson_id);
-      } else { w.push(`b.user_id IN (${allowed.map(() => "?").join(",")})`); p.push(...allowed); }
-    } else if (ex) { w.push("b.user_id=?"); p.push(ex); }
-    const base = w.length ? `WHERE ${w.join(" AND ")}` : "";
-    const all = queryRows<ChatRow & { owner_id: number }>(`SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id ${base} ORDER BY COALESCE(c.last_at,c.created_at) DESC LIMIT 500`, p);
-    const pending = all.filter(c => !c.customer_id);
+    const { extra, rowsAll, groups } = bbEntries(u, ex);
+    type G = (typeof groups)[number];
+    // `all` keeps its old meaning for counters/tags: one row per entry, carrying the entry's unread (marks count as unread for this viewer).
+    const all = groups.map(g => ({ ...g.head, unread: g.unread > 0 || g.marked ? Math.max(1, g.unread) : 0 }));
+    const gOf = new Map<number, G>(groups.map(g => [g.head.id, g]));
+    const pending = all.filter(c => !gOf.get(c.id)!.linked);
     // t1006: tags per conversation + tag filter (combines with all / unread / unlinked and the search box). OFF → tag_ids ignored, nothing read.
     const ctOn = consultTagsOn();
     let tagMap: ConsultTagMap | null = null; let tagFilter: ReturnType<typeof parseTagFilter> = null;
@@ -318,34 +340,49 @@ export function createBaleBotRouter(): IRouter {
       try { tagFilter = parseTagFilter(req.query.tag_ids, req.query.tag_mode); } catch (e) { if (e instanceof ConsultTagError) return fail(res, e.status, e.code); throw e; }
       ensureConsultTagsSchema(); tagMap = tagsForCustomers(all.map(c => c.customer_id));
     }
-    const counts = { all: all.length, unread: all.filter(c => c.unread > 0).length, unlinked: pending.length, pending: pending.length, typedPending: all.filter(c => !c.customer_id && c.pending_typed_phone).length };
+    const counts = { all: all.length, unread: all.filter(c => c.unread > 0).length, unlinked: pending.length, pending: pending.length, typedPending: all.filter(c => !gOf.get(c.id)!.linked && gOf.get(c.id)!.rows.some(r => r.pending_typed_phone)).length };
     let list = f === "unread" ? all.filter(c => c.unread > 0) : (f === "unlinked" || f === "pending") ? pending : all;
     if (tagMap && tagFilter) { const tf = tagFilter; list = list.filter(c => chatMatchesTagFilter(c.customer_id != null ? tagMap!.get(Number(c.customer_id)) : undefined, tf)); }
     if (q) {
       const qd = q.replace(/^[#@]/, "");
       const qn = qd.replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
-      list = list.filter(c => {
+      const hit = (c: ChatRow & { owner_id: number }) => {
         const title = bcFlagOn() ? bcInboxTitle(c, customerBrief(c.customer_id)?.name ?? null) : chatName(c);
         const cust = c.customer_id ? customerBrief(c.customer_id) : null;
         return title.includes(q) || chatName(c).includes(q) || (c.username ?? "").toLowerCase().includes(qd.toLowerCase())
           || (cust?.name ?? "").includes(q) || (c.customer_id != null && String(c.customer_id) === qn);
-      });
+      };
+      list = list.filter(c => gOf.get(c.id)!.rows.some(hit));
     }
+    const labelMemo = new Map<number, string>();
+    const labelOf = (r: ChatRow & { owner_id: number }) => {
+      let l = labelMemo.get(r.bot_id);
+      if (l == null) { const shared = isSharedCustomerBot({ user_id: r.owner_id }); l = bbBotLabel(shared, shared ? null : nameOf(bbUser(r.owner_id)), botById(r.bot_id)?.bot_name); labelMemo.set(r.bot_id, l); }
+      return l;
+    };
+    const viewOf = (c: ChatRow & { owner_id: number }, pf: ChatListPrefetch) => {
+      const g = gOf.get(c.id)!; const v = chatView(g.head, u, tagMap, pf);
+      const n = g.newest;
+      return { ...v, unread: g.unread, ...(g.marked ? { markedUnread: true, markedBy: g.mark?.by != null ? nameOf(bbUser(g.mark.by)) : null, markedAt: g.mark?.at } : {}),
+        ...(n.id !== g.head.id ? (() => { const raw = v.customer?.restricted && !v.customer?.phone ? redactPhonesInText(n.last_preview) : n.last_preview; return { lastAt: n.last_at, lastPreview: raw?.trim() === "/start" ? "شروع گفتگو" : raw, lastOut: !!n.last_out }; })() : {}),
+        bots: g.rows.length > 1 ? g.rows.map(r => ({ id: r.id, label: labelOf(r), unread: Number(r.unread) || 0, lastAt: r.last_at })) : undefined };
+    };
     const expertIds = v === "all" ? null : extra.length ? [u.id, ...extra] : [];
     const experts = v === "all" ? queryRows<any>("SELECT b.user_id id, u.full_name, u.username FROM bale_bots b JOIN users u ON u.id=b.user_id ORDER BY b.user_id").map(e => ({ id: e.id, name: nameOf(e) }))
       : expertIds.length ? queryRows<any>(`SELECT b.user_id id, u.full_name, u.username FROM bale_bots b JOIN users u ON u.id=b.user_id WHERE b.user_id IN (${expertIds.map(() => "?").join(",")}) ORDER BY b.user_id`, expertIds).map(e => ({ id: e.id, name: nameOf(e) })) : [];
+    const lastOf = (c: ChatRow) => { const n = gOf.get(c.id)!.newest; return String(n.last_at ?? n.created_at); };
     if (bwsOn()) {
       // «فضای کار بله» ج: three stars above two above one above none, newest inside a level; filter all / 3 / 2 / 1 / 0 (= no star).
       const st = String(req.query.star ?? "all"); const sv = /^[0-3]$/.test(st) ? Number(st) : null;
       const withStars = list.map(c => ({ c, s: starsOf(c.customer_id) }));
       const starCounts = { 3: 0, 2: 0, 1: 0, 0: 0 } as Record<number, number>; for (const x of withStars) starCounts[x.s]++;
       const kept = (sv == null ? withStars : withStars.filter(x => x.s === sv))
-        .sort((a, b) => (b.s - a.s) || String(b.c.last_at ?? b.c.created_at).localeCompare(String(a.c.last_at ?? a.c.created_at)));
-      const pf = prefetchChatList(u, kept.map(x => x.c));
-      return res.json({ counts: { ...counts, stars: starCounts, ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: kept.map(x => chatView(x.c, u, tagMap, pf)), experts });
+        .sort((a, b) => (b.s - a.s) || lastOf(b.c).localeCompare(lastOf(a.c)));
+      const pf = prefetchChatList(u, kept.map(x => gOf.get(x.c.id)!.head));
+      return res.json({ counts: { ...counts, stars: starCounts, ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: kept.map(x => viewOf(x.c, pf)), experts });
     }
-    const pf = prefetchChatList(u, list);
-    res.json({ counts: { ...counts, ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: list.map(c => chatView(c, u, tagMap, pf)), experts });
+    const pf = prefetchChatList(u, list.map(c => gOf.get(c.id)!.head));
+    res.json({ counts: { ...counts, ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: list.map(c => viewOf(c, pf)), experts });
   });
 
   r.get("/bale-bot/chats/:id", async (req, res) => {
@@ -353,19 +390,64 @@ export function createBaleBotRouter(): IRouter {
     const after = num(req.query.after);
     const before = num(req.query.before);
     const limit = Math.min(300, Math.max(1, num(req.query.limit) || 80)); // perf t1021: 80 latest; older via before=, new via after=
+    // t1068 merged=1: the same person's conversations in the other bots this viewer may see, as one thread (each part labelled by its bot).
+    let parts: Array<ChatRow & { owner_id: number }> = [c];
+    if (String(req.query.merged ?? "") === "1") {
+      const cand = bbSiblingCandidates(c); const keys = bbMergeKeys(cand); const k = keys.get(c.id);
+      parts = cand.filter(r => keys.get(r.id) === k).map(r => (r.id === c.id ? c : chatFor(u, r.id))).filter((r): r is ChatRow & { owner_id: number } => !!r)
+        .sort((a, b) => String(b.last_at ?? b.created_at).localeCompare(String(a.last_at ?? a.created_at)));
+      if (!parts.some(r => r.id === c.id)) parts = [c, ...parts];
+    }
+    const ids = parts.map(r => r.id); const inIds = ids.map(() => "?").join(",");
     let msgs: any[];
-    if (after) msgs = queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row=? AND id>? ORDER BY id ASC LIMIT ?`, [c.id, after, limit]);
-    else if (before) msgs = queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row=? AND id<? ORDER BY id DESC LIMIT ?`, [c.id, before, limit]).reverse();
-    else msgs = queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row=? ORDER BY id DESC LIMIT ?`, [c.id, limit]).reverse();
+    if (after) msgs = queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row IN (${inIds}) AND id>? ORDER BY id ASC LIMIT ?`, [...ids, after, limit]);
+    else if (before) msgs = queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row IN (${inIds}) AND id<? ORDER BY id DESC LIMIT ?`, [...ids, before, limit]).reverse();
+    else msgs = queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row IN (${inIds}) ORDER BY id DESC LIMIT ?`, [...ids, limit]).reverse();
     const hasMore = !after && (before
       ? msgs.length === limit
-      : queryRow<{ n: number }>("SELECT COUNT(*) n FROM bale_bot_messages WHERE chat_row=?", [c.id])!.n > msgs.length);
+      : queryRow<{ n: number }>(`SELECT COUNT(*) n FROM bale_bot_messages WHERE chat_row IN (${inIds})`, ids)!.n > msgs.length);
     // t1029: anyone who can open the chat (chatFor already scoped the viewer) marks it read for everyone.
     // Shared unread on the chat row, not per-user. A later inbound increments unread again.
-    if (c.unread) executeChanges("UPDATE bale_bot_chats SET unread=0 WHERE id=?", [c.id]);
+    const unreadIds = parts.filter(r => r.unread).map(r => r.id);
+    if (unreadIds.length) executeChanges(`UPDATE bale_bot_chats SET unread=0 WHERE id IN (${unreadIds.map(() => "?").join(",")})`, unreadIds);
+    if (unreadIds.length) perfCacheInvalidate("bale-bot-me:");
+    // t1068: opening the conversation again (a full load, not the after=/before= polls) clears this viewer's own «خوانده‌نشده» mark.
+    if (!after && !before) bbUnmark(personRows(c));
     const view = chatView({ ...c, unread: 0 }, u);
     const signReminder = srFlagOn() ? await srChatView(c.id, u) : null;
-    res.json({ chat: { ...view, signReminder }, messages: msgs.map(m => messageView(m, c.owner_id, { hidePhone: !!view.customer?.restricted && !view.customer?.phone })), hasMore });
+    const multi = parts.length > 1;
+    const label = new Map<number, string>(); const owner = new Map<number, number>();
+    for (const r of parts) { owner.set(r.id, r.owner_id); if (multi) { const shared = isSharedCustomerBot({ user_id: r.owner_id }); label.set(r.id, bbBotLabel(shared, shared ? null : nameOf(bbUser(r.owner_id)), botById(r.bot_id)?.bot_name)); } }
+    const hidePhone = !!view.customer?.restricted && !view.customer?.phone;
+    res.json({ chat: { ...view, signReminder, ...(multi ? { bots: parts.map(r => ({ id: r.id, label: label.get(r.id)!, unread: 0, lastAt: r.last_at })) } : {}) },
+      messages: msgs.map(m => ({ ...messageView(m, owner.get(Number(m.chat_row)) ?? c.owner_id, { hidePhone }), ...(multi ? { chatRow: Number(m.chat_row), src: label.get(Number(m.chat_row)) } : {}) })), hasMore });
+  });
+
+  /* t1068 «علامت خوانده‌نشده»: a SHARED mark on the conversation (all viewers see it, with who set it). Opening it (by anyone) or «علامت خوانده‌شده» clears it on every bot row of that person. */
+  // The mark belongs to the person's conversation: every bot row of the same person carries it, whoever can see which one.
+  const personRows = (c: { id: number; chat_id: string; customer_id: number | null }) => {
+    const cand = bbSiblingCandidates(c); const keys = bbMergeKeys(cand); const k = keys.get(c.id);
+    return [...new Set([c.id, ...cand.filter(r => keys.get(r.id) === k).map(r => r.id)])];
+  };
+  const markRows = (u: BbUser, c: ChatRow & { owner_id: number }) => {
+    const cand = bbSiblingCandidates(c); const keys = bbMergeKeys(cand); const k = keys.get(c.id);
+    return [...new Set([c.id, ...cand.filter(r => keys.get(r.id) === k && !!chatFor(u, r.id)).map(r => r.id)])];
+  };
+  r.post("/bale-bot/chats/:id/mark-unread", (req, res) => {
+    const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
+    bbMark(u.id, personRows(c)); // shared: everyone who can see this conversation sees the mark; remembers who set it
+    perfCacheInvalidate("bale-bot-me:"); // the menu badge must follow the list at once
+    bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: c.customer_id, action: "chat.mark_unread", outcome: "ok", detail: {} });
+    res.json({ ok: true });
+  });
+  r.post("/bale-bot/chats/:id/mark-read", (req, res) => {
+    const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
+    const ids = markRows(u, c); const n = bbUnmark(personRows(c));
+    // «علامت خوانده‌شده» on an unread row = the same as opening it (reading is shared, t1029): every visible part of the person's conversation is read.
+    const unreadIds = ids.filter(id => (chatFor(u, id)?.unread ?? 0) > 0);
+    if (unreadIds.length) executeChanges(`UPDATE bale_bot_chats SET unread=0 WHERE id IN (${unreadIds.map(() => "?").join(",")})`, unreadIds);
+    perfCacheInvalidate("bale-bot-me:");
+    res.json({ ok: true, cleared: n, read: unreadIds.length });
   });
 
   const writable = (u: BbUser, id: number, res: Response) => {
