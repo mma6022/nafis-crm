@@ -79,6 +79,20 @@ export function ensureDcSchema(): void {
     mime_type TEXT, size_bytes INTEGER, sha256 TEXT, value_text TEXT, created_by_user_id INTEGER NOT NULL, created_at TEXT NOT NULL,
     is_latest INTEGER NOT NULL DEFAULT 1)`);
   execute("CREATE INDEX IF NOT EXISTS ix_lagc_app ON loan_application_guarantor_catalog(application_id, doc_key, is_latest)");
+  // t1054u: version pins — a finally approved loan file keeps the customer-level version it was approved with
+  execute(`CREATE TABLE IF NOT EXISTS loan_application_catalog_pins(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, application_id INTEGER NOT NULL, party TEXT NOT NULL DEFAULT 'borrower', doc_key TEXT NOT NULL,
+    store TEXT, ref_id INTEGER, value_text TEXT, pinned_at TEXT NOT NULL, reason TEXT NOT NULL DEFAULT 'final_approval',
+    UNIQUE(application_id, party, doc_key))`);
+  // t1055u: «عودت برای اصلاح» — an expert marks a customer document for replacement (optional reason); a newer version resolves it
+  execute(`CREATE TABLE IF NOT EXISTS customer_document_returns(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, doc_key TEXT NOT NULL, party TEXT NOT NULL DEFAULT 'borrower',
+    application_id INTEGER, reason TEXT, returned_by_user_id INTEGER NOT NULL, returned_at TEXT NOT NULL,
+    resolved_at TEXT, resolved_by_user_id INTEGER)`);
+  execute("CREATE INDEX IF NOT EXISTS ix_cdr_customer ON customer_document_returns(customer_id, doc_key, resolved_at)");
+  // t1056u: backfill run log (undo)
+  execute(`CREATE TABLE IF NOT EXISTS document_catalog_backfill_runs(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, started_at TEXT NOT NULL, finished_at TEXT, mode TEXT NOT NULL, summary_json TEXT, undone_at TEXT)`);
   const now = new Date().toISOString();
   SEED.forEach(([key, name, kind, vt, sys], i) =>
     execute("INSERT OR IGNORE INTO document_catalog(key,name_fa,kind,value_type,active,sort_order,is_system,created_at,updated_at) VALUES(?,?,?,?,1,?,?,?,?)",
@@ -205,7 +219,7 @@ export function normValue(vt: DcValueType | null, raw: unknown): string | null {
 /* ---------------- customer-level store ---------------- */
 const dataDir = () => resolveCrmDataDir(databasePath);
 const nowIso = () => new Date().toISOString();
-export type CustDoc = { key: string; store: "identity" | "catalog" | "profile"; id: number; at: string; approved: boolean; needsFix: boolean; name: string; mime: string };
+export type CustDoc = { key: string; store: "identity" | "catalog" | "profile" | "loan_document"; id: number; at: string; approved: boolean; needsFix: boolean; name: string; mime: string };
 function identityChangedAt(customerId: number) { return queryRow<{ v: string | null }>("SELECT identity_changed_at v FROM customers WHERE id=?", [customerId])?.v ?? null; }
 /** The latest on-file document of a key, from whichever store keeps that key. Stale identity docs (before an identity change) are not on file. */
 export function customerDoc(customerId: number, key: string): CustDoc | null {
@@ -213,11 +227,11 @@ export function customerDoc(customerId: number, key: string): CustDoc | null {
   if (isIdentityKey(key)) {
     const r = queryRow<any>("SELECT id,storage_path,created_at,approved_at,review_reason,original_name,mime_type FROM customer_identity_documents WHERE customer_id=? AND document_type=? AND is_latest=1", [customerId, key]);
     if (!r || !isAllowedStoredFile(r.storage_path, dataDir(), "identity")) return null;
-    const ch = identityChangedAt(customerId); if (ch && r.created_at <= ch) return null;
+    // t1054u: documents stay valid indefinitely until an expert replaces / returns them (identity_changed_at no longer hides them here)
     return { key, store: "identity", id: r.id, at: r.created_at, approved: !!r.approved_at, needsFix: !!r.review_reason, name: r.original_name, mime: r.mime_type };
   }
   const r = queryRow<any>("SELECT id,storage_path,created_at,approved_at,review_reason,original_name,mime_type FROM customer_catalog_documents WHERE customer_id=? AND doc_key=? AND is_latest=1", [customerId, key]);
-  if (r && isAllowedStoredFile(r.storage_path, dataDir(), "profile")) return { key, store: "catalog", id: r.id, at: r.created_at, approved: !!r.approved_at, needsFix: !!r.review_reason, name: r.original_name, mime: r.mime_type };
+  if (r && (isAllowedStoredFile(r.storage_path, dataDir(), "profile") || isAllowedStoredFile(r.storage_path, dataDir(), "loan"))) return { key, store: "catalog", id: r.id, at: r.created_at, approved: !!r.approved_at, needsFix: !!r.review_reason, name: r.original_name, mime: r.mime_type };
   // t816 vault (employment / residence proofs approved on an earlier file) also counts as on file
   try {
     const v = queryRow<any>("SELECT id,storage_path,created_at,approved_at,original_name,mime_type FROM customer_profile_documents WHERE customer_id=? AND document_type=? AND is_latest=1 AND approved_at IS NOT NULL", [customerId, key]);
@@ -233,6 +247,8 @@ export function customerValue(customerId: number, key: string): { value: string;
 export function setCustomerValue(customerId: number, key: string, value: string, actorId: number): void {
   ensureDcSchema();
   runImmediateTransaction(() => {
+    const cur = customerValue(customerId, key);
+    pinApprovedFilesBeforeReplace(customerId, key, cur ? { value: cur.value } : null);
     executeChanges("UPDATE customer_catalog_values SET is_latest=0 WHERE customer_id=? AND doc_key=? AND is_latest=1", [customerId, key]);
     execute("INSERT INTO customer_catalog_values(customer_id,doc_key,value_text,created_by_user_id,created_at,is_latest) VALUES(?,?,?,?,?,1)", [customerId, key, value, actorId, nowIso()]);
   });
@@ -258,22 +274,87 @@ export function storeCustomerDoc(opts: { customerId: number; key: string; buf: B
   const col = identity ? "document_type" : "doc_key";
   const work = () => {
     const before = queryRow<{ id: number }>(`SELECT id FROM ${table} WHERE customer_id=? AND ${col}=? AND is_latest=1`, [opts.customerId, opts.key]);
+    const cur = customerDoc(opts.customerId, opts.key);
+    pinApprovedFilesBeforeReplace(opts.customerId, opts.key, cur ? { store: cur.store, id: cur.id } : null);
     executeChanges(`UPDATE ${table} SET is_latest=0 WHERE customer_id=? AND ${col}=? AND is_latest=1`, [opts.customerId, opts.key]);
     const v = queryRow<{ v: number }>(`SELECT COALESCE(MAX(version),0) v FROM ${table} WHERE customer_id=? AND ${col}=?`, [opts.customerId, opts.key])?.v ?? 0;
     const id = execute(`INSERT INTO ${table}(customer_id,${col},storage_path,original_name,mime_type,size_bytes,sha256,created_by_user_id,created_at,version,is_latest) VALUES(?,?,?,?,?,?,?,?,?,?,1)`,
       [opts.customerId, opts.key, target, opts.name, opts.sniff.mime, opts.buf.length, digest, opts.actorId, at, Number(v) + 1]);
     historyAll(opts.customerId, `${identity ? "identity_document" : "catalog_document"}_${opts.historyTag}:${opts.key}:${id}`, opts.actorId, at);
+    executeChanges("UPDATE customer_document_returns SET resolved_at=?,resolved_by_user_id=? WHERE customer_id=? AND doc_key=? AND resolved_at IS NULL", [at, opts.actorId, opts.customerId, opts.key]);
     return { store: identity ? "identity" as const : "catalog" as const, id, previousId: before?.id ?? null };
   };
   try { return opts.inTx ? work() : runImmediateTransaction(work); }
   catch (e) { try { fs.unlinkSync(target); } catch { /* our own fresh copy */ } throw e; }
 }
-export function customerDocFilePath(store: "identity" | "catalog" | "profile", id: number, customerId: number): { path: string; mime: string; name: string } | null {
+export function customerDocFilePath(store: "identity" | "catalog" | "profile" | "loan_document", id: number, customerId: number): { path: string; mime: string; name: string } | null {
+  if (store === "loan_document") {
+    const r = queryRow<any>(`SELECT d.storage_path,d.mime_type,d.original_name FROM loan_application_documents d JOIN loan_applications a ON a.id=d.application_id WHERE d.id=? AND a.customer_id=?`, [id, customerId]);
+    if (!r?.storage_path || !isAllowedStoredFile(r.storage_path, dataDir(), "loan")) return null;
+    return { path: fs.realpathSync(r.storage_path), mime: r.mime_type ?? "application/octet-stream", name: r.original_name ?? "document" };
+  }
   ensureDcSchema();
   const table = store === "identity" ? "customer_identity_documents" : store === "catalog" ? "customer_catalog_documents" : "customer_profile_documents";
   const r = queryRow<any>(`SELECT storage_path,mime_type,original_name FROM ${table} WHERE id=? AND customer_id=?`, [id, customerId]);
-  if (!r || !isAllowedStoredFile(r.storage_path, dataDir(), store === "identity" ? "identity" : "profile")) return null;
+  if (!r || !(isAllowedStoredFile(r.storage_path, dataDir(), store === "identity" ? "identity" : "profile") || (store === "catalog" && isAllowedStoredFile(r.storage_path, dataDir(), "loan")))) return null;
   return { path: fs.realpathSync(r.storage_path), mime: r.mime_type, name: r.original_name };
+}
+
+/* ---------------- t1054u pins for finally approved files ---------------- */
+/** Finally approved = «تکمیل‌شده» with status approved (admin_approved_at set). */
+export const dcFinallyApproved = (a: { stage?: string | null; status?: string | null }) => a.stage === "completed" && a.status === "approved";
+type PinRow = { store: string | null; ref_id: number | null; value_text: string | null };
+function pinOf(applicationId: number, key: string): PinRow | null {
+  return queryRow<PinRow>("SELECT store,ref_id,value_text FROM loan_application_catalog_pins WHERE application_id=? AND party='borrower' AND doc_key=?", [applicationId, key]) ?? null;
+}
+/** Inside a transaction, BEFORE a new customer-level version becomes latest: every finally approved file of the customer that has
+ *  no pin yet for this key is pinned to the version that is latest now (the one it was approved with). */
+export function pinApprovedFilesBeforeReplace(customerId: number, key: string, current: { store: string; id: number } | { value: string } | null): void {
+  const apps = queryRows<{ id: number; stage: string; status: string }>("SELECT id,stage,status FROM loan_applications WHERE customer_id=? AND deleted_at IS NULL AND stage='completed' AND status='approved'", [customerId]);
+  const at = nowIso();
+  for (const a of apps) {
+    if (pinOf(a.id, key)) continue;
+    const store = current && "store" in current ? current.store : null;
+    const ref = current && "id" in current ? current.id : null;
+    const val = current && "value" in current ? current.value : null;
+    execute("INSERT OR IGNORE INTO loan_application_catalog_pins(application_id,party,doc_key,store,ref_id,value_text,pinned_at) VALUES(?, 'borrower', ?,?,?,?,?)", [a.id, key, store, ref, val, at]);
+  }
+}
+/** Called when a file becomes finally approved: pin the current customer-level versions of its plan's borrower catalog docs. */
+export function pinCatalogAtFinalApproval(applicationId: number): void {
+  if (!dcOn()) return;
+  ensureDcSchema();
+  const a = queryRow<any>(`SELECT a.id,a.customer_id,COALESCE(a.plan_id, CASE WHEN json_valid(a.plan_ids) THEN CAST(json_extract(a.plan_ids,'$[0]') AS INTEGER) ELSE CAST(a.plan_ids AS INTEGER) END) plan_id FROM loan_applications a WHERE a.id=?`, [applicationId]);
+  if (!a?.plan_id) return;
+  const at = nowIso();
+  for (const r of planRequirements(Number(a.plan_id)).filter((x) => x.party === "borrower")) {
+    if (pinOf(a.id, r.key)) continue;
+    const t = dcGet(r.key); if (!t) continue;
+    if (t.kind === "typed") { const v = customerValue(a.customer_id, r.key); execute("INSERT OR IGNORE INTO loan_application_catalog_pins(application_id,party,doc_key,value_text,pinned_at) VALUES(?, 'borrower', ?,?,?)", [a.id, r.key, v?.value ?? null, at]); continue; }
+    const d = customerDoc(a.customer_id, r.key);
+    execute("INSERT OR IGNORE INTO loan_application_catalog_pins(application_id,party,doc_key,store,ref_id,pinned_at) VALUES(?, 'borrower', ?,?,?,?)", [a.id, r.key, d?.store ?? null, d?.id ?? null, at]);
+  }
+}
+
+/* ---------------- t1055u «عودت برای اصلاح» ---------------- */
+export type DcReturn = { id: number; reason: string | null; at: string };
+export function openReturn(customerId: number, key: string): DcReturn | null {
+  ensureDcSchema();
+  const r = queryRow<any>("SELECT id,reason,returned_at FROM customer_document_returns WHERE customer_id=? AND doc_key=? AND party='borrower' AND resolved_at IS NULL ORDER BY id DESC LIMIT 1", [customerId, key]);
+  return r ? { id: r.id, reason: r.reason, at: r.returned_at } : null;
+}
+export function returnCustomerDoc(customerId: number, key: string, reason: string | null, actorId: number, applicationId: number | null): DcReturn {
+  ensureDcSchema();
+  const at = nowIso();
+  const ex = openReturn(customerId, key);
+  if (ex) { executeChanges("UPDATE customer_document_returns SET reason=?,returned_by_user_id=?,returned_at=? WHERE id=?", [reason, actorId, at, ex.id]); return { id: ex.id, reason, at }; }
+  const id = execute("INSERT INTO customer_document_returns(customer_id,doc_key,party,application_id,reason,returned_by_user_id,returned_at) VALUES(?,?,'borrower',?,?,?,?)", [customerId, key, applicationId, reason, actorId, at]);
+  historyAll(customerId, `catalog_document_returned:${key}:${id}`, actorId, at);
+  return { id, reason, at };
+}
+export function resolveReturns(customerId: number, key: string, actorId: number | null): void {
+  ensureDcSchema();
+  executeChanges("UPDATE customer_document_returns SET resolved_at=?,resolved_by_user_id=? WHERE customer_id=? AND doc_key=? AND resolved_at IS NULL", [nowIso(), actorId, customerId, key]);
 }
 
 /* ---------------- plan requirements ---------------- */
@@ -305,8 +386,19 @@ export function setPlanRequirements(planId: number, items: unknown, actorId: num
 }
 
 /* ---------------- loan file checklist ---------------- */
+function docByRef(customerId: number, store: string, id: number): CustDoc | null {
+  if (store === "loan_document") {
+    const r = queryRow<any>(`SELECT d.id,d.created_at,d.reviewed_at,d.status,d.original_name,d.mime_type FROM loan_application_documents d JOIN loan_applications a ON a.id=d.application_id WHERE d.id=? AND a.customer_id=?`, [id, customerId]);
+    return r ? { key: "", store: "loan_document", id: r.id, at: r.reviewed_at ?? r.created_at, approved: r.status === "approved", needsFix: false, name: r.original_name ?? "document", mime: r.mime_type ?? "application/octet-stream" } : null;
+  }
+  const table = store === "identity" ? "customer_identity_documents" : store === "catalog" ? "customer_catalog_documents" : store === "profile" ? "customer_profile_documents" : null;
+  if (!table) return null;
+  const r = queryRow<any>(`SELECT id,created_at,approved_at,original_name,mime_type FROM ${table} WHERE id=? AND customer_id=?`, [id, customerId]);
+  return r ? { key: "", store: store as CustDoc["store"], id: r.id, at: r.created_at, approved: !!r.approved_at, needsFix: false, name: r.original_name, mime: r.mime_type } : null;
+}
 export type CheckItem = { party: "borrower" | "guarantor"; key: string; name: string; kind: DcKind; valueType: DcValueType | null; allowedExts: string[]; required: boolean;
-  state: "missing" | "on_file" | "approved" | "needs_fix"; value: string | null; file: { store: string; id: number; name: string; mime: string } | null; fromBale: boolean; at: string | null };
+  state: "missing" | "on_file" | "approved" | "needs_fix"; value: string | null; file: { store: string; id: number; name: string; mime: string } | null; fromBale: boolean; at: string | null;
+  pinned?: boolean; returnReason?: string | null };
 export function applicationChecklist(app: { id: number; customer_id: number; plan_id: number | null }): { enabled: boolean; hasPlanSelection: boolean; items: CheckItem[] } {
   ensureDcSchema();
   if (!app.plan_id) return { enabled: true, hasPlanSelection: false, items: [] };
@@ -315,14 +407,22 @@ export function applicationChecklist(app: { id: number; customer_id: number; pla
   const baleIds = new Set<string>();
   try { for (const r of queryRows<any>("SELECT store,document_id FROM bale_doc_tags WHERE customer_id=? AND untagged_at IS NULL", [app.customer_id])) baleIds.add(`${r.store}:${r.document_id}`); } catch { /* not created yet */ }
   const items: CheckItem[] = [];
+  const appRow = queryRow<{ stage: string; status: string }>("SELECT stage,status FROM loan_applications WHERE id=?", [app.id]);
+  const pinnedFile = !!appRow && dcFinallyApproved(appRow);
   for (const r of reqs) {
     const t = types.get(r.key); if (!t) continue;
     const base = { party: r.party, key: t.key, name: t.name, kind: t.kind, valueType: t.valueType, allowedExts: t.allowedExts, required: r.required };
     if (r.party === "borrower") {
-      if (t.kind === "typed") { const v = customerValue(app.customer_id, t.key); items.push({ ...base, state: v ? "on_file" : "missing", value: v?.value ?? null, file: null, fromBale: false, at: v?.at ?? null }); continue; }
-      const d = customerDoc(app.customer_id, t.key);
-      items.push({ ...base, state: !d ? "missing" : d.needsFix ? "needs_fix" : d.approved ? "approved" : "on_file", value: null,
-        file: d ? { store: d.store, id: d.id, name: d.name, mime: d.mime } : null, fromBale: !!d && baleIds.has(`${d.store}:${d.id}`), at: d?.at ?? null });
+      const pin = pinnedFile ? pinOf(app.id, t.key) : null;
+      const ret = pinnedFile ? null : openReturn(app.customer_id, t.key);
+      if (t.kind === "typed") {
+        const v = pin ? (pin.value_text != null ? { value: pin.value_text, at: null as string | null } : null) : customerValue(app.customer_id, t.key);
+        items.push({ ...base, state: ret ? "needs_fix" : v ? "on_file" : "missing", value: v?.value ?? null, file: null, fromBale: false, at: v?.at ?? null, pinned: !!pin, returnReason: ret ? ret.reason : undefined }); continue;
+      }
+      let d = customerDoc(app.customer_id, t.key);
+      if (pin) d = pin.store && pin.ref_id ? docByRef(app.customer_id, pin.store, pin.ref_id) : null;
+      items.push({ ...base, state: ret ? "needs_fix" : !d ? "missing" : d.needsFix ? "needs_fix" : d.approved ? "approved" : "on_file", value: null,
+        file: d ? { store: d.store, id: d.id, name: d.name, mime: d.mime } : null, fromBale: !!d && baleIds.has(`${d.store}:${d.id}`), at: d?.at ?? null, pinned: !!pin, returnReason: ret ? ret.reason : undefined });
     } else {
       const g = queryRow<any>("SELECT id,storage_path,original_name,mime_type,value_text,created_at FROM loan_application_guarantor_catalog WHERE application_id=? AND doc_key=? AND is_latest=1", [app.id, t.key]);
       const fileOk = !!g?.storage_path && isAllowedStoredFile(g.storage_path, dataDir(), "loan");
@@ -352,4 +452,41 @@ export function guarantorFilePath(applicationId: number, id: number): { path: st
   const r = queryRow<any>("SELECT storage_path,mime_type,original_name FROM loan_application_guarantor_catalog WHERE id=? AND application_id=?", [id, applicationId]);
   if (!r?.storage_path || !isAllowedStoredFile(r.storage_path, dataDir(), "loan")) return null;
   return { path: fs.realpathSync(r.storage_path), mime: r.mime_type, name: r.original_name };
+}
+
+/* ---------------- t1052s4130: required catalog docs lock forward stage advances ---------------- */
+const DC_STAGE_ORDER = ["funder_initial_approval", "draft", "primary_contract_pending_signature", "approved_contract_pending_signature", "customer_documents_upload", "customer_documents_review",
+  "guarantor_registration", "guarantor_documents_upload", "guarantor_documents_review", "collateral_upload", "collateral_review",
+  "expert_approval", "funder_amendment_pending_signature", "funder_amendment_review", "funder_result_review", "physical_documents_submission", "physical_documents_review",
+  "wallet_charge_pending", "admin_approval", "final_invoice_pending_signature", "completed"];
+export type MissingDoc = { party: "borrower" | "guarantor"; key: string; name: string; state: string };
+/**
+ * Required (الزامی) catalog docs of the file's plan that are not on file (missing or returned for correction).
+ * Borrower docs count from customer_documents_upload onward; guarantor docs from the guarantor steps onward.
+ * Empty when the flag is OFF, the plan has no selection, or the move is not forward.
+ */
+export function missingRequiredCatalogDocs(appId: number, from: string, to: string): MissingDoc[] {
+  if (!dcOn()) return [];
+  const fi = DC_STAGE_ORDER.indexOf(from), ti = DC_STAGE_ORDER.indexOf(to);
+  if (fi < 0 || ti < 0 || ti <= fi) return []; // returns / corrections / unknown stages are never gated
+  const up = DC_STAGE_ORDER.indexOf("customer_documents_upload"), gu = DC_STAGE_ORDER.indexOf("guarantor_registration");
+  if (fi < up) return [];
+  ensureDcSchema();
+  const a = queryRow<any>(`SELECT a.id,a.customer_id,COALESCE(a.plan_id, CASE WHEN json_valid(a.plan_ids) THEN CAST(json_extract(a.plan_ids,'$[0]') AS INTEGER) ELSE CAST(a.plan_ids AS INTEGER) END) plan_id FROM loan_applications a WHERE a.id=? AND a.deleted_at IS NULL`, [appId]);
+  if (!a?.plan_id) return [];
+  const list = applicationChecklist({ id: a.id, customer_id: a.customer_id, plan_id: Number(a.plan_id) });
+  return list.items.filter((i) => i.required && (i.state === "missing" || i.state === "needs_fix") && (i.party === "borrower" || fi >= gu))
+    .map((i) => ({ party: i.party, key: i.key, name: i.name, state: i.state }));
+}
+/** UI mirror of the gate: what would block leaving the file's current stage for the next one (forward). */
+export function catalogAdvanceBlock(appId: number): MissingDoc[] {
+  ensureDcSchema();
+  const a = queryRow<{ stage: string }>("SELECT stage FROM loan_applications WHERE id=?", [appId]);
+  const i = a ? DC_STAGE_ORDER.indexOf(a.stage) : -1;
+  if (i < 0 || i + 1 >= DC_STAGE_ORDER.length) return [];
+  return missingRequiredCatalogDocs(appId, a!.stage, DC_STAGE_ORDER[i + 1]);
+}
+export class CatalogDocsMissingError extends Error {
+  missing: MissingDoc[];
+  constructor(missing: MissingDoc[]) { super("catalog_required_documents_missing"); this.missing = missing; }
 }

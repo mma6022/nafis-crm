@@ -773,3 +773,16 @@
 .bbt .bdt-md .mb{max-height:min(70vh,640px);overflow-y:auto}
 .bbt .bdt-panel .bdt-h2{margin-top:16px}
 .bbt .bdt-panel .bar.bdt-bar{width:100%;max-width:none;min-height:0;height:6px;border-radius:99px;background:var(--nf-surface-2)}
+/* Armita review (t1049): the customer-pane header (avatar + name) stays visible while the pane scrolls */
+.bbt .cp .pf{position:sticky;top:-16px;z-index:3;background:#fff;margin:-16px -16px 0;padding:16px 16px 10px;border-bottom:1px solid var(--nf-line)}
+/* t1055u «عودت برای اصلاح» in the customer docs panel */
+.bbt .bdt-slots li{flex-wrap:wrap}
+.bbt .bdt-ret{display:block;color:#b42318}
+.bbt .bdt-retbtn{color:#b42318}
+.bbt .bdt-lk{min-height:44px;display:inline-flex;align-items:center}
+.bbt .bdt-retform{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.bbt .bdt-retform input{flex:1 1 140px;min-height:44px;border:1px solid var(--nf-line,#d9dde5);border-radius:8px;padding:0 8px}
+.bbt .bdt-slots .tx > .bdt-retbtn{align-self:flex-start;min-height:36px;padding:0;font-size:13px}
+.bbt .bdt-retform.full{flex-basis:100%;width:100%}
+.bbt .bdt-retform input{min-width:0;width:100%;flex:1 1 100%}
+.bbt .bdt-slots .tx{overflow-wrap:anywhere}

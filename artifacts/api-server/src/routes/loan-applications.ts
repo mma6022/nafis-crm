@@ -17,7 +17,7 @@ import multer from "multer";
 import { crmDb, databasePath, execute, executeChanges, queryRow, queryRows, runImmediateTransaction, runTransaction } from "../lib/crm-db";
 import { documentStoreDir, isAllowedStoredFile, migrateStoredFileToDataDir, resolveCrmDataDir } from "../lib/crm-data-dir";
 import { bdtSourceByDocument } from "../lib/bale-doc-tagging";
-import { DC_FILE_MAX, DC_IMAGE_MAX, applicationChecklist, customerDoc, customerDocFilePath, dcAccepts, dcGet, dcOn, ensureDcSchema, guarantorFilePath, normValue, setCustomerValue, sniffFile, storeCustomerDoc, storeGuarantorItem } from "../lib/document-catalog";
+import { missingRequiredCatalogDocs, CatalogDocsMissingError, returnCustomerDoc, pinCatalogAtFinalApproval, catalogAdvanceBlock, DC_FILE_MAX, DC_IMAGE_MAX, applicationChecklist, customerDoc, customerDocFilePath, dcAccepts, dcGet, dcOn, ensureDcSchema, guarantorFilePath, normValue, setCustomerValue, sniffFile, storeCustomerDoc, storeGuarantorItem } from "../lib/document-catalog";
 import { rememberApprovedPlanDocument, seedPlanSlotFromVault, profileOrLoanFileAllowed } from "../lib/customer-profile-documents";
 import { isCustomerLevelDocumentKey, sf816CustomerDocReuse } from "../lib/sf816-documents";
 import { requirePermission } from "../lib/access-control";
@@ -1249,6 +1249,9 @@ function transition(id: number, to: Stage, action: string, actor: AuthUser, reas
       final_invoice_pending_signature: ["completed"], completed: [],
     };
     if (!allowed[current.stage]?.includes(to)) throw new Error("invalid_transition");
+    // t1052s4130 (Mohammad): «تا مدارک الزامی کامل نشه مرحله رو قفل کن» — forward moves from the documents steps on are refused while a
+    // required catalog document of the plan is missing / returned. Flag OFF or plan without picks → nothing changes.
+    { const miss = missingRequiredCatalogDocs(id, current.stage, to); if (miss.length) throw new CatalogDocsMissingError(miss); }
     if (latestTomanReplacementConsent(Number(current.id)) &&
         !verifiedTomanReplacementPrimary(current))
       throw new Error("toman_replacement_terms_unverifiable");
@@ -1399,6 +1402,7 @@ function transition(id: number, to: Stage, action: string, actor: AuthUser, reas
        creditLoanWallet(id, app.customer_id, app.net_amount, actor.id);
     }
      beforeCommit?.();
+    if (to === "completed") { try { pinCatalogAtFinalApproval(id); } catch { /* pins are best effort; approval itself is unchanged */ } }
     execute("INSERT INTO loan_application_stage_history(application_id,from_stage,to_stage,action,reason,actor_id,created_at) VALUES(?,?,?,?,?,?,?)",
       [id, current.stage, to, action, reason ?? null, actor.id, now()]);
   });
@@ -2333,6 +2337,7 @@ function action(pathSuffix: string, permission: any, to: Stage) {
   router.post(`/loan-applications/:id/${pathSuffix}`, requirePermission(permission), (req, res) => {
     const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
     try { transition(r.id, to, pathSuffix, user(res), req.body?.reason); res.json(scopedWrite(r.id, user(res))); } catch (e) {
+      if (e instanceof CatalogDocsMissingError) return dcMissingReply(res, e);
       const code = e instanceof Error ? e.message : "";
       // Pass the real code through (sanitized in error()) so the dialog can
       // explain why the step was refused instead of a generic retry message.
@@ -2608,7 +2613,7 @@ function workflowEndpoint(name: string, permission: "loan_applications.review" |
     if (!r) return error(res, 404, "loan_application_not_found");
     if (r.stage !== from) return error(res, 409, "invalid_stage_transition");
     try { transition(r.id, to, name, user(res), String(req.body?.reason ?? "").trim()); res.json(shape(scopedWrite(r.id, user(res)), user(res))); }
-    catch (e) { return error(res, 409, e instanceof Error ? e.message : "workflow_error"); }
+    catch (e) { if (e instanceof CatalogDocsMissingError) return dcMissingReply(res, e); return error(res, 409, e instanceof Error ? e.message : "workflow_error"); }
   });
 }
 workflowEndpoint("confirm-funder", "loan_applications.review", "funder_result_review", "physical_documents_submission");
@@ -2694,7 +2699,7 @@ router.post("/loan-applications/:id/submit-physical-documents", requirePermissio
       transition(r.id, "physical_documents_review", "submit-physical-documents", user(res));
     }
     res.json(shape(scopedWrite(r.id, user(res)), user(res)));
-  } catch (e) { return error(res, 409, e instanceof Error ? e.message : "workflow_error"); }
+  } catch (e) { if (e instanceof CatalogDocsMissingError) return dcMissingReply(res, e); return error(res, 409, e instanceof Error ? e.message : "workflow_error"); }
 });
 router.post("/loan-applications/:id/prepare-physical-checks", requirePermission("loan_applications.review"), (req, res) => {
   const r = scopedWrite(Number(req.params.id), user(res));
@@ -2721,7 +2726,7 @@ router.post("/loan-applications/:id/admin-approve", requirePermission("loan_appl
     transition(r.id, "completed", "admin-approve", user(res), String(req.body?.reason ?? "").trim(),
       () => executeChanges("UPDATE loan_applications SET admin_approved_at=? WHERE id=?", [now(), r.id]));
     res.json(shape(scopedWrite(r.id, user(res)), user(res)));
-  } catch (e) { return error(res, 409, e instanceof Error ? e.message : "workflow_error"); }
+  } catch (e) { if (e instanceof CatalogDocsMissingError) return dcMissingReply(res, e); return error(res, 409, e instanceof Error ? e.message : "workflow_error"); }
 });
 router.post("/loan-applications/:id/return-funder-documents", requirePermission("loan_applications.review"), (req, res) => {
   const r = scopedWrite(Number(req.params.id), user(res)), defects = req.body?.defects;
@@ -2799,7 +2804,7 @@ router.post("/loan-applications/:id/review-customer-documents", requirePermissio
   const to: Stage = condition?.needs_guarantor || condition?.needsGuarantor
     ? "guarantor_registration" : r.new_case_workflow || r.legacy_reopen_prior_stage ? "funder_initial_approval" : "collateral_upload";
   try { transition(r.id, to, "review-customer-documents", user(res), req.body?.reason); res.json(shape(scopedWrite(r.id, user(res)), user(res))); }
-  catch (e) { return error(res, 409, e instanceof Error ? e.message : "workflow_error"); }
+  catch (e) { if (e instanceof CatalogDocsMissingError) return dcMissingReply(res, e); return error(res, 409, e instanceof Error ? e.message : "workflow_error"); }
 });
 function returnForCorrection(pathSuffix: string, from: Stage, to: Stage) {
   router.post(`/loan-applications/:id/${pathSuffix}`, requirePermission("loan_applications.review"), (req, res) => {
@@ -3454,6 +3459,8 @@ const DC_ERR: Record<string, string> = {
   checklist_item_not_found: "این مدرک در فهرست مدارک طرح این پرونده نیست.", kind_mismatch: "این نوع مدرک چنین فایلی را نمی‌پذیرد.",
   approved_locked: "این مدرک قبلاً تأیید شده است.", invalid_value: "مقدار واردشده معتبر نیست.", file_required: "فایل را انتخاب کنید.", no_guarantor: "برای این پرونده هنوز ضامن ثبت نشده است.",
 };
+const dcMissingReply = (res: any, e: CatalogDocsMissingError) => res.status(409).json({ error: "catalog_required_documents_missing", code: "catalog_required_documents_missing",
+  message: "تا مدارک الزامی طرح کامل نشود، پرونده به مرحله‌ی بعد نمی‌رود.", missing: e.missing });
 const dcFail = (res: any, status: number, code: string) => res.status(status).json({ error: code, message: DC_ERR[code] ?? "درخواست معتبر نیست." });
 const dcItem = (r: any, party: string, key: string) => {
   const list = applicationChecklist({ id: r.id, customer_id: r.customer_id, plan_id: dcPlanId(r) });
@@ -3465,7 +3472,7 @@ router.get("/loan-applications/:id/doc-checklist", requirePermission("loan_appli
   const u = user(res);
   const canEdit = (u.role === "admin" || u.permissions.includes("loan_applications.update")) && !!scopedWrite(r.id, u);
   const hasGuarantor = !!queryRow("SELECT 1 x FROM loan_application_guarantors WHERE application_id=?", [r.id]);
-  res.json({ ...applicationChecklist({ id: r.id, customer_id: r.customer_id, plan_id: dcPlanId(r) }), canEdit, hasGuarantor, maxBytes: { image: DC_IMAGE_MAX, file: DC_FILE_MAX } });
+  res.json({ ...applicationChecklist({ id: r.id, customer_id: r.customer_id, plan_id: dcPlanId(r) }), advanceBlock: catalogAdvanceBlock(r.id), canEdit, hasGuarantor, maxBytes: { image: DC_IMAGE_MAX, file: DC_FILE_MAX } });
 });
 router.post("/loan-applications/:id/doc-checklist/:party/:key/file", requirePermission("loan_applications.update"), dcUploadOne, (req, res) => {
   if (!dcOn()) return error(res, 404, "not_found"); ensureDcSchema();
@@ -3479,7 +3486,7 @@ router.post("/loan-applications/:id/doc-checklist/:party/:key/file", requirePerm
   if (!sniff || !dcAccepts(type, sniff)) return dcFail(res, 415, "kind_mismatch");
   if (sniff.image && req.file.size > DC_IMAGE_MAX) return res.status(413).json({ error: "file_too_large", message: "حجم فایل بیشتر از حد مجاز است.", details: { maxBytes: DC_IMAGE_MAX } });
   if (party === "borrower") {
-    if (customerDoc(r.customer_id, key)?.approved) return dcFail(res, 409, "approved_locked");
+    // t1054u: replacing an approved document is allowed; it becomes a new version and approved files keep their pinned version
     storeCustomerDoc({ customerId: r.customer_id, key, buf: req.file.buffer, sniff, name, actorId: user(res).id, historyTag: "checklist_uploaded" });
   } else {
     if (!queryRow("SELECT 1 x FROM loan_application_guarantors WHERE application_id=?", [r.id])) return dcFail(res, 409, "no_guarantor");
@@ -3505,12 +3512,23 @@ router.put("/loan-applications/:id/doc-checklist/:party/:key/value", requirePerm
   }
   res.json(dcItem(r, party, key));
 });
+// t1055u «عودت برای اصلاح»: expert marks a borrower document of the customer for replacement (optional reason). The customer Bale bot
+// then asks only for returned documents. No message is sent from here.
+router.post("/loan-applications/:id/doc-checklist/borrower/:key/return", requirePermission("loan_applications.update"), (req, res) => {
+  if (!dcOn()) return error(res, 404, "not_found"); ensureDcSchema();
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+  const key = String(req.params.key);
+  if (!dcGet(key)) return dcFail(res, 404, "checklist_item_not_found");
+  const reason = String(req.body?.reason ?? "").trim().slice(0, 300) || null;
+  returnCustomerDoc(r.customer_id, key, reason, user(res).id, r.id);
+  res.json({ ok: true, item: dcItem(r, "borrower", key) });
+});
 router.get("/loan-applications/:id/doc-checklist/file/:store/:docId", requirePermission("loan_applications.view"), (req, res) => {
   if (!dcOn()) return error(res, 404, "not_found"); ensureDcSchema();
   const r = scoped(Number(req.params.id), user(res), true); if (!r) return error(res, 404, "loan_application_not_found");
   const store = String(req.params.store), id = Number(req.params.docId);
   const f = store === "guarantor" ? guarantorFilePath(r.id, id)
-    : store === "identity" || store === "catalog" || store === "profile" ? customerDocFilePath(store, id, r.customer_id) : null;
+    : store === "identity" || store === "catalog" || store === "profile" || store === "loan_document" ? customerDocFilePath(store, id, r.customer_id) : null;
   if (!f) return error(res, 404, "document_not_found");
   if (req.query.preview === "1" && (rasterImageType(f.mime) || f.mime === "application/pdf")) { res.type(f.mime); res.setHeader("Content-Disposition", "inline"); return res.sendFile(f.path); }
   return res.download(f.path, normalizedUploadName(f.name));

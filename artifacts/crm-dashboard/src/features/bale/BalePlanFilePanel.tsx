@@ -62,7 +62,7 @@ export function BalePlanFileBox({ planId }: { planId: number }) {
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmDel(false)}>انصراف</button></>
         : <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmDel(true)} data-testid={`button-bale-plan-file-delete-${planId}`}><Trash2 size={15} /> حذف فایل</button> : null}
     </div>
-    <span className="muted" style={{ fontSize: 12 }}>فقط PDF یا عکس JPG / PNG / WebP، حداکثر ۱۰ مگابایت.</span>
+    <span className="muted" style={{ fontSize: 12 }}>فقط فایل پی‌دی‌اف یا عکس، حداکثر ۱۰ مگابایت.</span>
     {err ? <p className="bl-err" role="alert" data-testid={`text-bale-plan-file-error-${planId}`}><AlertCircle size={15} /> {err}</p> : null}
   </section>;
 }

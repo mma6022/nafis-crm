@@ -25,7 +25,7 @@ import {
 } from "../lib/bale-contact";
 import { bvaCanAccessSalesperson, bvaCanSeeBotOwner, bvaOwnerUserIds } from "../lib/bale-view-as";
 import { bdtCanTag, bdtChatTags, bdtOn, bdtSlots, bdtTag, bdtTaggable, bdtUntag, ensureBdtSchema } from "../lib/bale-doc-tagging";
-import { dcTypesForMedia, mediaClass } from "../lib/document-catalog";
+import { dcGet, dcTypesForMedia, mediaClass, returnCustomerDoc } from "../lib/document-catalog";
 
 export const baleBotWorker = new BaleBotWorker();
 const ERR_FA: Record<string, string> = {
@@ -809,6 +809,20 @@ export function createBaleBotRouter(): IRouter {
     if (!out.ok) return fail(res, out.status, out.error, out.extra ?? {});
     bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.tag", outcome: "ok", detail: { type: String(req.body?.type), replaced: out.value.replaced } });
     res.json({ ok: true, ...out.value, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id) });
+  });
+  // t1055u «عودت برای اصلاح» from the «مدارک مشتری» panel: marks a customer document for replacement (optional reason). Sends nothing.
+  r.post("/bale-bot/chats/:id/customer-docs/:key/return", express.json({ limit: "2kb" }), (req, res) => {
+    if (!bdtGate(res)) return;
+    const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
+    const st = bdtState(u, c, res);
+    if (!st.cid) return fail(res, 409, "not_linked");
+    if (!st.canTag) return fail(res, 403, "forbidden");
+    const key = String(req.params.key);
+    if (!dcGet(key)) return fail(res, 404, "not_found");
+    const reason = String(req.body?.reason ?? "").trim().slice(0, 300) || null;
+    returnCustomerDoc(st.cid, key, reason, u.id, null);
+    bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.return", outcome: "ok", detail: { type: key } });
+    res.json({ ok: true, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id) });
   });
   r.post("/bale-bot/doc-tags/:id/untag", (req, res) => {
     if (!bdtGate(res)) return;

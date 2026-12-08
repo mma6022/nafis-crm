@@ -4,7 +4,7 @@
    inline; files are checked against the type's input kind. Data entry only: stages and approvals are unchanged. */
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, Circle, ClipboardList, Download, MessageCircle, UploadCloud } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Circle, ClipboardList, Download, MessageCircle, RotateCcw, UploadCloud } from 'lucide-react';
 import { api, errText } from '@/lib/goods-api';
 import { acceptAttr, faNum, kindLabel, showValue, useDcMe, type CheckItem, type Checklist } from './api';
 import './dc.css';
@@ -38,6 +38,13 @@ function Row({ appId, it, canEdit, max }: { appId: number; it: CheckItem; canEdi
   const qc = useQueryClient(); const input = useRef<HTMLInputElement>(null);
   const [val, setVal] = useState(it.value ?? ''); const [edit, setEdit] = useState(false);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
+  const [retOpen, setRetOpen] = useState(false); const [retReason, setRetReason] = useState('');
+  const doReturn = async () => {
+    setBusy(true); setErr(null);
+    try { await api.post(`/loan-applications/${appId}/doc-checklist/borrower/${it.key}/return`, { reason: retReason.trim() || null }); setRetOpen(false); setRetReason(''); await refresh(); }
+    catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+  };
+  const returned = it.party === 'borrower' && it.returnReason !== undefined;
   const refresh = () => qc.invalidateQueries({ queryKey: ['dc-checklist', appId] });
   const saveVal = async () => {
     setBusy(true); setErr(null);
@@ -56,9 +63,11 @@ function Row({ appId, it, canEdit, max }: { appId: number; it: CheckItem; canEdi
   const typed = it.kind === 'typed';
   const has = it.state !== 'missing';
   return <li className={`st-${it.state}`} data-testid={`dc-item-${it.party}-${it.key}`}>
-    <span className="ic" aria-hidden="true">{has ? <CheckCircle2 size={17} /> : it.state === 'needs_fix' ? <AlertCircle size={17} /> : <Circle size={17} />}</span>
+    <span className="ic" aria-hidden="true">{it.state === 'needs_fix' ? <AlertCircle size={17} /> : has ? <CheckCircle2 size={17} /> : <Circle size={17} />}</span>
     <span className="tx"><b>{it.name}<span className={`dc-req ${it.required ? 'r' : 'o'}`}>{it.required ? 'الزامی' : 'اختیاری'}</span></b>
       <small>{typed ? (has && !edit ? <span className="dc-val" dir="auto">{showValue(it.valueType, it.value)}</span> : kindLabel(it)) : `${STATE_FA[it.state]}، ${kindLabel(it)}`}
+        {returned ? <span className="dc-ret" data-testid={`dc-returned-${it.key}`}>عودت برای اصلاح{it.returnReason ? `: ${it.returnReason}` : ''}</span> : null}
+        {it.pinned ? <span className="dc-pin">نسخه‌ی زمان تأیید نهایی</span> : null}
         {it.fromBale ? <span className="dc-bale"><MessageCircle size={12} /> از گفتگوی بله</span> : has && it.party === 'borrower' && !typed ? <span className="dc-prof">از پروفایل مشتری</span> : null}</small>
       {typed && (edit || !has) && canEdit ? <span className="dc-inline">
         <input value={val} onChange={(e) => setVal(e.target.value)} inputMode={it.valueType === 'text' ? 'text' : it.valueType === 'phone' ? 'tel' : 'numeric'} dir={it.valueType === 'text' ? 'auto' : 'ltr'}
@@ -71,9 +80,38 @@ function Row({ appId, it, canEdit, max }: { appId: number; it: CheckItem; canEdi
     <span className="dc-acts">
       {href ? <a className="btn btn-ghost dc-sm" href={href} download><Download size={14} /> دانلود</a> : null}
       {typed && has && !edit && canEdit ? <button type="button" className="btn btn-ghost dc-sm" onClick={() => setEdit(true)}>ویرایش</button> : null}
-      {!typed && canEdit && it.state !== 'approved' ? <label className="btn btn-ghost dc-sm" style={{ cursor: busy ? 'wait' : 'pointer' }} data-testid={`dc-upload-${it.party}-${it.key}`}>
+      {!typed && canEdit ? <label className="btn btn-ghost dc-sm" style={{ cursor: busy ? 'wait' : 'pointer' }} data-testid={`dc-upload-${it.party}-${it.key}`}>
         <UploadCloud size={14} /> {busy ? 'در حال بارگذاری…' : has ? 'جایگزینی' : 'بارگذاری'}
         <input ref={input} type="file" hidden accept={acceptAttr(it)} disabled={busy} onChange={(e) => void upload(e.target.files?.[0])} /></label> : null}
+      {it.party === 'borrower' && canEdit && has && !returned && !it.pinned ? <button type="button" className="btn btn-ghost dc-sm dc-retbtn" onClick={() => setRetOpen((v) => !v)} data-testid={`dc-return-${it.key}`}>
+        <RotateCcw size={14} /> عودت برای اصلاح</button> : null}
     </span>
+    {retOpen ? <span className="dc-retform" data-testid={`dc-return-form-${it.key}`}>
+      <input value={retReason} onChange={(e) => setRetReason(e.target.value)} maxLength={300} placeholder="دلیل (اختیاری)، مثلاً عکس ناخواناست" aria-label="دلیل عودت" data-testid={`input-dc-return-${it.key}`} />
+      <button type="button" className="btn btn-primary dc-sm" disabled={busy} onClick={() => void doReturn()} data-testid={`button-dc-return-confirm-${it.key}`}>ثبت عودت</button>
+      <button type="button" className="btn btn-ghost dc-sm" onClick={() => setRetOpen(false)}>انصراف</button>
+      <small>ربات بله دفعه‌ی بعد فقط همین مدرک را از مشتری می‌خواهد. از این‌جا پیامی فرستاده نمی‌شود.</small>
+    </span> : null}
   </li>;
+}
+
+/** t1052s4130: the advance is locked until the plan's required catalog docs are complete. Server enforces; this shows why. */
+export function CatalogAdvanceGate({ appId, docsTab = 'docs' }: { appId: number; docsTab?: string }) {
+  const me = useDcMe();
+  const q = useChecklist(appId, !!me.data?.enabled);
+  const miss = me.data?.enabled ? q.data?.advanceBlock ?? [] : [];
+  if (!miss.length) return null;
+  return <div className="dc-gate" role="status" data-testid="dc-advance-gate">
+    <b><AlertCircle size={16} /> تا مدارک الزامی طرح کامل نشود، پرونده به مرحله‌ی بعد نمی‌رود.</b>
+    <ul>{miss.map((m) => <li key={`${m.party}-${m.key}`}>{m.name} ({m.party === 'borrower' ? 'متقاضی' : 'ضامن'}){m.state === 'needs_fix' ? '، عودت برای اصلاح' : ''}</li>)}</ul>
+    <button type="button" className="btn btn-ghost dc-sm" data-testid="dc-advance-gate-link" onClick={() => {
+      window.location.hash = docsTab;
+      window.setTimeout(() => document.querySelector('[data-testid^="dc-checklist-"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+    }}>رفتن به فهرست مدارک طرح</button>
+  </div>;
+}
+export function useCatalogAdvanceBlocked(appId: number): boolean {
+  const me = useDcMe();
+  const q = useChecklist(appId, !!me.data?.enabled);
+  return !!me.data?.enabled && (q.data?.advanceBlock?.length ?? 0) > 0;
 }

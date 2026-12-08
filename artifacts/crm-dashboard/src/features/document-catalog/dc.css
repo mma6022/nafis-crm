@@ -63,3 +63,30 @@
 .dc-items .tx b{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
 .dc-items .tx b .dc-req{margin-inline-start:0}
 .dc-plan h4{display:flex;align-items:center;gap:6px}
+/* Armita review */
+.dc-sum{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.dc-grey{font-size:12.5px;color:#64748b;margin:10px 0 0}
+.dc-ib{width:44px;height:44px;border-radius:10px}
+.dc-items .dc-acts .btn.dc-sm,.dc-items .dc-acts label.dc-sm{min-height:44px;height:44px;padding:0 14px}
+.dc-seg button{min-height:44px;padding:8px 14px}
+/* Armita review: «مدارک لازم این طرح» full width under the plan grid; both parties side by side; names on one line */
+.dc-plan.plan-detail-section,.section.dc-plan{margin-top:16px}
+.dc-plan-sides{grid-template-columns:1fr 1fr}
+.dc-plan-side li>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+@media (max-width:640px){.dc-plan-sides{grid-template-columns:1fr}}
+/* t1055u «عودت برای اصلاح» */
+.dc-ret{display:inline-flex;margin-inline-start:6px;padding:1px 8px;border-radius:999px;background:#fdecea;color:#b42318;font-size:12px}
+.dc-pin{display:inline-flex;margin-inline-start:6px;padding:1px 8px;border-radius:999px;background:#f3efe3;color:#8a6a1f;font-size:12px}
+.dc-retbtn{color:#b42318}
+.dc-items li{flex-wrap:wrap}
+.dc-retform{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;padding:10px;border:1px dashed #e4b4ad;border-radius:10px;background:#fff8f7}
+.dc-retform input{flex:1 1 220px;min-height:44px;border:1px solid var(--nf-line,#d9dde5);border-radius:8px;padding:0 10px}
+.dc-retform button{min-height:44px}
+.dc-retform small{flex-basis:100%;color:#6b7280}
+/* t1052s4130 stage gate */
+.dc-gate{display:flex;flex-direction:column;gap:6px;margin:10px 0;padding:12px 14px;border:1px solid #f1c7c2;border-radius:12px;background:#fff6f5;color:#7a1d14}
+.dc-gate b{display:flex;align-items:center;gap:6px}
+.dc-gate ul{margin:0;padding-inline-start:22px}
+.dc-gate button{align-self:flex-start;min-height:44px}
+.dc-gate ul li{list-style:disc;color:inherit}
+.dc-gate ul li::before{content:none}

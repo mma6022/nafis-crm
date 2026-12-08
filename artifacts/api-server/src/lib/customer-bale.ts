@@ -5,7 +5,8 @@
 import { execute, executeChanges, queryRow, queryRows } from "./crm-db";
 import { shOnPlanLinked } from "./social-hub";
 import { bcMaySendFromBot } from "./bale-contact";
-import { BDT_CB_NAME_TO_TYPE, bdtTypesOnFile } from "./bale-doc-tagging";
+import { BDT_CB_NAME_TO_TYPE, bdtOn } from "./bale-doc-tagging";
+import { customerDoc, dcList, ensureDcSchema, openReturn, planRequirements, resolveReturns } from "./document-catalog";
 type BotRow = { id: number; user_id: number; [k: string]: unknown };
 type ChatRow = { id: number; owner_id?: number; customer_id?: number | null; [k: string]: unknown };
 import { LOAN_STAGE_LABELS } from "./manager-work";
@@ -73,6 +74,8 @@ export const CB_TEXTS = {
   samePlanHead: "طرح انتخاب‌شده الان قابل ثبت نیست.",
   docs: (name: string) => `مدارک را یکی‌یکی و به همین ترتیب بفرستید. الان نوبت «${name}» است.`,
   docsOnFile: (names: string) => `${names} از قبل در پرونده‌ی شما ثبت شده است؛ لازم نیست دوباره بفرستید.`,
+  docsAllOnFile: (names: string) => `همه‌ی مدارک لازم (${names}) از قبل در پرونده‌ی شما ثبت شده است؛ لازم نیست دوباره بفرستید.`,
+  docReturned: (name: string, reason: string | null) => `کارشناس «${name}» را برای اصلاح برگرداند${reason ? ` (دلیل: ${reason})` : ""}. لطفاً نسخه‌ی درست را همین‌جا بفرستید.`,
   docsWait: "همه‌ی مدارک این مرحله ارسال شد و برای بررسی رفته است.",
   docsWaitNext: "کارشناس خودتان مدارک را بررسی می‌کند. اگر موردی نیاز به اصلاح داشت، همین‌جا خبر می‌دهیم. زمان مشخصی اعلام نمی‌شود.",
   review: "لطفاً موارد زیر را بررسی و تأیید کنید.",
@@ -663,12 +666,42 @@ function docsOf(f: FilingRow): { name: string; sent: boolean }[] {
 
 export function cbDocList(): string[] { return DEFAULT_DOCS.slice(); }
 /** t1049: identity documents already on the customer (e.g. tagged from a Bale photo) count as sent; flag OFF → list unchanged. */
-export type CbDoc = { name: string; sent: boolean; fromFile?: boolean };
-export function cbSyncFromFile(list: CbDoc[], customerId: number): CbDoc[] {
-  const onFile = bdtTypesOnFile(customerId);
-  if (!onFile.size) return list;
-  for (const d of list) { const t = BDT_CB_NAME_TO_TYPE[d.name]; if (t && !d.sent && onFile.has(t)) { d.sent = true; d.fromFile = true; } }
-  return list;
+export type CbDoc = { name: string; sent: boolean; fromFile?: boolean; key?: string; returned?: boolean; reason?: string | null };
+/**
+ * t1049 / t1055u: documents already on the customer's profile (e.g. tagged from a Bale photo, uploaded in an earlier file) count as sent.
+ * When the chosen plan has «مدارک لازم این طرح» picks, the list is exactly the plan's borrower file documents (typed values are asked of
+ * the expert, not the customer). A document an expert returned («عودت برای اصلاح») is asked again, with the reason. flag OFF → unchanged.
+ */
+export function cbSyncFromFile(list: CbDoc[], customerId: number, planId?: number | null): CbDoc[] {
+  if (!bdtOn()) return list;
+  const reqs = planId ? planRequirements(Number(planId)).filter((r) => r.party === "borrower" && r.required) : [];
+  const types = new Map(dcList().map((t) => [t.key, t]));
+  let out: CbDoc[];
+  if (reqs.length) {
+    out = [];
+    for (const r of reqs) {
+      const t = types.get(r.key); if (!t || t.kind === "typed") continue;
+      const prev = list.find((d) => d.key === r.key || BDT_CB_NAME_TO_TYPE[d.name] === r.key);
+      out.push({ name: t.name, sent: !!prev?.sent && !prev?.fromFile, key: r.key });
+    }
+  } else out = list.map((d) => ({ ...d, key: d.key ?? BDT_CB_NAME_TO_TYPE[d.name] }));
+  for (const d of out) {
+    if (!d.key) continue;
+    const ret = openReturn(customerId, d.key);
+    if (ret) { d.sent = false; d.returned = true; d.reason = ret.reason; d.fromFile = undefined; continue; }
+    if (d.sent) continue;
+    const doc = customerDoc(customerId, d.key);
+    if (doc) { d.sent = true; d.fromFile = true; }
+  }
+  return out;
+}
+/** Borrower document types an expert returned for this customer (asked by the bot even outside the filing list). */
+export function cbReturnedDocs(customerId: number): { key: string; name: string; reason: string | null }[] {
+  if (!bdtOn()) return [];
+  ensureDcSchema();
+  const names = new Map(dcList().map((t) => [t.key, t.name]));
+  return queryRows<{ doc_key: string; reason: string | null }>("SELECT doc_key,reason FROM customer_document_returns WHERE customer_id=? AND party='borrower' AND resolved_at IS NULL ORDER BY id", [customerId])
+    .map((r) => ({ key: r.doc_key, name: names.get(r.doc_key) ?? r.doc_key, reason: r.reason }));
 }
 
 export function cbOpenTask(kind: string, opts: { chatRow?: number; filingId?: number; applicationId?: number; customerId?: number; ownerId?: number; detail?: string }, at = nowIso()) {
@@ -932,11 +965,18 @@ function filingPrompt(f: FilingRow, customerId: number): CbReply {
   }
   if (f.step <= 4) {
     const docs = docsOf(f);
-    const list = cbSyncFromFile(docs.length ? docs : cbDocList().map((name) => ({ name, sent: false })), customerId);
+    const list = cbSyncFromFile(docs.length ? docs : cbDocList().map((name) => ({ name, sent: false })), customerId, f.plan_id);
     const synced = JSON.stringify(list); if (synced !== f.docs_json) { f.docs_json = synced; }
     const cur = list.find((d) => !d.sent) ?? list[list.length - 1];
     const fromFile = list.filter((d) => (d as CbDoc).fromFile).map((d) => d.name);
-    return { text: head(4) + CB_TEXTS.docs(cur.name) + (fromFile.length ? "\n" + CB_TEXTS.docsOnFile(fromFile.join("، ")) : ""), keyboard: "cb_docs" };
+    if (list.length && list.every((d) => d.sent)) {
+      // t1055u: everything the plan needs is already on the customer's profile → skip the documents step
+      f.step = 5; f.wait_kind = null; saveFiling(f, nowIso());
+      return { text: head(5) + (fromFile.length ? CB_TEXTS.docsAllOnFile(fromFile.join("، ")) + "\n" : "") + CB_TEXTS.review, keyboard: "cb_back", buttons: [CB_BTNS.confirm, CB_BTNS.cancel] };
+    }
+    const ret = list.find((d) => !d.sent && (d as CbDoc).returned) as CbDoc | undefined;
+    const ask = ret ? CB_TEXTS.docReturned(ret.name, ret.reason ?? null) : CB_TEXTS.docs(cur.name);
+    return { text: head(4) + ask + (fromFile.length ? "\n" + CB_TEXTS.docsOnFile(fromFile.join("، ")) : ""), keyboard: "cb_docs" };
   }
   if (f.step === 5) return { text: head(5) + CB_TEXTS.review, keyboard: "cb_back", buttons: [CB_BTNS.confirm, CB_BTNS.cancel] };
   if (f.step === 6 && !f.application_id) return { text: head(6) + CB_TEXTS.feeWait, keyboard: "cb_back", wait: { title: CB_TEXTS.waitFee, next: CB_TEXTS.feeWaitNext }, extras: [CB_TEXTS.feeHint], buttons: [CB_BTNS.expert] };
@@ -1281,9 +1321,13 @@ async function handleFilingInput(ctx: InboundCtx, f: FilingRow, t: string): Prom
 
   if (f.step === 4 && (ctx.hasPhoto || t === CB_BTNS.sendPhoto || t === CB_BTNS.replace)) {
     const docs = docsOf(f);
-    const list = cbSyncFromFile(docs.length ? docs : cbDocList().map((name) => ({ name, sent: false })), customerId);
+    const list = cbSyncFromFile(docs.length ? docs : cbDocList().map((name) => ({ name, sent: false })), customerId, f.plan_id);
     const idx = list.findIndex((d) => !d.sent);
-    if (idx >= 0) list[idx].sent = true;
+    if (idx >= 0) {
+      // t1055u: the customer sent the document an expert returned → that return is answered (the expert reviews the new photo in the chat)
+      if ((list[idx] as CbDoc).returned && (list[idx] as CbDoc).key) resolveReturns(customerId, (list[idx] as CbDoc).key!, null);
+      list[idx].sent = true; (list[idx] as CbDoc).returned = false;
+    }
     f.docs_json = JSON.stringify(list);
     f.doc_index = list.filter((d) => d.sent).length;
     if (list.every((d) => d.sent)) {

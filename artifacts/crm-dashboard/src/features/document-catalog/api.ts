@@ -7,9 +7,9 @@ export type DcValueType = 'text' | 'number' | 'amount' | 'phone';
 export type DcType = { id: number; key: string; name: string; kind: DcKind; valueType: DcValueType | null; allowedExts: string[]; active: boolean; sortOrder: number; system: boolean };
 export type DcMe = { enabled: boolean; canManage?: boolean };
 export type PlanReq = { party: 'borrower' | 'guarantor'; key: string; required: boolean; sortOrder: number };
-export type CheckItem = { party: 'borrower' | 'guarantor'; key: string; name: string; kind: DcKind; valueType: DcValueType | null; allowedExts: string[]; required: boolean;
+export type CheckItem = { party: 'borrower' | 'guarantor'; key: string; name: string; kind: DcKind; valueType: DcValueType | null; allowedExts: string[]; required: boolean; pinned?: boolean; returnReason?: string | null;
   state: 'missing' | 'on_file' | 'approved' | 'needs_fix'; value: string | null; file: { store: string; id: number; name: string; mime: string } | null; fromBale: boolean; at: string | null };
-export type Checklist = { enabled: true; hasPlanSelection: boolean; items: CheckItem[]; canEdit: boolean; hasGuarantor: boolean; maxBytes: { image: number; file: number } };
+export type Checklist = { enabled: true; hasPlanSelection: boolean; items: CheckItem[]; canEdit: boolean; hasGuarantor: boolean; maxBytes: { image: number; file: number }; advanceBlock?: { party: 'borrower' | 'guarantor'; key: string; name: string; state: string }[] };
 
 export const DC_ME = ['dc-me'] as const;
 export function useDcMe(enabled = true) {

@@ -27,7 +27,7 @@ import { VthStatus, VthTaskCard, VthSupportCard, VthResultForm, useVth, useVthCo
 import { CustomerNameEdit } from '@/features/customer-name-edit/CustomerNameEdit';
 import { cneHistorySentence, cneWhen } from '@/features/customer-name-edit/api';
 import { cneParseHistoryReason } from '@/features/customer-name-edit/CustomerNameEdit';
-import { CatalogChecklist, useChecklist } from '@/features/document-catalog/Checklist'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
+import { CatalogAdvanceGate, CatalogChecklist, useCatalogAdvanceBlocked, useChecklist } from '@/features/document-catalog/Checklist'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
 import { useDcMe } from '@/features/document-catalog/api';
 
 type Step = { id: string; label: string; stages: string[] };
@@ -332,13 +332,14 @@ export function FileDetailV1(p: Props) {
   const sigOpen = () => { setLgx(true); window.setTimeout(() => lgxRef.current?.querySelector('summary')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60); };
   const lgxOpen = () => { setLgx(true); setTab('ov'); window.setTimeout(() => lgxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); };
   const missText = missing.map(docName).join(' و ');
+  const dcBlocked = useCatalogAdvanceBlocked(appId); // t1052s4130
   let nxa: ReactNode;
   if (closed) nxa = <section className="card nxa"><div className="t">{eh('پرونده بسته شده')}<span>{BUSINESS_STATUS_LABELS[biz as string] || 'این پرونده بسته شده است.'}</span></div></section>;
   else if (docStage && p.canUploadDocs && missing.length) nxa = <section className="card nxa"><div className="t">{eh('اقدام با شماست')}<span>{missText} مانده است.</span></div>
     <div className="a"><button className="btn pri sm" type="button" onClick={() => openUpload(missing[0])}><Upload {...I} />بارگذاری مدرک</button>
       <button className="btn sm" type="button" aria-disabled="true" aria-describedby="fdv1-sndw"><Send {...I} />ارسال به کارشناس ثبت</button><span className="why" id="fdv1-sndw">بعد از کامل شدن مدارک</span></div></section>;
   else if (docStage && p.canSubmitDocs && allUploaded) nxa = <section className="card nxa"><div className="t">{eh('اقدام با شماست')}<span>مدارک کامل است؛ پرونده را به کارشناس ثبت بفرست.</span></div>
-    <div className="a"><button className="btn pri sm" type="button" onClick={() => { setWzNote(''); setWzErr(null); setModal({ k: 'wz', n: 1 }); }} data-testid="fdv1-send-open"><Send {...I} />ارسال به کارشناس ثبت</button></div></section>;
+    <div className="a"><button className="btn pri sm" type="button" onClick={() => { setWzNote(''); setWzErr(null); setModal({ k: 'wz', n: 1 }); }} data-testid="fdv1-send-open" disabled={dcBlocked} aria-disabled={dcBlocked || undefined}><Send {...I} />ارسال به کارشناس ثبت</button></div></section>;
   else if (biz === 'waiting_customer_signature') nxa = <section className="card nxa"><div className="t">{eh('نوبت اقدام: مشتری')}<span>{currentCt?.title || 'قرارداد'} منتظر امضای مشتری است{currentCt?.rs?.firstSentAt ? `؛ از ${shortDay(currentCt.rs.firstSentAt)}` : ''}.</span></div>
     <div className="a"><button className="btn gh sm" type="button" onClick={() => go('contract')}><PenLine {...I} />وضعیت قرارداد</button></div></section>;
   else nxa = <section className={`card nxa${turn === 'me' ? '' : ' ok'}`}><div className="t">{eh(turn === 'me' ? 'اقدام با شماست' : turn ? `نوبت اقدام: ${turn}` : p.stageLabel)}<span>{p.stageLabel}</span></div>
@@ -443,7 +444,7 @@ export function FileDetailV1(p: Props) {
     <summary><ChevronDown {...I} />جزئیات و کارهای بیشتر این مرحله</summary>{lgx ? <div className="lgb">{p.legacy}</div> : null}</details>;
 
   let body: ReactNode = null;
-  if (tab === 'ov' || tab === 'chat') body = <>{nxa}<div className="g2">{amount}{hasDocs ? docsSummary : null}{contractSummary}{historySummary}</div>{legacyBlock}</>;
+  if (tab === 'ov' || tab === 'chat') body = <>{nxa}<CatalogAdvanceGate appId={appId} /><div className="g2">{amount}{hasDocs ? docsSummary : null}{contractSummary}{historySummary}</div>{legacyBlock}</>;
   if (tab === 'docs') body = docsTab;
   if (tab === 'contract') body = <>{contractTab}{legacyBlock}</>;
   if (tab === 'hist') body = historyTab;
@@ -506,7 +507,7 @@ export function FileDetailV1(p: Props) {
       <div className="fmain">{head}{vthOn && vth ? <><VthStatus call={vthCall && vthCall.customerId===app.customerId ? vthCall : null} vth={vth} savedAt={vthSaved?.at} savedCallId={vthSaved?.id} onRetry={() => { if (vthCall) void vthApi.retry(vthCall.id).finally(() => vthRefresh(qcVth)); }} />{vthCtx ? <VthSupportCard ctx={vthCtx} customerId={app.customerId} /> : null}<VthTaskCard vth={vth} /></> : null}{tabs}<div className="tabp">{body}</div>
         {vthOn && vth && vthForm && vthCall && vth.phase==='final' && vth.form && vth.form!=='first_call' ? <VthResultForm call={vthCall} vth={vth} name={custName} customerId={app.customerId} phone={showPhone ? phone : null} onClose={() => setVthForm(false)} onSaved={(_stay, meta) => { if (meta) setVthSaved(meta); setVthForm(false); vthRefresh(qcVth); }} /> : null}
       </div>
-      <NotesColumn appId={appId} user={user} onBack={() => setTab('ov')} title={`پرونده‌ی ${fd(app.id)}، ${custName}`} sys={sysLines} draftKey={vthOn ? `vth-draft:${appId}:${app.customerId || 0}:file` : undefined} />
+      <NotesColumn appId={appId} user={user} onBack={() => setTab('ov')} title={`پرونده‌ی ${fd(app.id)}، ${custName}`} customerId={app.customerId} sys={sysLines} draftKey={vthOn ? `vth-draft:${appId}:${app.customerId || 0}:file` : undefined} />
     </div></main>
     {md}
     <div className={`toast${toast ? ' on' : ''}`} role="status" aria-live="polite">{toast ? <><Check {...I} /><span>{toast}</span></> : null}</div>

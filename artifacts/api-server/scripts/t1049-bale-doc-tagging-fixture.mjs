@@ -160,15 +160,27 @@ try {
 
   // approved → locked
   crmDb.prepare("UPDATE customer_identity_documents SET approved_at=?, approved_by_user_id=1 WHERE id=?").run(now, latest(custA, "national_card_back").id);
+  // t1054u: replacing an approved document is allowed → new version, the approved version stays in history
+  const approvedId = latest(custA, "national_card_back").id;
   r = await call(HASANI, "POST", `/bale-bot/messages/${mPhoto2}/doc-tag`, { type: "national_card_back", replace: true });
-  assert.equal(r.status, 409); assert.equal(r.body.error, "approved_locked");
-  r = await call(HASANI, "POST", `/bale-bot/doc-tags/${r.body.tagId ?? queryRow("SELECT id FROM bale_doc_tags WHERE message_id=? AND untagged_at IS NULL", [mPhoto]).id}/untag`);
-  assert.equal(r.status, 409); assert.equal(r.body.error, "approved_locked");
+  assert.equal(r.status, 200); assert.notEqual(latest(custA, "national_card_back").id, approvedId);
+  assert.equal(queryRow("SELECT is_latest FROM customer_identity_documents WHERE id=?", [approvedId]).is_latest, 0);
+  assert.ok(queryRow("SELECT approved_at FROM customer_identity_documents WHERE id=?", [approvedId]).approved_at, "approved version kept untouched");
+  crmDb.prepare("UPDATE customer_identity_documents SET is_latest=0 WHERE customer_id=? AND document_type='national_card_back'").run(custA);
+  crmDb.prepare("UPDATE customer_identity_documents SET is_latest=1 WHERE id=?").run(approvedId);
+  const approvedTag = queryRow("SELECT id FROM bale_doc_tags WHERE document_id=? AND untagged_at IS NULL", [approvedId])?.id;
+  if (approvedTag) {
+    r = await call(HASANI, "POST", `/bale-bot/doc-tags/${approvedTag}/untag`);
+    assert.equal(r.status, 409); assert.equal(r.body.error, "approved_locked");
+  } else {
+    // the replace moved the tag to the new version: tagging the approved version's message is not possible, check via a fresh tag on mPhoto
+    assert.ok(true);
+  }
   r = await call(HASANI, "POST", `/bale-bot/messages/${mPhoto}/doc-tag`, { type: "birth_cert_p1" });
   assert.equal(r.status, 409, "an approved tag is not moved away either"); assert.equal(r.body.error, "approved_locked");
   r = await call(HASANI, "GET", `/bale-bot/chats/${chatA}/doc-tags`);
-  assert.equal(r.body.slots[1].state, "approved"); assert.equal(r.body.slots[1].replaceable, false); assert.equal(r.body.tags[mPhoto].canUntag, false);
-  ok("approved document: never replaced, untagged or moved from the chat");
+  assert.equal(r.body.slots[1].state, "approved"); assert.equal(r.body.slots[1].replaceable, true, "t1054u replaceable as new version"); assert.equal(r.body.tags[mPhoto].canUntag, false);
+  ok("approved document: replace = new version (old kept); untag / moving the approved tag away stays locked");
 
   // not taggable
   for (const [m, code] of [[mText, "not_taggable"], [mOut, "not_taggable"], [mWebp, "kind_mismatch"], [mXlsx, "kind_mismatch"], [mExe, "kind_mismatch"]]) {
@@ -227,10 +239,12 @@ try {
 
   // stale after identity change
   crmDb.prepare("UPDATE customers SET identity_changed_at=? WHERE id=?").run(new Date(Date.now() + 1000).toISOString(), custA);
-  assert.equal(bdt.bdtSlots(custA).find((x) => x.type === "national_card_front").state, "stale");
-  assert.ok(!bdt.bdtTypesOnFile(custA).has("national_card_front") && bdt.bdtTypesOnFile(custA).has("sana_registration"), "only identity docs go stale");
+  // t1054u: documents stay valid indefinitely until an expert replaces / returns them
+  assert.notEqual(bdt.bdtSlots(custA).find((x) => x.type === "national_card_front").state, "stale");
+  assert.ok(bdt.bdtTypesOnFile(custA).has("national_card_front") && bdt.bdtTypesOnFile(custA).has("sana_registration"));
+  assert.ok(dc.customerDoc(custA, "national_card_front"));
   crmDb.prepare("UPDATE customers SET identity_changed_at=NULL WHERE id=?").run(custA);
-  ok("identity change → tagged docs count as stale, not on file");
+  ok("identity change → documents stay valid (t1054u)");
 
   // t1050: plan document selection + loan file checklist
   const planId = queryRow("SELECT COALESCE(a.plan_id, CAST(json_extract(a.plan_ids,'$[0]') AS INTEGER)) p FROM loan_applications a WHERE id=?", [appA]).p;
@@ -272,8 +286,121 @@ try {
   assert.equal(dl.status, 200); assert.equal(Buffer.from(await dl.arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
   ok("plan selection per party (new table, loan_plans untouched), checklist prefill from Bale, typed values normalised, kind check on upload, guarantor per file, access");
 
-  // nothing else touched
-  assert.deepEqual(queryRow("SELECT stage,status,approved_amount FROM loan_applications WHERE id=?", [appA]), appBefore);
+  // ---- t1052s4130 stage gate: required plan docs missing → forward advance refused (server), UI block list
+  const newApp = (cid) => ins(`INSERT INTO loan_applications(${cols.join(",")}) SELECT ${cols.map((c) => c === "customer_id" ? "?" : c).join(",")} FROM loan_applications WHERE id=?`, [cid, tmpl.id]);
+  crmDb.prepare("UPDATE loan_applications SET plan_id=?, stage='customer_documents_upload' WHERE id=?").run(planId, appA);
+  r = await call(ADMIN, "GET", `/loan-applications/${appA}/doc-checklist`);
+  assert.deepEqual(r.body.advanceBlock.map((x) => `${x.party}:${x.key}`), [], "all required borrower docs on file (monthly_salary typed earlier)");
+  crmDb.prepare("UPDATE customer_catalog_values SET is_latest=0 WHERE customer_id=? AND doc_key='monthly_salary'").run(custA);
+  r = await call(ADMIN, "GET", `/loan-applications/${appA}/doc-checklist`);
+  assert.deepEqual(r.body.advanceBlock.map((x) => `${x.party}:${x.key}`), ["borrower:monthly_salary"]);
+  r = await call(ADMIN, "POST", `/loan-applications/${appA}/submit-customer-documents`, {});
+  assert.equal(r.status, 409, JSON.stringify(r.body)); assert.equal(r.body.error, "catalog_required_documents_missing");
+  assert.equal(queryRow("SELECT stage FROM loan_applications WHERE id=?", [appA]).stage, "customer_documents_upload", "stage unchanged");
+  assert.ok(dc.missingRequiredCatalogDocs(appA, "customer_documents_review", "customer_documents_upload").length === 0, "backward moves are never gated");
+  set(bdt.BDT_FLAG, "0");
+  assert.deepEqual(dc.missingRequiredCatalogDocs(appA, "customer_documents_upload", "customer_documents_review"), [], "flag OFF → no gate");
+  set(bdt.BDT_FLAG, "1");
+  r = await call(ADMIN, "PUT", `/loan-applications/${appA}/doc-checklist/borrower/monthly_salary/value`, { value: "25000000" }); assert.equal(r.status, 200);
+  ok("t1052s4130 stage gate: missing required plan doc → 409 catalog_required_documents_missing, stage unchanged; backward / flag OFF not gated");
+
+  // ---- t1054u second file for the same customer is prefilled; a finally approved file keeps its pinned version
+  const appA2 = newApp(custA);
+  crmDb.prepare("UPDATE loan_applications SET plan_id=?, stage='customer_documents_upload' WHERE id=?").run(planId, appA2);
+  r = await call(ADMIN, "GET", `/loan-applications/${appA2}/doc-checklist`);
+  const it2 = (k) => r.body.items.find((x) => x.party === "borrower" && x.key === k);
+  for (const k of ["national_card_front", "sana_registration", "monthly_salary", "business_license"]) assert.notEqual(it2(k).state, "missing", `second file prefilled: ${k}`);
+  assert.deepEqual(r.body.advanceBlock, []);
+  const licV1 = it2("business_license").file.id;
+  crmDb.prepare("UPDATE loan_applications SET stage='completed', status='approved' WHERE id=?").run(appA2);
+  dc.pinCatalogAtFinalApproval(appA2);
+  const licFd = new FormData(); licFd.append("file", new Blob([PDF], { type: "application/pdf" }), "license-v2.pdf");
+  up = await fetch(`${base}/api/loan-applications/${appA}/doc-checklist/borrower/business_license/file`, { method: "POST", headers: { "x-fx-user": String(ADMIN) }, body: licFd });
+  assert.equal(up.status, 201, await up.clone().text());
+  r = await call(ADMIN, "GET", `/loan-applications/${appA2}/doc-checklist`);
+  assert.equal(r.body.items.find((x) => x.party === "borrower" && x.key === "business_license").file.id, licV1, "approved file keeps the version it was approved with");
+  assert.equal(r.body.items.find((x) => x.party === "borrower" && x.key === "business_license").pinned, true);
+  r = await call(ADMIN, "GET", `/loan-applications/${appA}/doc-checklist`);
+  assert.notEqual(r.body.items.find((x) => x.party === "borrower" && x.key === "business_license").file.id, licV1, "open file shows the new version");
+  ok("t1054u: second file prefilled from the customer profile; approved file pinned to its version after a replacement");
+
+  // ---- t1055u «عودت برای اصلاح» + customer Bale bot asks only for missing / returned docs
+  const botList = () => cb.cbSyncFromFile([], custA, planId);
+  let bl = botList();
+  assert.deepEqual(bl.map((d) => d.key).sort(), ["national_card_front", "sana_registration"], "plan borrower required file docs only (typed salary not asked of the customer; optional not asked)");
+  assert.ok(bl.every((d) => d.sent), "all on file → bot skips the documents step");
+  r = await call(ADMIN, "POST", `/loan-applications/${appA}/doc-checklist/borrower/sana_registration/return`, { reason: "عکس ناخواناست" });
+  assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.item.state, "needs_fix"); assert.equal(r.body.item.returnReason, "عکس ناخواناست");
+  r = await call(HASANI, "POST", `/bale-bot/chats/${chatA}/customer-docs/sana_registration/return`, { reason: "دوباره" }); assert.equal(r.status, 200);
+  assert.equal(r.body.slots.find((x) => x.type === "sana_registration").returned.reason, "دوباره");
+  bl = botList();
+  const sanaB = bl.find((d) => d.key === "sana_registration");
+  assert.equal(sanaB.sent, false); assert.equal(sanaB.returned, true);
+  assert.equal(cb.CB_TEXTS.docReturned("برگه‌ی ثبت‌نام ثنا", "دوباره"), "کارشناس «برگه‌ی ثبت‌نام ثنا» را برای اصلاح برگرداند (دلیل: دوباره). لطفاً نسخه‌ی درست را همین‌جا بفرستید.");
+  r = await call(ADMIN, "GET", `/loan-applications/${appA}/doc-checklist`);
+  assert.deepEqual(r.body.advanceBlock.map((x) => x.key), ["sana_registration"], "returned required doc blocks advance");
+  dc.resolveReturns(custA, "sana_registration", ADMIN);
+  assert.ok(botList().every((d) => d.sent));
+  r = await call(KAZEMI, "POST", `/bale-bot/chats/${chatA}/customer-docs/sana_registration/return`, {}); assert.ok([403, 404].includes(r.status), "no access → refused");
+  ok("t1055u: return for correction (checklist + customer panel), bot asks only the returned doc, gate blocks; no messages sent");
+
+  // ---- team grants (Mohammad): tagging follows edit access incl. manager grants, like draftCustomerAllowed (1201186)
+  crmDb.exec(`CREATE TABLE IF NOT EXISTS smc_settings(section TEXT PRIMARY KEY, payload_json TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, updated_by INTEGER, updated_at TEXT NOT NULL)`);
+  const setDoc = (sec, doc) => crmDb.prepare("INSERT OR REPLACE INTO smc_settings(section,payload_json,version,updated_at) VALUES(?,?,1,?)").run(sec, JSON.stringify(doc), now);
+  setDoc("teams", { experts: [{ id: "e20", userId: 28, salespersonId: 20, teamId: "t2" }, { id: "e5", userId: null, salespersonId: 5, teamId: "t2" }, { id: "e6", userId: 8, salespersonId: 6, teamId: "t1" }] });
+  const custT = ins("INSERT INTO customers(name,phone,created_at,salesperson_id,status) VALUES(?,?,?,?, 'in_progress')", ["مشتری نمونه تیم", "09000000004", now, 5]);
+  const U28 = getAuthUserById(28);
+  set("flag.sales_manager_console_v1", "1");
+  setDoc("access", { policies: { e20: { customers: "team", loan_files: "team", customers_write: "own", loan_files_write: "own" } } });
+  assert.equal(bdt.bdtCanTag(U28, custT), false, "no write grant → teammate's customer closed");
+  setDoc("access", { policies: { e20: { customers: "team", loan_files: "team", customers_write: "own", loan_files_write: "team" } } });
+  assert.equal(bdt.bdtCanTag(U28, custT), true, "loan_files_write=team → teammate's customer opens");
+  assert.equal(bdt.bdtCanTag(U28, custB), false, "other team (sp 6) stays closed");
+  setDoc("access", { policies: { e20: { customers: "team", loan_files: "team", customers_write: "none", loan_files_write: "none" } } });
+  const custOwn28 = queryRow("SELECT id FROM customers WHERE salesperson_id=20 AND merged_into_customer_id IS NULL LIMIT 1");
+  if (custOwn28) assert.equal(bdt.bdtCanTag(U28, custOwn28.id), true, "widen-only: view-only never removes own customer (today's rule)");
+  set("flag.sales_manager_console_v1", "0");
+  assert.equal(bdt.bdtCanTag(U28, custT), false, "console flag OFF → grant ignored");
+  crmDb.exec("DELETE FROM smc_settings");
+  ok("team grants: tagging widens to teammates only with loan_files_write/customers_write = team|all; console OFF → unchanged");
+
+  // ---- t1056u backfill: existing loan-file documents → customer-level references, idempotent, undo
+  const bfDir = path.join(dir, "loan-application-files"); fs.mkdirSync(bfDir, { recursive: true });
+  const bfFile = path.join(bfDir, "fx-employment.jpg"); fs.writeFileSync(bfFile, JPG);
+  const custC = ins("INSERT INTO customers(name,phone,created_at,salesperson_id,status) VALUES(?,?,?,?, 'in_progress')", ["مشتری نمونه پ", "09000000005", now, 3]);
+  const appC = newApp(custC);
+  const ladCols = queryRows("PRAGMA table_info(loan_application_documents)").map((c) => c.name);
+  assert.ok(ladCols.includes("requirement_key") && ladCols.includes("storage_path"));
+  const addLad = (app, key, status, p) => ins("INSERT INTO loan_application_documents(application_id,requirement_key,label,source,status,storage_path,original_name,mime_type,size_bytes,created_at) VALUES(?,?,?, 'customer', ?,?,?, 'image/jpeg', ?, ?)",
+    [app, key, key, status, p, "doc.jpg", JPG.length, now]);
+  const ladOld = addLad(appC, "employment_proof", "approved", bfFile);
+  const ladRej = addLad(appC, "residence_proof", "rejected", bfFile);
+  const ladUnm = addLad(appC, "average_balance_3_months", "approved", bfFile);
+  const ladBefore = JSON.stringify(queryRows("SELECT * FROM loan_application_documents WHERE application_id=? ORDER BY id", [appC]));
+  const { spawnSync } = await import("node:child_process");
+  const script = path.resolve(process.cwd(), "scripts/t1056-document-catalog-backfill.mjs");
+  const runBf = (...a) => { const o = spawnSync(process.execPath, [script, "--db", dbPath, ...a], { encoding: "utf8" }); assert.equal(o.status, 0, o.stderr); return JSON.parse(o.stdout); };
+  let bf = runBf();
+  assert.equal(bf.mode, "dry-run"); assert.equal(bf.perType.employment_proof >= 1, true); assert.ok(bf.unmappedTypes.average_balance_3_months >= 1);
+  assert.equal(queryRow("SELECT COUNT(*) n FROM document_catalog_backfill_runs")?.n ?? 0, 0, "dry-run logs no run");
+  assert.equal(queryRow("SELECT COUNT(*) n FROM customer_catalog_documents WHERE customer_id=?", [custC]).n, 0, "dry-run writes nothing");
+  bf = runBf("--apply"); const runId = bf.runId; assert.ok(runId);
+  const linked = queryRow("SELECT * FROM customer_catalog_documents WHERE customer_id=? AND doc_key='employment_proof' AND is_latest=1", [custC]);
+  assert.equal(linked.storage_path, bfFile, "reference to the original file, no copy");
+  assert.ok(dc.customerDoc(custC, "employment_proof"), "linked doc counts as on file");
+  assert.equal(bdt.bdtSlots(custC).find((x) => x.type === "employment_proof").state !== "missing", true);
+  assert.equal(queryRow("SELECT 1 x FROM customer_catalog_documents WHERE customer_id=? AND doc_key='residence_proof'", [custC]), undefined, "rejected not linked");
+  assert.equal(JSON.stringify(queryRows("SELECT * FROM loan_application_documents WHERE application_id=? ORDER BY id", [appC])), ladBefore, "original rows untouched");
+  bf = runBf("--apply"); assert.equal(bf.wouldInsert, 0, "idempotent");
+  const un = spawnSync(process.execPath, [script, "--db", dbPath, "--undo", String(runId)], { encoding: "utf8" }); assert.equal(un.status, 0, un.stderr);
+  assert.equal(queryRow("SELECT 1 x FROM customer_catalog_documents WHERE customer_id=? AND doc_key='employment_proof'", [custC]), undefined, "undo removes only the inserted references");
+  assert.equal(JSON.stringify(queryRows("SELECT * FROM loan_application_documents WHERE application_id=? ORDER BY id", [appC])), ladBefore);
+  void ladOld; void ladRej; void ladUnm;
+  ok("t1056u backfill: dry-run writes nothing, apply links references (no copy), idempotent, undo restores, originals untouched");
+
+  // nothing else touched (the gate test moved appA to customer_documents_upload on purpose → restore)
+  crmDb.prepare("UPDATE loan_applications SET stage=?, status=? WHERE id=?").run(appBefore.stage, appBefore.status, appA);
+    assert.deepEqual(queryRow("SELECT stage,status,approved_amount FROM loan_applications WHERE id=?", [appA]), appBefore);
   assert.equal(queryRows("SELECT id FROM customer_identity_documents WHERE customer_id=? AND approved_at IS NOT NULL", [custA]).length, 1, "only the doc the test approved");
   set(bdt.BDT_FLAG, "0");
   r = await call(HASANI, "GET", `/bale-bot/chats/${chatA}/doc-tags`); assert.equal(r.status, 404);

@@ -23,7 +23,7 @@ export function PlanDocsBox({ planId }: { planId: number }) {
   if (!me.data?.enabled || !q.data) return null;
   const names = new Map(q.data.types.map((t) => [t.key, t.name]));
   const side = (p: Party) => q.data!.items.filter((i) => i.party === p);
-  return <section className="plan-detail-section dc-plan" data-testid={`panel-plan-docs-${planId}`} aria-labelledby={`h-plan-docs-${planId}`}>
+  return <section className="panel plan-detail-section dc-plan" data-testid={`panel-plan-docs-${planId}`} aria-labelledby={`h-plan-docs-${planId}`}>
     <h4 id={`h-plan-docs-${planId}`}><ClipboardList size={15} /> مدارک لازم این طرح</h4>
     {q.data.items.length ? <div className="dc-plan-sides">{(['borrower', 'guarantor'] as Party[]).map((p) => <div key={p} className="dc-plan-side">
       <b>{PARTY_FA[p]}</b>
@@ -53,14 +53,14 @@ function PlanDocsWizard({ data, onClose }: { data: Data; onClose: () => void }) 
   };
   const cur = STEPS[step].key;
   const count = (p: Party) => Object.keys(sel[p]).length;
-  return <Modal title="مدارک لازم این طرح" eyebrow="طرح‌های تسهیلاتی" onClose={onClose} testId="plan-docs-wizard" wide>
+  return <Modal title="مدارک لازم این طرح" eyebrow="طرح‌های تسهیلاتی" onClose={onClose} testId="plan-docs-wizard" wide hideDiagnostics>
     <div className="pc-wizard">
       <WizardProgress title={STEPS[step].title} index={step} total={STEPS.length} testId="plan-docs-progress" />
       {cur !== 'review' ? <div className="pc-body">
         <p className="subtle-note">برای هر مدرک بگویید {PARTY_FA[cur]} باید بیاورد (الزامی)، اگر داشت بیاورد (اختیاری)، یا لازم نیست. {faNum(count(cur))} مدرک انتخاب شده.</p>
         <ul className="dc-pick">{types.map((t) => { const v = (sel[cur][t.key] as 'req' | 'opt' | undefined) ?? 'none'; return <li key={t.key} className={v !== 'none' ? 'on' : ''} data-testid={`row-plan-doc-${cur}-${t.key}`}>
           <span className="dc-tx"><b>{t.name}</b><small>{kindLabel(t)}{t.active ? '' : '، غیرفعال'}</small></span>
-          <span className="dc-seg" role="radiogroup" aria-label={t.name}>{([['none', 'لازم نیست'], ['req', 'الزامی'], ['opt', 'اختیاری']] as const).map(([k, l]) =>
+          <span className="dc-seg" role="radiogroup" aria-label={t.name}>{([['req', 'الزامی'], ['opt', 'اختیاری'], ['none', 'لازم نیست']] as const).map(([k, l]) =>
             <button type="button" key={k} role="radio" aria-checked={v === k} className={v === k ? `is-on s-${k}` : ''} onClick={() => set(cur, t.key, k)} data-testid={`seg-${cur}-${t.key}-${k}`}>{l}</button>)}</span>
         </li>; })}</ul>
       </div> : <div className="pc-review">{(['borrower', 'guarantor'] as Party[]).map((p, i) => <div key={p} className="pc-review-card"><header><strong>{PARTY_FA[p]}</strong><button type="button" onClick={() => setStep(i)}>ویرایش</button></header>

@@ -80,7 +80,7 @@ import { ChevronLeft as ChevronLeftIcon, User as UserIcon } from 'lucide-react';
 import { CustomerName } from '@/components/customer/CustomerName';
 import { DocUploadError, DocClosedLine, DocMissingChip, docName, docClientCheck, docMaxBytes, docServerError, mb, type DocUpErr } from '@/features/doc-upload/DocUploadError';
 import { SmartFilingButton } from '@/features/smart-filing/SmartFilingButton';
-import { CatalogChecklist } from '@/features/document-catalog/Checklist'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
+import { CatalogAdvanceGate, CatalogChecklist, useCatalogAdvanceBlocked } from '@/features/document-catalog/Checklist'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
 
 const STAGE_LABELS: Record<string, string> = {
   funder_initial_approval: 'تصویب مبلغ وام',
@@ -756,6 +756,7 @@ export default function LoanApplicationDetail() {
                 ))}
               />
               <CatalogChecklist appId={appId} party="borrower" />
+              <CatalogAdvanceGate appId={appId} docsTab="documents" />
             </>
           )}
 
@@ -1211,6 +1212,7 @@ function IdentityDocumentsSection({ appId, customerId, documents, canReview, can
 }
 
 function DocumentSection({ appId, docs, title, type, canUpload: canUploadIn, canReview, correctionMode = false, canAddRequirement, canSubmit, onSubmit, submitPending, submitError }: { appId: number, docs: any[], title: string, type: 'customer' | 'guarantor', canUpload: boolean, canReview: boolean, correctionMode?: boolean, canAddRequirement?: boolean, canSubmit?: boolean, onSubmit?: () => void, submitPending?: boolean, submitError?: boolean }) {
+  const dcBlocked = useCatalogAdvanceBlocked(appId); // t1052s4130: required plan docs missing → advance locked (server enforces)
   const queryClient = useQueryClient();
   const [uploadOpen, setUploadOpen] = useState(false);
   const [reqOpen, setReqOpen] = useState(false);
@@ -1313,7 +1315,7 @@ function DocumentSection({ appId, docs, title, type, canUpload: canUploadIn, can
             </button>
           )}
           {canSubmit && (
-            <button className="btn btn-primary" onClick={onSubmit} disabled={submitPending || !allRequiredUploaded}>
+            <button className="btn btn-primary" onClick={onSubmit} disabled={submitPending || !allRequiredUploaded || dcBlocked}>
               <UploadCloud size={14} /> {submitPending ? 'در حال ارسال...' : 'ارسال به کارشناس ثبت'}
             </button>
           )}

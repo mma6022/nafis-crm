@@ -407,7 +407,7 @@ function CustPane({ me, chat, toast, err, refresh, onAsk, onSearch, onLead, onMa
     <button className="btn gh sm" type="button" onClick={onSearch}><I n="search" />جستجو و وصل</button><button className="btn gh sm" type="button" onClick={onLead}><I n="plus" />ثبت سرنخ جدید</button></div>;
   else crm = <div className="sec"><h3>پرونده در سامانه</h3><span className="chip r"><I n="user-x" />وصل‌نشده به مشتری</span>{chat.matchNote ? <p className="m"><I n="alert" />{MATCH_NOTE[chat.matchNote] ?? 'شماره‌ای که مشتری فرستاد خودکار وصل نشد.'}</p> : null}<LinkActs canWrite={chat.canWrite} onAsk={onAsk} onSearch={onSearch} onLead={onLead} /></div>;
   const dt = useDocTags(chat.id, !!me.docTagging).data;
-  return <aside className="pane cp" aria-label="مشتری">{prof}{crm}{dt ? <DocPanel dt={dt} onJump={jumpToMessage} /> : null}</aside>;
+  return <aside className="pane cp" aria-label="مشتری">{prof}{crm}{dt ? <DocPanel dt={dt} onJump={jumpToMessage} chatId={chat.id} /> : null}</aside>;
 }
 
 function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onSearch, onLead, onDelete, back, wiz, setWiz }: { me: BbMe; chat: BbChat; messages: BbMessage[]; hasMore?: boolean; toast: (t: string) => void; err: (e: unknown) => void; refresh: () => void; onAsk: () => void; onSearch: () => void; onLead: () => void; onDelete: (m: BbMessage) => void; back: () => void; wiz: boolean; setWiz: (v: boolean) => void }) {
@@ -496,7 +496,7 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
     <div className="th" role="log" aria-label="پیام‌ها">{items}<CustomerBotBits chat={chat} toast={toast} where="thread" /><div ref={thRef} /></div>
     <Composer me={me} chat={chat} reply={reply} edit={edit} clear={() => { setReply(null); setEdit(null); }} toast={toast} err={err} refresh={refresh} />
     {dt && tagMsg ? <DocTagSheet m={tagMsg} chat={chat} dt={dt} toast={toast} onClose={() => setTagMsg(null)} /> : null}
-    {dt && docSheet ? <DocPanelSheet dt={dt} onClose={() => setDocSheet(false)} onJump={jumpToMessage} /> : null}
+    {dt && docSheet ? <DocPanelSheet dt={dt} onClose={() => setDocSheet(false)} onJump={jumpToMessage} chatId={chat.id} /> : null}
   </section>;
 }
 

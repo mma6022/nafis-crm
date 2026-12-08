@@ -9,7 +9,7 @@ import { bbFetch, BbError, bbUrl, fa, type BbChat, type BbMessage } from './api'
 import { I } from './ui';
 
 export type BdtState = 'missing' | 'pending' | 'approved' | 'needs_fix' | 'stale';
-export type BdtSlot = { type: string; label: string; kind: string; allowedExts: string[]; identity: boolean; state: BdtState; documentId: number | null; at: string | null; fromBale: { tagId: number; messageId: number; chatRow: number } | null; replaceable: boolean };
+export type BdtSlot = { type: string; label: string; kind: string; allowedExts: string[]; identity: boolean; state: BdtState; documentId: number | null; at: string | null; fromBale: { tagId: number; messageId: number; chatRow: number } | null; replaceable: boolean; returned?: { reason: string | null; at: string } | null };
 export type BdtTag = { tagId: number; type: string; label: string; current: boolean; approved: boolean; canUntag: boolean };
 export type BdtData = { enabled: true; linked: boolean; customerId: number | null; canTag: boolean; canView: boolean; slots: BdtSlot[]; tags: Record<string, BdtTag>; accepts: Record<string, string[]> };
 
@@ -86,17 +86,17 @@ export function DocTagSheet({ m, chat, dt, onClose, toast }: { m: BbMessage; cha
           <h4>{g.h}</h4>
           <ul className="bdt-opts" role="radiogroup" aria-label={g.h}>
           {g.l.map((s) => {
-            const locked = s.state === 'approved' && !(tag && tag.type === s.type);
+            const locked = false; // t1054u: an approved document can be replaced (new version)
             const mine = !!s.fromBale && s.fromBale.messageId === m.id;
-            const st = mine ? { t: 'همین فایل', c: 'g' } : STATE_FA[s.state];
+            // Armita review: no «هنوز ثبت نشده» chip; a chip only for docs already on file (or this very file)
+            const st: { t: string; c: string } | null = mine ? { t: 'همین فایل', c: 'g' } : s.state === 'missing' ? null : s.state === 'pending' ? { t: 'ثبت شده', c: 'g' } : STATE_FA[s.state];
             return <li key={s.type}><button type="button" role="radio" aria-checked={pick === s.type} disabled={locked || busy} className={`bdt-opt${pick === s.type ? ' on' : ''}${locked ? ' lock' : ''}`}
               onClick={() => { setPick(s.type); setErrMsg(null); }} data-testid={`bdt-opt-${s.type}`}>
               <span className="rd" aria-hidden="true" /><span className="nm">{s.label}</span>
-              <span className={`chip ${st.c}`}>{locked ? <I n="lock" /> : null}{st.t}</span></button></li>;
+              {st ? <span className={`chip ${st.c}`}>{locked ? <I n="lock" /> : null}{st.t}</span> : locked ? <span className="chip mut"><I n="lock" /></span> : null}</button></li>;
           })}
           </ul></div>)}
         {replacing ? <p className="bdt-note" role="note" data-testid="bdt-replace-note"><I n="alert" />برای «{slot!.label}» قبلاً فایلی ثبت شده است. با «ثبت مدرک» این فایل جای آن را می‌گیرد. فایل قبلی پاک نمی‌شود.</p> : null}
-        {opts.some((s) => s.state === 'approved') ? <p className="bdt-hint">مدرکِ تأییدشده از این‌جا عوض نمی‌شود.</p> : null}
         {errMsg ? <p className="aerr" role="alert"><I n="alert" />{errMsg}</p> : null}
       </div>
       <div className="mf">
@@ -109,22 +109,44 @@ export function DocTagSheet({ m, chat, dt, onClose, toast }: { m: BbMessage; cha
 
 const PANEL_FA: Record<BdtState, string> = { missing: 'ثبت نشده', pending: 'ثبت شده', approved: 'تأیید شده', needs_fix: 'نیاز به اصلاح', stale: 'قدیمی؛ دوباره لازم است' };
 const done = (s: BdtSlot) => s.state === 'pending' || s.state === 'approved';
-const SlotRow = ({ s, onJump }: { s: BdtSlot; onJump: (id: number) => void }) => <li className={`st-${s.state}`} data-testid={`bdt-slot-${s.type}`}>
-  <span className="ic" aria-hidden="true"><I n={done(s) ? 'check' : s.state === 'missing' ? 'doc' : 'alert'} /></span>
-  <span className="tx"><b>{s.label}</b><small>{PANEL_FA[s.state]}{s.fromBale ? '، از گفتگوی بله' : ''}</small></span>
+function SlotRow({ s, onJump, chatId, canReturn }: { s: BdtSlot; onJump: (id: number) => void; chatId?: number | null; canReturn?: boolean }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false); const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
+  const submit = async () => {
+    if (!chatId || busy) return; setBusy(true); setErr(null);
+    try {
+      const r = await bbFetch<Partial<BdtData>>(`/bale-bot/chats/${chatId}/customer-docs/${s.type}/return`, { body: { reason: reason.trim() || null } });
+      qc.setQueryData(['bb-doc-tags', chatId], (old: BdtData | null | undefined) => (old ? { ...old, ...r } : old));
+      setOpen(false); setReason('');
+    } catch (e) { setErr(e instanceof BbError ? e.message : 'ثبت نشد.'); } finally { setBusy(false); }
+  };
+  const onFile = done(s) || s.state === 'needs_fix' || s.state === 'stale';
+  return <li className={`st-${s.returned ? 'needs_fix' : s.state}`} data-testid={`bdt-slot-${s.type}`}>
+  <span className="ic" aria-hidden="true"><I n={s.returned ? 'alert' : done(s) ? 'check' : s.state === 'missing' ? 'doc' : 'alert'} /></span>
+  <span className="tx"><b>{s.label}</b><small>{PANEL_FA[s.state]}{s.fromBale ? '، از گفتگوی بله' : ''}</small>
+    {s.returned ? <small className="bdt-ret" data-testid={`bdt-returned-${s.type}`}>عودت برای اصلاح{s.returned.reason ? `: ${s.returned.reason}` : ''}؛ ربات بله دفعه‌ی بعد همین مدرک را می‌خواهد</small> : null}
+    {canReturn && chatId && onFile && !s.returned && !open ? <button type="button" className="bdt-lk bdt-retbtn" onClick={() => setOpen(true)} data-testid={`bdt-return-${s.type}`}>عودت برای اصلاح</button> : null}
+  </span>
   {s.fromBale ? <button type="button" className="bdt-lk" onClick={() => onJump(s.fromBale!.messageId)}>دیدن پیام</button> : null}
+  {open ? <span className="bdt-retform full" data-testid={`bdt-return-form-${s.type}`}>
+    <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="دلیل (اختیاری)" aria-label="دلیل عودت" data-testid={`input-bdt-return-${s.type}`} />
+    <button type="button" className="bdt-lk" disabled={busy} onClick={() => void submit()} data-testid={`button-bdt-return-confirm-${s.type}`}>ثبت عودت</button>
+    <button type="button" className="bdt-lk mut" onClick={() => setOpen(false)}>انصراف</button>
+    {err ? <small className="bdt-ret">{err}</small> : null}
+  </span> : null}
 </li>;
+}
 /** «مدارک مشتری»: the five identity slots (with progress) and every other catalog document already on the customer's profile. */
-export function DocPanel({ dt, onJump, compact }: { dt: BdtData; onJump: (messageId: number) => void; compact?: boolean }) {
+export function DocPanel({ dt, onJump, compact, chatId }: { dt: BdtData; onJump: (messageId: number) => void; compact?: boolean; chatId?: number | null }) {
   if (!dt.linked || !dt.canView) return null;
   const idn = dt.slots.filter((s) => s.identity), other = dt.slots.filter((s) => !s.identity);
   const n = idn.filter(done).length, otherOn = other.filter((s) => s.state !== 'missing'), otherMissing = other.length - otherOn.length;
   return <div className={`sec bdt-panel${compact ? ' cmp' : ''}`} data-testid="bdt-panel">
     <h3>مدارک هویتی مشتری <span className="bdt-cnt">{fa(n)} از {fa(idn.length)}</span></h3>
     <div className="bar bdt-bar" aria-hidden="true"><i style={{ width: `${(n / Math.max(1, idn.length)) * 100}%` }} /></div>
-    <ul className="bdt-slots">{idn.map((s) => <SlotRow key={s.type} s={s} onJump={onJump} />)}</ul>
+    <ul className="bdt-slots">{idn.map((s) => <SlotRow key={s.type} s={s} onJump={onJump} chatId={chatId} canReturn={dt.canTag} />)}</ul>
     <h3 className="bdt-h2">سایر مدارک <span className="bdt-cnt">{fa(otherOn.length)} ثبت شده</span></h3>
-    {otherOn.length ? <ul className="bdt-slots">{otherOn.map((s) => <SlotRow key={s.type} s={s} onJump={onJump} />)}</ul> : null}
+    {otherOn.length ? <ul className="bdt-slots">{otherOn.map((s) => <SlotRow key={s.type} s={s} onJump={onJump} chatId={chatId} canReturn={dt.canTag} />)}</ul> : null}
     {otherMissing ? <p className="m">{fa(otherMissing)} نوع مدرک دیگر در «تعریف مدارک» هنوز برای این مشتری ثبت نشده است.</p> : null}
     {dt.canTag && n < idn.length ? <p className="m">زیر عکس یا فایلی که مشتری فرستاده «ثبت به‌عنوان مدرک» را بزنید.</p> : null}
   </div>;
@@ -139,11 +161,11 @@ export function DocStrip({ dt, onOpen }: { dt: BdtData; onOpen: () => void }) {
     <I n="doc" /><span>مدارک مشتری</span><b>هویتی {fa(n)} از {fa(idn.length)}{other ? `، سایر ${fa(other)}` : ''}</b><I n="chev" /></button>;
 }
 
-export function DocPanelSheet({ dt, onClose, onJump }: { dt: BdtData; onClose: () => void; onJump: (id: number) => void }) {
+export function DocPanelSheet({ dt, onClose, onJump, chatId }: { dt: BdtData; onClose: () => void; onJump: (id: number) => void; chatId?: number | null }) {
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   return <div className="mx cfx bdt-mx" data-bbdnd="" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div className="md cf bdt-md" role="dialog" aria-modal="true" aria-label="مدارک مشتری" data-testid="bdt-panel-sheet">
-      <div className="mb"><DocPanel dt={dt} onJump={(id) => { onClose(); onJump(id); }} /></div>
+      <div className="mb"><DocPanel dt={dt} onJump={(id) => { onClose(); onJump(id); }} chatId={chatId} /></div>
       <div className="mf"><button type="button" className="btn gh" onClick={onClose}>بستن</button></div>
     </div></div>;
 }

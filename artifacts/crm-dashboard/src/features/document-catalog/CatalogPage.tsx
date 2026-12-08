@@ -36,14 +36,10 @@ export default function DocumentCatalogPage() {
   };
   const nActive = types.filter((t) => t.active).length;
   return <section className="data-page dc-page" data-testid="page-document-catalog">
-    <div className="page-intro">
-      <div><div className="eyebrow">مدارک مشتری</div><h2>تعریف مدارک</h2>
-        <p>مدارکی که از مشتری می‌گیریم. هر مدرک یک نوع ورودی دارد: تایپی، فقط عکس، فقط فایل یا هر دو. در «طرح‌های تسهیلاتی» برای هر طرح انتخاب می‌شوند و در گفتگوی بله برای ثبت مدرک پیشنهاد می‌شوند.</p></div>
-      {can ? <button className="btn btn-primary" onClick={() => setEditing(null)} data-testid="button-dc-new"><Plus size={16} />مدرک تازه</button> : null}
-    </div>
     {err ? <div className="gp-alert" role="alert">{err}</div> : null}
     {list.isLoading ? <SkeletonPanel rows={6} /> : list.isError ? <ErrorState onRetry={() => list.refetch()} /> : <div className="panel dc-panel">
-      <div className="dc-sum">{faNum(types.length)} نوع مدرک، {faNum(nActive)} فعال</div>
+      <div className="dc-sum"><span>{faNum(types.length)} نوع مدرک، {faNum(nActive)} فعال</span>
+        {can ? <button className="btn btn-primary" onClick={() => setEditing(null)} data-testid="button-dc-new"><Plus size={16} />مدرک تازه</button> : null}</div>
       <ol className="dc-list">{types.map((t, i) => { const Ic = KIND_ICON[t.kind]; return <li key={t.id} className={t.active ? '' : 'off'} data-testid={`row-dc-${t.key}`}>
         <span className="dc-ord">{faNum(i + 1)}</span>
         <span className={`dc-ic k-${t.kind}`} aria-hidden="true"><Ic size={18} /></span>
@@ -56,7 +52,7 @@ export default function DocumentCatalogPage() {
           <button type="button" className="btn btn-ghost dc-sm" onClick={() => setEditing(t)} data-testid={`button-dc-edit-${t.key}`}><Edit3 size={14} />ویرایش</button>
         </span> : null}
       </li>; })}</ol>
-      <p className="subtle-note">مدرک حذف نمی‌شود؛ غیرفعال کنید تا دیگر پیشنهاد نشود. مدارکی که قبلاً از مشتری گرفته شده سر جایشان می‌مانند.</p>
+      <p className="dc-grey">مدرک حذف نمی‌شود؛ غیرفعال کنید تا دیگر پیشنهاد نشود. نوع ورودی هر مدرک تعیین می‌کند مشتری آن را چطور بدهد: تایپی، فقط عکس، فقط فایل یا هر دو.</p>
     </div>}
     {editing !== undefined ? <DcWizard type={editing} onClose={() => setEditing(undefined)} onSaved={() => { setEditing(undefined); void refresh(); }} /> : null}
   </section>;
@@ -82,7 +78,7 @@ function DcWizard({ type, onClose, onSaved }: { type: DcType | null; onClose: ()
     try { if (type) await api.patch(`/document-catalog/${type.id}`, body); else await api.post('/document-catalog', body); onSaved(); }
     catch (x) { setErr(errText(x)); } finally { setPending(false); }
   };
-  return <Modal title={type ? `ویرایش «${type.name}»` : 'مدرک تازه'} eyebrow="تعریف مدارک" onClose={onClose} testId="dc-wizard">
+  return <Modal title={type ? `ویرایش «${type.name}»` : 'مدرک تازه'} eyebrow="تعریف مدارک" onClose={onClose} testId="dc-wizard" hideDiagnostics>
     <div className="pc-wizard">
       <WizardProgress title={STEPS[step].title} index={step} total={STEPS.length} testId="dc-wizard-progress" />
       <form id="dc-form" onSubmit={(e) => void submit(e)}>

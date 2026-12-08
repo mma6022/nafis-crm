@@ -5,6 +5,7 @@ import { AlertCircle, Ban, Check, ChevronDown, ChevronRight, FilePlus2, User as 
 import { CaseApiError, MAX_FILE_BYTES, canReadNotes, canWriteNotes, fetchNotes, postNote, withBase, type CaseNote, type CaseUser } from '@/loan-case-history/api';
 import { useVoiceRecorder } from '@/loan-case-history/useVoiceRecorder';
 import { dayKey, dayLabel, fd, hm, sizeFa } from './fdv1-api';
+import { CustomerIdBadge } from '@/components/customer/CustomerName'; // Armita review: copyable «#شناسه» after the customer name
 import { vthDraftRead, vthDraftWrite, vthDraftClear } from '@/features/voip-task-hold/notes-draft';
 
 type Pending = { clientId: string; text: string; file: File | null; st: 'sending' | 'failed'; createdAt: string };
@@ -50,7 +51,7 @@ function Meta({ tm, st, onRetry }: { tm: string; st?: 'sending' | 'sent' | 'fail
 
 export type SysLine = { id: string; at: string; text: string; kind?: 'created' | 'signed' | 'sent' | 'canceled' | 'voip' };
 const SYS_ICON = { created: FilePlus2, signed: PenLine, sent: Send, canceled: Ban, voip: Phone } as const;
-export function NotesColumn({ appId, user, onBack, title, sys = [], draftKey }: { appId: number; user: CaseUser & { name?: string | null }; onBack: () => void; title?: string; sys?: SysLine[]; draftKey?: string }) {
+export function NotesColumn({ appId, user, onBack, title, sys = [], draftKey, customerId }: { appId: number; user: CaseUser & { name?: string | null }; onBack: () => void; title?: string; sys?: SysLine[]; draftKey?: string; customerId?: number | null }) {
   const readable = canReadNotes(user), writable = canWriteNotes(user);
   const me = user?.id ?? null;
   const [notes, setNotes] = useState<CaseNote[]>([]);
@@ -172,7 +173,7 @@ export function NotesColumn({ appId, user, onBack, title, sys = [], draftKey }: 
 
   return <aside className="fchat" aria-label="یادداشت‌های پرونده" data-testid="fdv1-notes">
     <div className="chh"><button className="ib bkb" type="button" aria-label="برگشت به پرونده" onClick={onBack}><ChevronRight className="i" aria-hidden /></button>
-      <div className="t"><div className="nmr"><span className="nm">یادداشت‌های پرونده</span>{title ? <span className="fno">{title}</span> : null}<span className="chip in"><Lock className="i" aria-hidden />داخلی</span></div><p>فقط همکاران می‌بینند؛ برای مشتری نمی‌رود</p></div>
+      <div className="t"><div className="nmr"><span className="nm">یادداشت‌های پرونده</span>{title ? <span className="fno">{title}</span> : null}{customerId ? <CustomerIdBadge id={customerId} className="fno-id" /> : null}<span className="chip in"><Lock className="i" aria-hidden />داخلی</span></div><p>فقط همکاران می‌بینند؛ برای مشتری نمی‌رود</p></div>
       {people.length ? <span className="avs" aria-label={`در این یادداشت‌ها: ${people.join('، ')}`}>{people.map((nm, i) => <span key={i} className={`ava c${(i % 4) + 1}`}>{nm.trim().replace(/^(آقای|خانم)\s+/, '').slice(0, 1) || '؟'}</span>)}</span> : null}
     </div>
     <div className="cmsgs" ref={list} tabIndex={0} aria-label="یادداشت‌ها، تازه‌ترین پایین" aria-live="polite" data-testid="fdv1-notes-list"

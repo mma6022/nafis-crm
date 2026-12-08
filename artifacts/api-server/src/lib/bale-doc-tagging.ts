@@ -14,7 +14,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { databasePath, execute, executeChanges, queryRow, queryRows, runImmediateTransaction } from "./crm-db";
 import { isAllowedStoredFile, resolveCrmDataDir } from "./crm-data-dir";
-import { DC_FILE_MAX, DC_FLAG, DC_IMAGE_MAX, dcAccepts, dcList, dcOn, ensureDcSchema, isIdentityKey, sniffFile, storeCustomerDoc, type DcType } from "./document-catalog";
+import { smcCanEditCustomer } from "./smc-access-scope";
+import { DC_FILE_MAX, DC_FLAG, DC_IMAGE_MAX, dcAccepts, dcList, dcOn, ensureDcSchema, isIdentityKey, openReturn, sniffFile, storeCustomerDoc, type DcType } from "./document-catalog";
 
 export const BDT_FLAG = DC_FLAG;
 export const bdtOn = dcOn;
@@ -48,7 +49,8 @@ const storeOf = (key: string): "identity" | "catalog" => (isIdentityKey(key) ? "
 const T = (s: "identity" | "catalog") => s === "identity"
   ? { table: "customer_identity_documents", col: "document_type", kind: "identity" as const }
   : { table: "customer_catalog_documents", col: "doc_key", kind: "profile" as const };
-const fileOk = (s: "identity" | "catalog", p: unknown) => isAllowedStoredFile(p, dataDir(), T(s).kind);
+// t1056u: a backfill reference points at the original loan-file document (not copied) → accept the loan store for catalog rows too
+const fileOk = (s: "identity" | "catalog", p: unknown) => isAllowedStoredFile(p, dataDir(), T(s).kind) || (s === "catalog" && isAllowedStoredFile(p, dataDir(), "loan"));
 
 /** Who may tag: the same rule as POST /customers/:id/identity-documents (customers.update + own customer when scope is «assigned»). */
 export type BdtActor = { id: number; role: string; permissions?: string[]; customerScope?: "all" | "assigned"; salespersonId?: number | null };
@@ -58,13 +60,17 @@ export function bdtCanTag(a: BdtActor | null | undefined, customerId: number | n
   if (!c) return false;
   if (a.role !== "admin" && !(a.permissions ?? []).includes("customers.update")) return false;
   if (a.role === "admin" || a.customerScope === "all") return true;
-  return a.salespersonId != null && Number(c.salesperson_id) === Number(a.salespersonId);
+  if (a.salespersonId != null && Number(c.salesperson_id) === Number(a.salespersonId)) return true;
+  // t1052s: anyone with edit access to the customer through the manager's grants (loan_files_write / customers_write = team|all),
+  // the same widening as draftCustomerAllowed (fix/t1047 1201186). Widen-only: «فقط مشاهده» never removes an own customer.
+  return smcCanEditCustomer(a as any, Number(customerId), "loan_files") === true || smcCanEditCustomer(a as any, Number(customerId), "customers") === true;
 }
 
 export type BdtSlotState = "missing" | "pending" | "approved" | "needs_fix" | "stale";
 export type BdtSlot = {
   type: string; label: string; kind: DcType["kind"]; allowedExts: string[]; identity: boolean; state: BdtSlotState; documentId: number | null; at: string | null;
   fromBale: { tagId: number; messageId: number; chatRow: number } | null; replaceable: boolean;
+  returned?: { reason: string | null; at: string } | null;
 };
 type DocRow = { id: number; storage_path: string; created_at: string; approved_at: string | null; review_reason: string | null };
 function latestDoc(customerId: number, key: string): DocRow | null {
@@ -91,12 +97,14 @@ export function bdtSlots(customerId: number): BdtSlot[] {
     tags.set(`${t.store}:${t.document_id}`, t);
   return dcList({ activeOnly: true }).filter((d) => d.kind !== "typed").map((d) => {
     const r = latestDoc(customerId, d.key); const identity = isIdentityKey(d.key);
-    let state: BdtSlotState = !r ? "missing" : identity && changed && r.created_at <= changed ? "stale" : r.review_reason ? "needs_fix" : r.approved_at ? "approved" : "pending";
+    void changed; // t1054u: documents stay valid indefinitely until an expert replaces / returns them
+    let state: BdtSlotState = !r ? "missing" : r.review_reason ? "needs_fix" : r.approved_at ? "approved" : "pending";
     let at = r?.created_at ?? null, documentId = r?.id ?? null;
     if (!r) { const v = vaultApproved(customerId, d.key); if (v) { state = "approved"; at = v.created_at; } }
     const tg = r ? tags.get(`${storeOf(d.key)}:${r.id}`) : undefined;
     return { type: d.key, label: d.name, kind: d.kind, allowedExts: d.allowedExts, identity, state, documentId, at,
-      fromBale: tg ? { tagId: tg.id, messageId: tg.message_id, chatRow: tg.chat_row } : null, replaceable: state !== "approved" };
+      fromBale: tg ? { tagId: tg.id, messageId: tg.message_id, chatRow: tg.chat_row } : null, replaceable: true,
+      returned: (() => { const rt = openReturn(customerId, d.key); return rt ? { reason: rt.reason, at: rt.at } : null; })() };
   });
 }
 
@@ -157,12 +165,13 @@ export function bdtTag(opts: { actorId: number; chatRow: number; customerId: num
   const store = storeOf(type.key);
   const prevTag = queryRow<{ id: number; doc_key: string; store: "identity" | "catalog"; document_id: number }>("SELECT id,doc_key,store,document_id FROM bale_doc_tags WHERE message_id=? AND untagged_at IS NULL", [m.id]);
   if (prevTag && prevTag.doc_key === type.key && slot.documentId === prevTag.document_id) return { ok: true, value: { tagId: prevTag.id, documentId: prevTag.document_id, replaced: false } };
-  if (slot.state === "approved") return { ok: false, status: 409, error: "approved_locked", extra: { type: type.key } };
-  if (slot.documentId && !opts.replace) return { ok: false, status: 409, error: "slot_taken", extra: { type: type.key, state: slot.state, fromBale: !!slot.fromBale } };
+  // t1054u: an approved document may be replaced (new version; approved files keep their pinned version). Moving this message's own
+  // approved tag to another type would silently drop the approved document, so that stays locked.
   if (prevTag) {
-    const prevDoc = queryRow<{ approved_at: string | null; is_latest: number }>(`SELECT approved_at,is_latest FROM ${T(prevTag.store).table} WHERE id=?`, [prevTag.document_id]);
-    if (prevDoc?.is_latest === 1 && prevDoc.approved_at) return { ok: false, status: 409, error: "approved_locked", extra: { type: prevTag.doc_key } };
+    const pd = queryRow<{ approved_at: string | null; is_latest: number }>(`SELECT approved_at,is_latest FROM ${T(prevTag.store).table} WHERE id=?`, [prevTag.document_id]);
+    if (pd?.is_latest === 1 && pd.approved_at) return { ok: false, status: 409, error: "approved_locked", extra: { type: prevTag.doc_key } };
   }
+  if (slot.documentId && !opts.replace) return { ok: false, status: 409, error: "slot_taken", extra: { type: type.key, state: slot.state, fromBale: !!slot.fromBale } };
   const name = (m.file_name && m.file_name.trim()) || `bale-${m.id}.${sniff.ext}`;
   const at = nowIso();
   const res = runImmediateTransaction(() => {
