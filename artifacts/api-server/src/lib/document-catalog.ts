@@ -475,7 +475,7 @@ export function missingRequiredCatalogDocs(appId: number, from: string, to: stri
   const a = queryRow<any>(`SELECT a.id,a.customer_id,COALESCE(a.plan_id, CASE WHEN json_valid(a.plan_ids) THEN CAST(json_extract(a.plan_ids,'$[0]') AS INTEGER) ELSE CAST(a.plan_ids AS INTEGER) END) plan_id FROM loan_applications a WHERE a.id=? AND a.deleted_at IS NULL`, [appId]);
   if (!a?.plan_id) return [];
   const list = applicationChecklist({ id: a.id, customer_id: a.customer_id, plan_id: Number(a.plan_id) });
-  return list.items.filter((i) => i.required && (i.state === "missing" || i.state === "needs_fix") && (i.party === "borrower" || fi >= gu))
+  return list.items.filter((i) => i.required && (i.state === "missing" || i.state === "needs_fix" || i.returnReason !== undefined) && (i.party === "borrower" || fi >= gu))
     .map((i) => ({ party: i.party, key: i.key, name: i.name, state: i.state }));
 }
 /** UI mirror of the gate: what would block leaving the file's current stage for the next one (forward). */

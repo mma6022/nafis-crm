@@ -786,3 +786,7 @@
 .bbt .bdt-retform.full{flex-basis:100%;width:100%}
 .bbt .bdt-retform input{min-width:0;width:100%;flex:1 1 100%}
 .bbt .bdt-slots .tx{overflow-wrap:anywhere}
+/* Armita r2: return form buttons */
+.bbt .bdt-retform .bdt-retok{min-height:44px;background:#0B1450;color:#fff;border:1px solid #0B1450;border-radius:10px;padding:0 16px;font-weight:700}
+.bbt .bdt-retform .bdt-retok:disabled{background:#c7ccdb;border-color:#c7ccdb;cursor:not-allowed}
+.bbt .bdt-retform .bdt-retcancel{min-height:44px;background:#fff;color:#0B1450;border:1px solid #94a3b8;border-radius:10px;padding:0 16px}

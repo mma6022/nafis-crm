@@ -27,7 +27,7 @@ import { VthStatus, VthTaskCard, VthSupportCard, VthResultForm, useVth, useVthCo
 import { CustomerNameEdit } from '@/features/customer-name-edit/CustomerNameEdit';
 import { cneHistorySentence, cneWhen } from '@/features/customer-name-edit/api';
 import { cneParseHistoryReason } from '@/features/customer-name-edit/CustomerNameEdit';
-import { CatalogAdvanceGate, CatalogChecklist, useCatalogAdvanceBlocked, useChecklist } from '@/features/document-catalog/Checklist'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
+import { CatalogAdvanceGate, CatalogChecklist, useCatalogAdvanceBlocked, useChecklist, dcItemComplete } from '@/features/document-catalog/Checklist'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
 import { useDcMe } from '@/features/document-catalog/api';
 
 type Step = { id: string; label: string; stages: string[] };
@@ -371,7 +371,7 @@ export function FileDetailV1(p: Props) {
   const done = custDocs.filter(d => docSt(d) !== 'miss').length + idDocs.filter(d => idSt(d) !== 'miss').length;
   const docsSummary = <section className="card sec" aria-labelledby="fdv1-dsm"><div className="sh"><h3 id="fdv1-dsm"><IdCard {...I} />مدارک</h3><span className="muted">{fd(done)} از {fd(custDocs.length + idDocs.length)} بارگذاری شده</span>
     <button className="btn lk sm" type="button" onClick={() => go('docs')}>همه‌ی مدارک</button></div><ul className="dl">{custDocs.map(d => docRow(d, false))}</ul>
-    {hasDc ? (() => { const r = dcq.data!.items.filter(i => i.required); const n = r.filter(i => i.state !== 'missing').length;
+    {hasDc ? (() => { const r = dcq.data!.items.filter(i => i.required); const n = r.filter(dcItemComplete).length;
       return <p className="muted" data-testid="fdv1-dc-sum">مدارک طرح: {fd(n)} از {fd(r.length)} مدرک الزامی ثبت شده</p>; })() : null}</section>;
   const docsTab = <>{closed ? <p className="cls" role="status"><Lock {...I} />این پرونده بسته شده است و دیگر نمی‌شود مدرکی به آن اضافه کرد.</p> : null}
     <section className="card sec" aria-labelledby="fdv1-dfl"><div className="sh"><h3 id="fdv1-dfl"><IdCard {...I} />مدارک موردنیاز تسهیلات</h3>

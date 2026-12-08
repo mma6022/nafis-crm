@@ -10,6 +10,9 @@ import { acceptAttr, faNum, kindLabel, showValue, useDcMe, type CheckItem, type 
 import './dc.css';
 
 const STATE_FA: Record<CheckItem['state'], string> = { missing: 'هنوز نیامده', on_file: 'ثبت شده', approved: 'تأیید شده', needs_fix: 'نیاز به اصلاح' };
+/** Armita r2: a returned (عودت‌خورده) document or one needing correction does not count as complete. */
+export const dcItemComplete = (i: Pick<CheckItem, 'state' | 'returnReason'>) => (i.state === 'on_file' || i.state === 'approved') && i.returnReason === undefined;
+
 export function useChecklist(appId: number, on: boolean) {
   return useQuery({ queryKey: ['dc-checklist', appId], enabled: on, retry: false, queryFn: () => api.get<Checklist>(`/loan-applications/${appId}/doc-checklist`) });
 }
@@ -20,7 +23,7 @@ export function CatalogChecklist({ appId, party, skin }: { appId: number; party:
   if (!me.data?.enabled || !q.data?.hasPlanSelection) return null;
   const items = q.data.items.filter((i) => i.party === party);
   if (!items.length) return null;
-  const req = items.filter((i) => i.required), done = req.filter((i) => i.state !== 'missing').length;
+  const req = items.filter((i) => i.required), done = req.filter(dcItemComplete).length;
   const noG = party === 'guarantor' && !q.data.hasGuarantor;
   const title = <>مدارک طرح، {party === 'borrower' ? 'متقاضی' : 'ضامن'} <span className="dc-cnt">{faNum(done)} از {faNum(req.length)} الزامی</span></>;
   const sub = party === 'borrower' ? 'روی پروفایل مشتری ذخیره می‌شود؛ هرچه قبلاً آمده (حتی از گفتگوی بله) این‌جا پر است.' : 'برای ضامنِ همین پرونده.';
@@ -87,9 +90,9 @@ function Row({ appId, it, canEdit, max }: { appId: number; it: CheckItem; canEdi
         <RotateCcw size={14} /> عودت برای اصلاح</button> : null}
     </span>
     {retOpen ? <span className="dc-retform" data-testid={`dc-return-form-${it.key}`}>
-      <input value={retReason} onChange={(e) => setRetReason(e.target.value)} maxLength={300} placeholder="دلیل (اختیاری)، مثلاً عکس ناخواناست" aria-label="دلیل عودت" data-testid={`input-dc-return-${it.key}`} />
-      <button type="button" className="btn btn-primary dc-sm" disabled={busy} onClick={() => void doReturn()} data-testid={`button-dc-return-confirm-${it.key}`}>ثبت عودت</button>
-      <button type="button" className="btn btn-ghost dc-sm" onClick={() => setRetOpen(false)}>انصراف</button>
+      <input value={retReason} onChange={(e) => setRetReason(e.target.value)} maxLength={300} placeholder="دلیل عودت (الزامی)، مثلاً عکس ناخواناست" aria-label="دلیل عودت" required data-testid={`input-dc-return-${it.key}`} />
+      <button type="button" className="btn btn-primary dc-sm dc-retok" disabled={busy || !retReason.trim()} onClick={() => void doReturn()} data-testid={`button-dc-return-confirm-${it.key}`}>ثبت عودت</button>
+      <button type="button" className="btn btn-outline dc-sm dc-retcancel" onClick={() => setRetOpen(false)}>انصراف</button>
       <small>ربات بله دفعه‌ی بعد فقط همین مدرک را از مشتری می‌خواهد. از این‌جا پیامی فرستاده نمی‌شود.</small>
     </span> : null}
   </li>;
@@ -104,7 +107,7 @@ export function CatalogAdvanceGate({ appId, docsTab = 'docs' }: { appId: number;
   return <div className="dc-gate" role="status" data-testid="dc-advance-gate">
     <b><AlertCircle size={16} /> تا مدارک الزامی طرح کامل نشود، پرونده به مرحله‌ی بعد نمی‌رود.</b>
     <ul>{miss.map((m) => <li key={`${m.party}-${m.key}`}>{m.name} ({m.party === 'borrower' ? 'متقاضی' : 'ضامن'}){m.state === 'needs_fix' ? '، عودت برای اصلاح' : ''}</li>)}</ul>
-    <button type="button" className="btn btn-ghost dc-sm" data-testid="dc-advance-gate-link" onClick={() => {
+    <button type="button" className="btn dc-gate-link" data-testid="dc-advance-gate-link" onClick={() => {
       window.location.hash = docsTab;
       window.setTimeout(() => document.querySelector('[data-testid^="dc-checklist-"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
     }}>رفتن به فهرست مدارک طرح</button>

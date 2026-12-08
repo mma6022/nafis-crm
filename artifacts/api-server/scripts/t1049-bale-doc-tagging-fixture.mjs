@@ -344,6 +344,27 @@ try {
   r = await call(KAZEMI, "POST", `/bale-bot/chats/${chatA}/customer-docs/sana_registration/return`, {}); assert.ok([403, 404].includes(r.status), "no access → refused");
   ok("t1055u: return for correction (checklist + customer panel), bot asks only the returned doc, gate blocks; no messages sent");
 
+  // ---- Armita r2: a returned document is not complete; reason is required
+  r = await call(ADMIN, "POST", `/loan-applications/${appA}/doc-checklist/borrower/national_card_front/return`, {}); assert.equal(r.status, 400); assert.equal(r.body.error, "return_reason_required");
+  r = await call(HASANI, "POST", `/bale-bot/chats/${chatA}/customer-docs/national_card_front/return`, { reason: "   " }); assert.equal(r.status, 400); assert.equal(r.body.error, "return_reason_required");
+  const complete = (i) => (i.state === "on_file" || i.state === "approved") && i.returnReason === undefined;
+  r = await call(ADMIN, "GET", `/loan-applications/${appA}/doc-checklist`);
+  const reqB = r.body.items.filter((x) => x.party === "borrower" && x.required);
+  const beforeDone = reqB.filter(complete).length;
+  r = await call(ADMIN, "POST", `/loan-applications/${appA}/doc-checklist/borrower/national_card_front/return`, { reason: "عکس تار است" }); assert.equal(r.status, 200);
+  r = await call(ADMIN, "GET", `/loan-applications/${appA}/doc-checklist`);
+  const nf = r.body.items.find((x) => x.party === "borrower" && x.key === "national_card_front");
+  assert.equal(nf.state, "needs_fix"); assert.ok(nf.returnReason !== undefined);
+  assert.equal(r.body.items.filter((x) => x.party === "borrower" && x.required).filter(complete).length, beforeDone - 1, "returned required doc drops the counter");
+  assert.ok(r.body.advanceBlock.some((x) => x.key === "national_card_front" && x.state === "needs_fix"), "gate lists the returned doc");
+  r = await call(HASANI, "GET", `/bale-bot/chats/${chatA}/doc-tags`);
+  const slot = r.body.slots.find((x) => x.type === "national_card_front");
+  assert.ok(slot.returned, "Bale panel slot marked returned");
+  dc.resolveReturns(custA, "national_card_front", ADMIN);
+  r = await call(ADMIN, "GET", `/loan-applications/${appA}/doc-checklist`);
+  assert.equal(r.body.items.filter((x) => x.party === "borrower" && x.required).filter(complete).length, beforeDone, "resolved → counted again");
+  ok("Armita r2: returned doc not counted as complete (checklist counter, Bale panel slot, stage gate); return reason required (400)");
+
   // ---- team grants (Mohammad): tagging follows edit access incl. manager grants, like draftCustomerAllowed (1201186)
   crmDb.exec(`CREATE TABLE IF NOT EXISTS smc_settings(section TEXT PRIMARY KEY, payload_json TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, updated_by INTEGER, updated_at TEXT NOT NULL)`);
   const setDoc = (sec, doc) => crmDb.prepare("INSERT OR REPLACE INTO smc_settings(section,payload_json,version,updated_at) VALUES(?,?,1,?)").run(sec, JSON.stringify(doc), now);

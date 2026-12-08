@@ -90,3 +90,10 @@
 .dc-gate button{align-self:flex-start;min-height:44px}
 .dc-gate ul li{list-style:disc;color:inherit}
 .dc-gate ul li::before{content:none}
+/* Armita r2 */
+.dc-plan .bl-acts{margin-top:16px}
+.dc-retform .dc-retok,.dc-retform .dc-retcancel{min-height:44px;height:44px}
+.dc-retform .dc-retcancel{border:1px solid #94a3b8;background:#fff;color:#0B1450}
+.dc-gate .dc-gate-link{min-height:44px;height:44px;border:1px solid #b42318;background:#fff;color:#7a1d14;padding:0 16px;border-radius:10px}
+.dc-retform .dc-retok{background:#0B1450;color:#fff;border:1px solid #0B1450;font-weight:700}
+.dc-retform .dc-retok:disabled{background:#c7ccdb;border-color:#c7ccdb;color:#fff;cursor:not-allowed}

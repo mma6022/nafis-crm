@@ -247,6 +247,7 @@ export default function LoanPlans() {
       </div>
       <PlanDetail plan={selected} loading={Boolean(selectedId) && detail.isLoading} onEdit={() => selected && setEditing(selected)} />
     </div>}
+    {selected ? <BalePlanFileBox planId={selected.id} /> : null}
     {selected ? <PlanDocsBox planId={selected.id} /> : null}
     {editing !== undefined ? <PlanForm plan={editing} pending={create.isPending || update.isPending} goodsError={goodsError || (create.isError || update.isError ? errText(create.error ?? update.error) : '')} canGoodsFinance={canGoodsFinance} onClose={() => { setEditing(undefined); setGoodsError(''); }} onSave={save} /> : null}
   </section>;
@@ -294,7 +295,6 @@ function PlanDetail({ plan, loading, onEdit }: { plan: LoanPlan | null; loading:
         </div>;
       }) : <div className="subtle-note">شرطی ثبت نشده است.</div>}</div>
     </section>
-    <BalePlanFileBox planId={plan.id} />
   </div>;
 }
 

@@ -108,7 +108,7 @@ export function DocTagSheet({ m, chat, dt, onClose, toast }: { m: BbMessage; cha
 }
 
 const PANEL_FA: Record<BdtState, string> = { missing: 'ثبت نشده', pending: 'ثبت شده', approved: 'تأیید شده', needs_fix: 'نیاز به اصلاح', stale: 'قدیمی؛ دوباره لازم است' };
-const done = (s: BdtSlot) => s.state === 'pending' || s.state === 'approved';
+const done = (s: BdtSlot) => (s.state === 'pending' || s.state === 'approved') && !s.returned; // Armita r2: returned ≠ complete
 function SlotRow({ s, onJump, chatId, canReturn }: { s: BdtSlot; onJump: (id: number) => void; chatId?: number | null; canReturn?: boolean }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false); const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
@@ -129,9 +129,9 @@ function SlotRow({ s, onJump, chatId, canReturn }: { s: BdtSlot; onJump: (id: nu
   </span>
   {s.fromBale ? <button type="button" className="bdt-lk" onClick={() => onJump(s.fromBale!.messageId)}>دیدن پیام</button> : null}
   {open ? <span className="bdt-retform full" data-testid={`bdt-return-form-${s.type}`}>
-    <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="دلیل (اختیاری)" aria-label="دلیل عودت" data-testid={`input-bdt-return-${s.type}`} />
-    <button type="button" className="bdt-lk" disabled={busy} onClick={() => void submit()} data-testid={`button-bdt-return-confirm-${s.type}`}>ثبت عودت</button>
-    <button type="button" className="bdt-lk mut" onClick={() => setOpen(false)}>انصراف</button>
+    <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="دلیل عودت (الزامی)" aria-label="دلیل عودت" required data-testid={`input-bdt-return-${s.type}`} />
+    <button type="button" className="bdt-lk bdt-retok" disabled={busy || !reason.trim()} onClick={() => void submit()} data-testid={`button-bdt-return-confirm-${s.type}`}>ثبت عودت</button>
+    <button type="button" className="bdt-lk bdt-retcancel" onClick={() => setOpen(false)}>انصراف</button>
     {err ? <small className="bdt-ret">{err}</small> : null}
   </span> : null}
 </li>;
@@ -140,7 +140,7 @@ function SlotRow({ s, onJump, chatId, canReturn }: { s: BdtSlot; onJump: (id: nu
 export function DocPanel({ dt, onJump, compact, chatId }: { dt: BdtData; onJump: (messageId: number) => void; compact?: boolean; chatId?: number | null }) {
   if (!dt.linked || !dt.canView) return null;
   const idn = dt.slots.filter((s) => s.identity), other = dt.slots.filter((s) => !s.identity);
-  const n = idn.filter(done).length, otherOn = other.filter((s) => s.state !== 'missing'), otherMissing = other.length - otherOn.length;
+  const n = idn.filter(done).length, otherOn = other.filter((s) => s.state !== 'missing' && !s.returned), otherMissing = other.length - otherOn.length;
   return <div className={`sec bdt-panel${compact ? ' cmp' : ''}`} data-testid="bdt-panel">
     <h3>مدارک هویتی مشتری <span className="bdt-cnt">{fa(n)} از {fa(idn.length)}</span></h3>
     <div className="bar bdt-bar" aria-hidden="true"><i style={{ width: `${(n / Math.max(1, idn.length)) * 100}%` }} /></div>
@@ -156,7 +156,7 @@ export function DocPanel({ dt, onJump, compact, chatId }: { dt: BdtData; onJump:
 export function DocStrip({ dt, onOpen }: { dt: BdtData; onOpen: () => void }) {
   if (!dt.linked || !dt.canView) return null;
   const idn = dt.slots.filter((s) => s.identity); const n = idn.filter(done).length;
-  const other = dt.slots.filter((s) => !s.identity && s.state !== 'missing').length;
+  const other = dt.slots.filter((s) => !s.identity && s.state !== 'missing' && !s.returned).length;
   return <button type="button" className={`bdt-strip${n === idn.length ? ' full' : ''}`} onClick={onOpen} data-testid="bdt-strip">
     <I n="doc" /><span>مدارک مشتری</span><b>هویتی {fa(n)} از {fa(idn.length)}{other ? `، سایر ${fa(other)}` : ''}</b><I n="chev" /></button>;
 }

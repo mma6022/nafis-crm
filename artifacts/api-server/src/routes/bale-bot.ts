@@ -820,6 +820,7 @@ export function createBaleBotRouter(): IRouter {
     const key = String(req.params.key);
     if (!dcGet(key)) return fail(res, 404, "not_found");
     const reason = String(req.body?.reason ?? "").trim().slice(0, 300) || null;
+    if (!reason) return fail(res, 400, "return_reason_required"); // Armita r2: reason is required
     returnCustomerDoc(st.cid, key, reason, u.id, null);
     bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.return", outcome: "ok", detail: { type: key } });
     res.json({ ok: true, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id) });

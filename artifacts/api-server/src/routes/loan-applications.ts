@@ -3457,7 +3457,7 @@ const dcPlanId = (r: any): number | null => {
 };
 const DC_ERR: Record<string, string> = {
   checklist_item_not_found: "این مدرک در فهرست مدارک طرح این پرونده نیست.", kind_mismatch: "این نوع مدرک چنین فایلی را نمی‌پذیرد.",
-  approved_locked: "این مدرک قبلاً تأیید شده است.", invalid_value: "مقدار واردشده معتبر نیست.", file_required: "فایل را انتخاب کنید.", no_guarantor: "برای این پرونده هنوز ضامن ثبت نشده است.",
+  approved_locked: "این مدرک قبلاً تأیید شده است.", return_reason_required: "دلیل عودت را بنویسید.", invalid_value: "مقدار واردشده معتبر نیست.", file_required: "فایل را انتخاب کنید.", no_guarantor: "برای این پرونده هنوز ضامن ثبت نشده است.",
 };
 const dcMissingReply = (res: any, e: CatalogDocsMissingError) => res.status(409).json({ error: "catalog_required_documents_missing", code: "catalog_required_documents_missing",
   message: "تا مدارک الزامی طرح کامل نشود، پرونده به مرحله‌ی بعد نمی‌رود.", missing: e.missing });
@@ -3520,6 +3520,7 @@ router.post("/loan-applications/:id/doc-checklist/borrower/:key/return", require
   const key = String(req.params.key);
   if (!dcGet(key)) return dcFail(res, 404, "checklist_item_not_found");
   const reason = String(req.body?.reason ?? "").trim().slice(0, 300) || null;
+  if (!reason) return error(res, 400, "return_reason_required"); // Armita r2: reason is required
   returnCustomerDoc(r.customer_id, key, reason, user(res).id, r.id);
   res.json({ ok: true, item: dcItem(r, "borrower", key) });
 });
