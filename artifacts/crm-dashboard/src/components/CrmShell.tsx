@@ -68,6 +68,9 @@ import { useSalesShellV2, useNavBadges, ssRequestIncoming } from '@/features/sal
 import { useBottomNavV2 } from '@/features/bottom-nav-v2/api';
 import { BaleIcon } from '@/features/bottom-nav-v2/BaleIcon';
 import { bnv2Slots, bnv2Rest } from '@/features/bottom-nav-v2/layout';
+import { useGlassMe } from '@/features/glass-ui/api';
+import { buildGlassMenu, glassRedirect, MENU_ADMIN_HREF } from '@/features/glass-ui/menu-tree';
+import { GlassNav } from '@/features/glass-ui/GlassNav';
 import '@/features/bottom-nav-v2/bottom-nav-v2.css';
 import { SalesShellNav, useDockHeight, useSsOverlay, type SsItem, type SsGroup } from '@/features/sales-shell/SalesShellNav';
 import { CustLocked, RemLocked } from '@/features/sales-shell/LockedPages';
@@ -170,6 +173,7 @@ const titleFor = (location: string) => {
   const path = location.split("?")[0];
   if (path === "/today" || path.startsWith("/today/")) return "کارهای امروز من";
   if (/^\/social-hub\/bots\/\d+\/access/.test(path)) return "دسترسی ربات"; // social-hub v1.1 (Armita build-r1 §1)
+  if (path === "/settings/menus") return "مدیریت منوها"; // t1082 (page exists only while flag.crm_glass_ui_v1 is ON)
   const match = allNavItems
     .filter(item => item.href !== '/' && (location === item.href || location.startsWith(`${item.href}/`)))
     .sort((a, b) => b.href.length - a.href.length)[0];
@@ -388,6 +392,19 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const roleLayout0 = menuKind ? layoutFor(elLocked && elMe?.locked ? 'expertLocked' : menuKind, navItems) : null;
   // crm-daily-plan: once the real «کارهای امروز» page exists for this user, «/» goes back to its own name.
   const roleLayout = roleLayout0 && dpOnForMe ? { ...roleLayout0, main: roleLayout0.main.map((m) => (m.kind === 'link' && m.item.href === '/' && m.item.label === 'کارهای امروز من' ? { ...m, item: { ...m.item, label: 'نمای کلی' } } : m)) } : roleLayout0;
+  // t1082 «ظاهر شیشه‌ای» (flag.crm_glass_ui_v1, OFF by default → glassMe.enabled false → everything below is skipped and the old UI renders).
+  // Display only, AFTER the permission filter above: buildGlassMenu can only drop / re-order / re-group / re-label navItems.
+  const glassMe = useGlassMe(Boolean(user) && !panelMode).data;
+  const glassFlag = Boolean(glassMe?.enabled);
+  const glassOn = glassFlag && !shellOn; // the sales shell v2 / multi-case surfaces keep their own header + dock (phase 2)
+  const glassRoleLabels: Record<string, string> = Object.fromEntries((roleLayout?.main ?? []).flatMap((m) => (m.kind === 'link' ? [[m.item.href, m.item.label] as [string, string]] : [])));
+  const glassGroups = glassOn ? buildGlassMenu([...navItems, ...(glassMe?.menuAdmin ? [{ href: MENU_ADMIN_HREF, label: 'مدیریت منوها', icon: SlidersHorizontal } as NavItem] : [])], glassMe?.menu, glassRoleLabels) : [];
+  useEffect(() => {
+    if (!glassFlag) return;
+    if (location.startsWith('/messengers') && bbMe === undefined) return; // wait for the Bale answer before choosing /bale-bot or /
+    const to = glassRedirect(location, typeof window !== 'undefined' ? window.location.search : '', (h) => navItems.some((i) => i.href === h) || (h === '/bale-bot' && Boolean(bbMe?.enabled && (bbMe.view === 'own' || bbMe.view === 'all'))));
+    if (to) setLocation(to, { replace: true });
+  }, [glassFlag, location, bbMe]); // eslint-disable-line react-hooks/exhaustive-deps
   // «چت دستیار»: only when the dock already lists an assistant for this user (reads the dock's cached query; never fetches itself).
   type AsMineLite = { assistants?: { threadId: number; unread?: number; name?: string }[]; prefs?: { dnd?: boolean } };
   const asMine = useQuery<AsMineLite>({ queryKey: ['assistant-mine', user?.id], enabled: false, queryFn: () => asFetch<AsMineLite>('/assistant/mine') }); // same key + same fetch as the dock, so a refetch through either observer is identical
@@ -678,8 +695,13 @@ export function CrmShell({ children }: { children: ReactNode }) {
     <DiagnosticsProvider actorId={user?.id ?? 'anon'} isAdmin={user?.role === 'admin'}>
     <NotificationProvider user={user}>
     <DarkThemeBoot userId={user?.id} />
-    <div className="app-shell">
-      <aside className="app-sidebar">
+    <div className={`app-shell${glassOn ? ' glass-ui' : ''}`} data-glass={glassOn ? 'on' : undefined}>
+      {glassOn ? (
+        <GlassNav groups={glassGroups} location={location} isActive={isNavItemActive} renderLink={renderNavLink} phone={phone}
+          user={user ? { id: user.id, name: user.fullName || user.username || 'کاربر', roleName: user.roleName || 'کاربر' } : null} menuAdmin={Boolean(glassMe?.menuAdmin)}
+          onProfile={() => setProfileOpen(true)} onLogout={() => logoutMutation.mutate()} logoutPending={logoutMutation.isPending} logoUrl={nafissLogoUrl}
+          extra={<div className="nas-slot nas-slot-side" ref={setAsSideSlot} />} />
+      ) : <aside className="app-sidebar">
         <div className="brand-lockup">
           <img src={nafissLogoUrl} alt="گروه مالی نفیس" />
           <div>
@@ -704,8 +726,8 @@ export function CrmShell({ children }: { children: ReactNode }) {
             <span className={health?.status === 'ok' ? 'is-ok' : ''}>{health?.status === 'ok' ? 'سامانه در دسترس است' : 'در حال بررسی سامانه'}</span>
           </div>
         </div>
-      </aside>
-      {mobileMenuOpen && (
+      </aside>}
+      {!glassOn && mobileMenuOpen && (
         <div className="mobile-nav-overlay">
           <button type="button" className="mobile-nav-backdrop" tabIndex={-1} aria-hidden="true" onClick={() => setMobileMenuOpen(false)} />
           <section ref={drawer} className="mobile-nav-drawer" role="dialog" aria-modal="true" aria-labelledby="mobile-nav-title" data-testid="mobile-nav-drawer">
