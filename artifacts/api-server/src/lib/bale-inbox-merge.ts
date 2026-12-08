@@ -20,9 +20,7 @@ let marksReady = false;
 /** t1068: the «خوانده‌نشده» mark is SHARED per chat row (everyone who can see the chat sees it); we keep who set it and when. */
 export function ensureBbMarksSchema(): void {
   if (marksReady) return;
-  const cols = queryRows<{ name: string }>("PRAGMA table_info(bale_bot_chat_marks)").map(c => c.name);
-  // The first (never released) draft was per user: user_id + chat_row. Only scratch data was ever in it; rebuild it as per-chat.
-  if (cols.includes("user_id")) crmDb.exec("DROP TABLE bale_bot_chat_marks");
+  // Additive only: CREATE TABLE IF NOT EXISTS, never DROP/ALTER. (The table did not exist before this release.)
   crmDb.exec(`CREATE TABLE IF NOT EXISTS bale_bot_chat_marks(
     chat_row INTEGER NOT NULL PRIMARY KEY, marked_by INTEGER, marked_at TEXT NOT NULL)`);
   marksReady = true;
