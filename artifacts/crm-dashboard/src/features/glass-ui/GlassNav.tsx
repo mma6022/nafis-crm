@@ -6,12 +6,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import {
-  BarChart3, ChevronDown, ChevronsLeft, ChevronsRight, Coins, Filter, Folder, List, ListChecks, LogOut, MessagesSquare, MoreHorizontal, Pencil, Search,
+  BarChart3, ChevronDown, Monitor, Moon, Sun, ChevronsLeft, ChevronsRight, Coins, Filter, Folder, List, ListChecks, LogOut, MessagesSquare, MoreHorizontal, Pencil, Search,
   Settings, SlidersHorizontal, Star, UsersRound, X, type LucideIcon,
 } from 'lucide-react';
 import { UserAvatar } from '@/components/UserAvatar';
 import { useThemePref } from '@/theme/DarkThemeBoot';
-import { resolveTheme, systemPrefersDark } from '@/theme/dark-theme';
+import { THEME_LABELS, THEME_PREFS, type ThemePref } from '@/theme/dark-theme';
 import { MENU_ADMIN_HREF, activeGroupOf, type GlassGroup } from './menu-tree';
 import './glass.css';
 
@@ -27,6 +27,8 @@ type Props<T extends Item> = {
   isActive: (href: string) => boolean;
   renderLink: (item: T, mobile: boolean, compact?: boolean) => ReactNode;
   phone: boolean;
+  /** t1082 r2: phone tab bar hrefs in order — the bottom-nav-v2 per-role default (admin / expert); missing items are skipped. */
+  phoneTabs?: string[][];
   user: { id?: string | number; name: string; roleName: string } | null;
   menuAdmin: boolean;
   onProfile: () => void;
@@ -53,16 +55,26 @@ function useOutside(open: boolean, refs: Array<React.RefObject<HTMLElement | nul
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-/** «حالت تیره» elastic switch (HANDOFF §3.9). Same per-user preference as the dark theme (flag.dark_theme_v1 palette). */
+/** «نمای برنامه» — the ONE theme control under glass (Armita r2): the same three choices as the old account-menu switcher
+ *  (روشن / تیره / مطابق سیستم), same per-user preference. The old three-way switch in the top-bar account menu is hidden under glass. */
 export function GlassThemeSwitch({ userId }: { userId: string | number | undefined }) {
   const [pref, setPref] = useThemePref(userId);
-  const dark = resolveTheme(pref, systemPrefersDark()) === 'dark';
+  const icons: Record<ThemePref, LucideIcon> = { light: Sun, dark: Moon, system: Monitor };
   return (
-    <button type="button" role="switch" aria-checked={dark} className={`gl-switch${dark ? ' on' : ''}`} data-testid="glass-theme-switch"
-      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setPref(dark ? 'light' : 'dark'); }}>
-      <span className="gl-switch-label">حالت تیره</span>
-      <span className="gl-switch-track" aria-hidden="true"><span className="gl-switch-knob" /></span>
-    </button>
+    <div className="gl-theme" role="radiogroup" aria-label="نمای برنامه" data-testid="glass-theme-switch">
+      <span className="gl-theme-title" aria-hidden="true">نمای برنامه</span>
+      <div className="gl-theme-seg">
+        {THEME_PREFS.map((t) => {
+          const Icon = icons[t];
+          return (
+            <button key={t} type="button" role="radio" aria-checked={pref === t} className={`gl-theme-opt${pref === t ? ' on' : ''}`} data-testid={`glass-theme-${t}`}
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setPref(t); }}>
+              <Icon size={15} aria-hidden="true" /><span>{THEME_LABELS[t]}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -133,7 +145,7 @@ export function GlassNav<T extends Item>(p: Props<T>) {
     // Tab bar (bottom-nav-v2 order): امروز · دستور پرداخت · پرونده‌ها · ربات بله · بیشتر — only items the user can already see.
     const all = groups.flatMap((g) => g.items);
     const pick = (...hrefs: string[]) => hrefs.map((h) => all.find((i) => i.href === h)).find(Boolean);
-    const tabs = [pick('/today', '/'), pick('/payment-orders'), pick('/loan-applications', '/customers'), pick('/bale-bot', '/internal-chat')].filter((x): x is T => Boolean(x));
+    const tabs = (p.phoneTabs ?? [['/today', '/'], ['/payment-orders'], ['/loan-applications', '/customers'], ['/bale-bot', '/internal-chat']]).map((hs) => pick(...hs)).filter((x): x is T => Boolean(x));
     const moreActive = !tabs.some((t) => isActive(t.href));
     return (
       <>

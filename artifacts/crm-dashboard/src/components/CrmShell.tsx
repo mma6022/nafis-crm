@@ -400,6 +400,8 @@ export function CrmShell({ children }: { children: ReactNode }) {
   // Display only, AFTER the permission filter above: buildGlassMenu can only drop / re-order / re-group / re-label navItems.
   const glassRoleLabels: Record<string, string> = Object.fromEntries((roleLayout?.main ?? []).flatMap((m) => (m.kind === 'link' ? [[m.item.href, m.item.label] as [string, string]] : [])));
   const glassGroups = glassOn ? buildGlassMenu([...navItems, ...(glassMe?.menuAdmin ? [{ href: MENU_ADMIN_HREF, label: 'مدیریت منوها', icon: SlidersHorizontal } as NavItem] : [])], glassMe?.menu, glassRoleLabels) : [];
+  // t1082 r2: phone tab bar = the bottom-nav-v2 phone tabs per role (admin: امروز · دستور پرداخت · پرونده‌ها · ربات بله; expert: امروز · دستور پرداخت · پرونده‌ها), display only. Editing them is phase 2.
+  const glassPhoneTabs: string[][] | undefined = glassOn ? (() => { const sl = bnv2Slots({ flagOn: true, role: user?.role ?? null, visible: navItems.map((i) => i.href), hasOwnBaleInbox: Boolean(bbMe?.enabled && (bbMe.view === 'own' || bbMe.view === 'all')) }); return sl.tabs.map((h) => (h === '/' || h === '/today' ? ['/today', '/'] : [h])); })() : undefined;
   useEffect(() => {
     if (!glassFlag) return;
     if (location.startsWith('/messengers') && bbMe === undefined) return; // wait for the Bale answer before choosing /bale-bot or /
@@ -647,7 +649,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   <span className="account-menu-role">{user?.roleName || 'کاربر'}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <ThemeSwitcher userId={user?.id} />
+                {glassOn ? null : <ThemeSwitcher userId={user?.id} />}{/* t1082 r2: under glass the only theme control is the one in the glass avatar menu */}
                 <DropdownMenuItem onSelect={() => setProfileOpen(true)} disabled={logoutMutation.isPending} data-testid="button-open-profile" className="account-menu-item">
                   <Pencil size={16} /> ویرایش کاربر
                 </DropdownMenuItem>
@@ -699,7 +701,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     <DarkThemeBoot userId={user?.id} />
     <div className={`app-shell${glassOn ? ' glass-ui' : ''}`} data-glass={glassOn ? 'on' : undefined}>
       {glassOn ? (
-        <GlassNav groups={glassGroups} location={location} isActive={isNavItemActive} renderLink={renderNavLink} phone={phone}
+        <GlassNav groups={glassGroups} location={location} isActive={isNavItemActive} renderLink={renderNavLink} phone={phone} phoneTabs={glassPhoneTabs}
           user={user ? { id: user.id, name: user.fullName || user.username || 'کاربر', roleName: user.roleName || 'کاربر' } : null} menuAdmin={Boolean(glassMe?.menuAdmin)}
           onProfile={() => setProfileOpen(true)} onLogout={() => logoutMutation.mutate()} logoutPending={logoutMutation.isPending} logoUrl={nafissLogoUrl}
           extra={<div className="nas-slot nas-slot-side" ref={setAsSideSlot} />} />
@@ -772,7 +774,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   <span className="account-menu-role">{user?.roleName || 'کاربر'}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <ThemeSwitcher userId={user?.id} />
+                {glassOn ? null : <ThemeSwitcher userId={user?.id} />}{/* t1082 r2: under glass the only theme control is the one in the glass avatar menu */}
                 <DropdownMenuItem onSelect={() => setProfileOpen(true)} disabled={logoutMutation.isPending} data-testid="button-open-profile" className="account-menu-item">
                   <Pencil size={16} /> ویرایش کاربر
                 </DropdownMenuItem>
