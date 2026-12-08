@@ -18,6 +18,16 @@ export const DEFAULT_GROUPS: Array<{ id: string; label: string; icon: string; hr
   { id: 'reports', label: 'گزارش‌ها', icon: 'chart', hrefs: ['/sales-reports', '/customer-segments', '/sales-kpi', '/sales-performance', '/my-work', '/site-analytics', '/call-center', '/call-queue-events', '/call-queue-discipline', '/social-monitor-reports', '/voice-notes-usage'] },
   { id: 'manage', label: 'مدیریت', icon: 'gear', hrefs: ['/users', '/sales-admin', '/sales-teams', '/sales-team-admin', '/settings/assistants', '/settings/default-owner', '/settings/call-queue', '/manual-verifications', '/credit-rank-overrides', '/settings/links', '/settings/notifications', '/settings/releases', MENU_ADMIN_HREF] },
 ];
+/** Code labels (CrmShell allNavItems) — used by «مدیریت منوها» for rows; the live menu always uses the shell's own labels. */
+export const HREF_LABELS: Record<string, string> = {
+  '/': 'نمای کلی', '/today': 'کارهای امروز', '/my-queue': 'صف تماس من', '/reminders': 'یادآورها', '/daily-plans': 'لیست‌های روزانه',
+  '/calls': 'تماس‌ها', '/consultations': 'مشاوره‌ها', '/callback-requests': 'درخواست‌های تماس', '/loan-plans': 'طرح‌های تسهیلاتی', '/goods-purchases': 'خرید کالا', '/payment-orders': 'دستورهای پرداخت',
+  '/customers': 'مشتریان', '/loan-applications': 'درخواست‌های تسهیلات', '/smart-filing': 'ثبت هوشمند', '/document-catalog': 'تعریف مدارک', '/contracts': 'قراردادها',
+  '/bale-bot': 'گفتگوهای بله', '/bale-bot/admin': 'ربات‌های بله', '/internal-chat': 'گفتگوی داخلی', '/chat': 'گفتگو با مشتریان', '/bale/autoreply': 'پاسخ خودکار بله', '/settings/bale': 'اتصال بله', '/phone': 'تلفن شرکت', '/social-hub': 'مدیریت فروش شبکه‌های اجتماعی',
+  '/sales-commissions': 'پورسانت فروش', '/my-performance': 'عملکرد و پورسانت من', '/my-wallet': 'کیف پول من', '/wallet-management': 'مدیریت کیف پول', '/bank-accounts': 'حساب‌های بانکی', '/accounting': 'حسابداری',
+  '/sales-reports': 'گزارش فروش', '/customer-segments': 'گزارش مشتریان', '/sales-kpi': 'شاخص‌های فروش', '/sales-performance': 'گزارش عملکرد فروش', '/my-work': 'عملکرد من', '/site-analytics': 'آمار بازدید سایت', '/call-center': 'گزارش مرکز تماس', '/call-queue-events': 'گزارش مدیر · صف تماس', '/call-queue-discipline': 'نظم پیگیری تیم', '/social-monitor-reports': 'گزارش پیام‌رسان‌ها', '/voice-notes-usage': 'مصرف تبدیل صدا به متن',
+  '/users': 'کاربران CRM', '/sales-admin': 'مدیریت فروش', '/sales-teams': 'تیم‌های فروش', '/sales-team-admin': 'مدیریت تیم', '/settings/assistants': 'دستیارهای هوشمند', '/settings/default-owner': 'قانون ثبت مشتری', '/settings/call-queue': 'تنظیمات صف تماس', '/manual-verifications': 'بررسی دستی هویت', '/credit-rank-overrides': 'نادیده گرفتن رتبه', '/settings/links': 'صفحه‌ی لینک‌ها', '/settings/notifications': 'تنظیمات', '/settings/releases': 'نسخه‌های سایت', '/settings/menus': 'مدیریت منوها',
+};
 /** Removed by Mohammad (17 Azar 1405). Never shown in the glass menu for any role; the old routes redirect (see glassRedirect). */
 export const REMOVED_HREFS = ['/instagram-inbox', '/lead-annotator', '/messengers', '/mobile-calls'];
 export const REMOVED_LABELS: Array<{ href: string; label: string; tab?: string }> = [

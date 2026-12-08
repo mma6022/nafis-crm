@@ -38,6 +38,7 @@ const BaleBotAdmin = lazy(() => import('@/features/bale-bot/BaleBotAdminPage'));
 const BwsAutomationPage = lazy(() => import('@/features/bale-workspace/Admin').then(m => ({ default: m.BwsAutomationPage })));
 const BwsTrainingPage = lazy(() => import('@/features/bale-workspace/Admin').then(m => ({ default: m.BwsTrainingPage })));
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
+const MenuManagerPage = lazy(() => import('@/features/glass-ui/MenuManagerPage')); // t1082 «مدیریت منوها»: NotFound while flag.crm_glass_ui_v1 is OFF; plain admin only (server 403)
 const Customers = lazy(() => import('@/pages/Customers'));
 const MyTransfers = lazy(() => import('@/pages/MyTransfers'));
 const MyPerformance = lazy(() => import('@/pages/MyPerformance'));
@@ -378,6 +379,7 @@ function AppWithRoutes() {
                     <Route path="/bale/autoreply">
                       <BaleRoute><BaleAutoreply /></BaleRoute>
                     </Route>
+                    <Route path="/settings/menus"><MenuManagerPage /></Route>
                     <Route path="/settings/releases">
                       <AdminOnlyRoute><Releases /></AdminOnlyRoute>
                     </Route>
