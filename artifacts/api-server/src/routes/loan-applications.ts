@@ -16,6 +16,8 @@ import crypto from "node:crypto";
 import multer from "multer";
 import { crmDb, databasePath, execute, executeChanges, queryRow, queryRows, runImmediateTransaction, runTransaction } from "../lib/crm-db";
 import { documentStoreDir, isAllowedStoredFile, migrateStoredFileToDataDir, resolveCrmDataDir } from "../lib/crm-data-dir";
+import { bdtSourceByDocument } from "../lib/bale-doc-tagging";
+import { DC_FILE_MAX, DC_IMAGE_MAX, applicationChecklist, customerDoc, customerDocFilePath, dcAccepts, dcGet, dcOn, ensureDcSchema, guarantorFilePath, normValue, setCustomerValue, sniffFile, storeCustomerDoc, storeGuarantorItem } from "../lib/document-catalog";
 import { rememberApprovedPlanDocument, seedPlanSlotFromVault, profileOrLoanFileAllowed } from "../lib/customer-profile-documents";
 import { isCustomerLevelDocumentKey, sf816CustomerDocReuse } from "../lib/sf816-documents";
 import { requirePermission } from "../lib/access-control";
@@ -603,7 +605,9 @@ router.post("/customers/:customerId/identity-documents", requirePermission("cust
 router.get("/customers/:customerId/identity-documents", requirePermission("customers.view"), (req, res) => {
   const c = getScopedCustomer(Number(req.params.customerId), user(res), true);
   if (!c) return error(res, 404, "customer_not_found");
-  res.json(queryRows("SELECT id,customer_id AS customerId,document_type AS documentType,original_name AS originalName,mime_type AS mimeType,size_bytes AS sizeBytes,sha256,created_at AS createdAt FROM customer_identity_documents WHERE customer_id=? AND is_latest=1 ORDER BY document_type", [c.id]));
+  const rows = queryRows<any>("SELECT id,customer_id AS customerId,document_type AS documentType,original_name AS originalName,mime_type AS mimeType,size_bytes AS sizeBytes,sha256,created_at AS createdAt FROM customer_identity_documents WHERE customer_id=? AND is_latest=1 ORDER BY document_type", [c.id]);
+  const fromBale = bdtSourceByDocument(c.id); // t1049: empty while flag.bale_doc_tagging_v1 is OFF → response unchanged
+  res.json(fromBale.size ? rows.map((r) => (fromBale.has(Number(r.id)) ? { ...r, source: "bale", baleMessageId: fromBale.get(Number(r.id))!.messageId } : r)) : rows);
 });
 router.get("/customers/:customerId/identity-documents/:documentId/download", requirePermission("customers.view"), (req, res) => {
   const c = getScopedCustomer(Number(req.params.customerId), user(res), true);
@@ -3431,6 +3435,85 @@ router.post("/loan-applications/:id/guarantor", requirePermission("loan_applicat
     }
   });
   res.status(201).json(queryRow("SELECT * FROM loan_application_guarantors WHERE application_id=?", [r.id]));
+});
+
+// t1050 «مدارک پرونده بر اساس طرح» (flag.bale_doc_tagging_v1; OFF → 404). A loan file shows exactly the documents its plan
+// requires, per party. Borrower items are the customer's own (customer-level, prefilled from earlier files and Bale tags);
+// guarantor items belong to this file. Data entry only: stages, final approval and the plan's own documents step are untouched.
+const dcUpload = multer({ limits: { fileSize: DC_FILE_MAX }, storage: multer.memoryStorage() });
+const dcUploadOne = (req: any, res: any, next: any) => dcUpload.single("file")(req, res, (e: any) => {
+  if (e?.code === "LIMIT_FILE_SIZE") { res.status(413).json({ error: "file_too_large", message: "حجم فایل بیشتر از حد مجاز است.", details: { maxBytes: DC_FILE_MAX } }); return; }
+  next(e);
+});
+const dcPlanId = (r: any): number | null => {
+  if (r.plan_id) return Number(r.plan_id);
+  try { const v = JSON.parse(String(r.plan_ids ?? "")); const n = Number(Array.isArray(v) ? v[0] : v); return Number.isInteger(n) && n > 0 ? n : null; }
+  catch { const n = Number(r.plan_ids); return Number.isInteger(n) && n > 0 ? n : null; }
+};
+const DC_ERR: Record<string, string> = {
+  checklist_item_not_found: "این مدرک در فهرست مدارک طرح این پرونده نیست.", kind_mismatch: "این نوع مدرک چنین فایلی را نمی‌پذیرد.",
+  approved_locked: "این مدرک قبلاً تأیید شده است.", invalid_value: "مقدار واردشده معتبر نیست.", file_required: "فایل را انتخاب کنید.", no_guarantor: "برای این پرونده هنوز ضامن ثبت نشده است.",
+};
+const dcFail = (res: any, status: number, code: string) => res.status(status).json({ error: code, message: DC_ERR[code] ?? "درخواست معتبر نیست." });
+const dcItem = (r: any, party: string, key: string) => {
+  const list = applicationChecklist({ id: r.id, customer_id: r.customer_id, plan_id: dcPlanId(r) });
+  return list.items.find((i) => i.party === party && i.key === key) ?? null;
+};
+router.get("/loan-applications/:id/doc-checklist", requirePermission("loan_applications.view"), (req, res) => {
+  if (!dcOn()) return error(res, 404, "not_found"); ensureDcSchema();
+  const r = scoped(Number(req.params.id), user(res), true); if (!r) return error(res, 404, "loan_application_not_found");
+  const u = user(res);
+  const canEdit = (u.role === "admin" || u.permissions.includes("loan_applications.update")) && !!scopedWrite(r.id, u);
+  const hasGuarantor = !!queryRow("SELECT 1 x FROM loan_application_guarantors WHERE application_id=?", [r.id]);
+  res.json({ ...applicationChecklist({ id: r.id, customer_id: r.customer_id, plan_id: dcPlanId(r) }), canEdit, hasGuarantor, maxBytes: { image: DC_IMAGE_MAX, file: DC_FILE_MAX } });
+});
+router.post("/loan-applications/:id/doc-checklist/:party/:key/file", requirePermission("loan_applications.update"), dcUploadOne, (req, res) => {
+  if (!dcOn()) return error(res, 404, "not_found"); ensureDcSchema();
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+  const party = String(req.params.party), key = String(req.params.key);
+  const item = dcItem(r, party, key); const type = dcGet(key);
+  if (!item || !type || type.kind === "typed") return dcFail(res, 404, "checklist_item_not_found");
+  if (!req.file) return dcFail(res, 400, "file_required");
+  const name = normalizedUploadName(req.file.originalname);
+  const sniff = sniffFile(req.file.buffer, name);
+  if (!sniff || !dcAccepts(type, sniff)) return dcFail(res, 415, "kind_mismatch");
+  if (sniff.image && req.file.size > DC_IMAGE_MAX) return res.status(413).json({ error: "file_too_large", message: "حجم فایل بیشتر از حد مجاز است.", details: { maxBytes: DC_IMAGE_MAX } });
+  if (party === "borrower") {
+    if (customerDoc(r.customer_id, key)?.approved) return dcFail(res, 409, "approved_locked");
+    storeCustomerDoc({ customerId: r.customer_id, key, buf: req.file.buffer, sniff, name, actorId: user(res).id, historyTag: "checklist_uploaded" });
+  } else {
+    if (!queryRow("SELECT 1 x FROM loan_application_guarantors WHERE application_id=?", [r.id])) return dcFail(res, 409, "no_guarantor");
+    const gid = storeGuarantorItem({ applicationId: r.id, key, actorId: user(res).id, file: { buf: req.file.buffer, sniff, name } });
+    recordReview(r.id, r.stage, `guarantor_catalog_uploaded:${key}:${gid}`, null, user(res).id);
+  }
+  res.status(201).json(dcItem(r, party, key));
+});
+router.put("/loan-applications/:id/doc-checklist/:party/:key/value", requirePermission("loan_applications.update"), (req, res) => {
+  if (!dcOn()) return error(res, 404, "not_found"); ensureDcSchema();
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+  const party = String(req.params.party), key = String(req.params.key);
+  const item = dcItem(r, party, key); const type = dcGet(key);
+  if (!item || !type || type.kind !== "typed") return dcFail(res, 404, "checklist_item_not_found");
+  const value = normValue(type.valueType, req.body?.value); if (value == null) return dcFail(res, 400, "invalid_value");
+  if (party === "borrower") {
+    setCustomerValue(r.customer_id, key, value, user(res).id);
+    recordReview(r.id, r.stage, `catalog_value_set:${key}`, null, user(res).id);
+  } else {
+    if (!queryRow("SELECT 1 x FROM loan_application_guarantors WHERE application_id=?", [r.id])) return dcFail(res, 409, "no_guarantor");
+    storeGuarantorItem({ applicationId: r.id, key, actorId: user(res).id, value });
+    recordReview(r.id, r.stage, `guarantor_catalog_value_set:${key}`, null, user(res).id);
+  }
+  res.json(dcItem(r, party, key));
+});
+router.get("/loan-applications/:id/doc-checklist/file/:store/:docId", requirePermission("loan_applications.view"), (req, res) => {
+  if (!dcOn()) return error(res, 404, "not_found"); ensureDcSchema();
+  const r = scoped(Number(req.params.id), user(res), true); if (!r) return error(res, 404, "loan_application_not_found");
+  const store = String(req.params.store), id = Number(req.params.docId);
+  const f = store === "guarantor" ? guarantorFilePath(r.id, id)
+    : store === "identity" || store === "catalog" || store === "profile" ? customerDocFilePath(store, id, r.customer_id) : null;
+  if (!f) return error(res, 404, "document_not_found");
+  if (req.query.preview === "1" && (rasterImageType(f.mime) || f.mime === "application/pdf")) { res.type(f.mime); res.setHeader("Content-Disposition", "inline"); return res.sendFile(f.path); }
+  return res.download(f.path, normalizedUploadName(f.name));
 });
 
 export default router;

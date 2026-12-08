@@ -24,6 +24,8 @@ import {
   BC_GHASEMI_USER_ID, bcResendAsk, bcSourceLine, bcTypedMatch, ensureBaleContactSchema, runBaleContactBatch,
 } from "../lib/bale-contact";
 import { bvaCanAccessSalesperson, bvaCanSeeBotOwner, bvaOwnerUserIds } from "../lib/bale-view-as";
+import { bdtCanTag, bdtChatTags, bdtOn, bdtSlots, bdtTag, bdtTaggable, bdtUntag, ensureBdtSchema } from "../lib/bale-doc-tagging";
+import { dcTypesForMedia, mediaClass } from "../lib/document-catalog";
 
 export const baleBotWorker = new BaleBotWorker();
 const ERR_FA: Record<string, string> = {
@@ -40,6 +42,11 @@ const ERR_FA: Record<string, string> = {
   flag_off: "این قابلیت فعلاً خاموش است.", no_chat: "این مشتری گفتگوی بله ندارد.", no_pending: "شماره‌ی تایپی در انتظار تأیید نیست.",
   rate_limited: "لطفاً کمی صبر کنید و دوباره درخواست شماره را بفرستید.",
   batch_disabled: "ارسال یک‌باره به مشتریان فعلی خاموش است و بدون تأیید محمد اجرا نمی‌شود.",
+  not_linked: "اول این گفتگو را به پرونده‌ی مشتری وصل کنید؛ بعد مدرک ثبت می‌شود.", bad_type: "نوع مدرک را انتخاب کنید.",
+  not_taggable: "فقط عکس یا فایلی که مشتری فرستاده و در سامانه ذخیره شده، به‌عنوان مدرک ثبت می‌شود.", file_missing: "فایل این پیام در سامانه پیدا نشد.",
+  unsupported_file: "فقط عکس JPG یا PNG یا فایل PDF به‌عنوان مدرک ثبت می‌شود.", too_big: "حجم مدرک بیشتر از ۱۰ مگابایت است.",
+  approved_locked: "این مدرک قبلاً تأیید شده است و از گفتگو عوض نمی‌شود.", slot_taken: "برای این مدرک قبلاً فایلی ثبت شده است. برای جایگزینی تأیید کنید.",
+  kind_mismatch: "این نوع مدرک چنین فایلی را نمی‌پذیرد.",
 };
 const fail = (res: Response, status: number, error: string, extra: Record<string, unknown> = {}) => { if (!res.headersSent) res.status(status).json({ error, message: ERR_FA[error] ?? ERR_FA.unknown, ...extra }); };
 const me = (res: Response): BbUser | undefined => { const a = res.locals.authUser as AuthUser | undefined; return a ? bbUser(a.id) : undefined; };
@@ -285,7 +292,7 @@ export function createBaleBotRouter(): IRouter {
       const extra = bvaOwnerUserIds(u);
       const unread = v === "all" ? queryRow<{ n: number }>("SELECT COUNT(*) n FROM bale_bot_chats WHERE unread>0")!.n
         : queryRow<{ n: number }>(`SELECT COUNT(*) n FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.unread>0 AND b.user_id IN (${[u.id, ...extra].map(() => "?").join(",")})`, [u.id, ...extra])!.n;
-      return { enabled: true, view: v, canManage: bbCanManage(u), name: nameOf(u), bot: botView(botOfUser(u.id)), unread, limits: BB_LIMITS, contactFeature: bcFlagOn(), customerBot: customerBotFlagsPayload(), signReminder: srFlagOn(), ...(bwsOn() ? { workspace: true } : {}), ...(qrOn() ? { quickReplies: true } : {}), ...(extra.length ? { viewAs: extra } : {}) };
+      return { enabled: true, view: v, canManage: bbCanManage(u), name: nameOf(u), bot: botView(botOfUser(u.id)), unread, limits: BB_LIMITS, contactFeature: bcFlagOn(), customerBot: customerBotFlagsPayload(), signReminder: srFlagOn(), ...(bwsOn() ? { workspace: true } : {}), ...(bdtOn() ? { docTagging: true } : {}), ...(qrOn() ? { quickReplies: true } : {}), ...(extra.length ? { viewAs: extra } : {}) };
     }));
   });
 
@@ -760,6 +767,59 @@ export function createBaleBotRouter(): IRouter {
     bbLog({ userId: u.id, botId: b.id, action: "admin.disconnect", outcome: "ok" });
     setImmediate(() => { void baleBotWorker.tick(); });
     res.json({ ok: true });
+  });
+  // t1049 «ثبت به‌عنوان مدرک» (flag.bale_doc_tagging_v1; OFF → 404, nothing created).
+  const bdtGate = (res: Response) => { if (!bdtOn()) { fail(res, 404, "not_found"); return false; } ensureBdtSchema(); return true; };
+  const bdtActor = (res: Response) => res.locals.authUser as AuthUser | undefined;
+  const bdtState = (u: BbUser, c: ChatRow & { owner_id: number }, res: Response) => {
+    const cid = c.customer_id ? Number(c.customer_id) : null;
+    const merged = cid ? queryRow<{ m: number | null }>("SELECT merged_into_customer_id m FROM customers WHERE id=?", [cid]) : null;
+    const linked = !!cid && !!merged && merged.m == null;
+    const canTag = linked && bdtCanTag(bdtActor(res), cid);
+    const cust = linked ? customerFor(u, cid) : null;
+    const canView = canTag || (!!cust && !cust.restricted);
+    return { cid: linked ? cid : null, canTag, canView };
+  };
+  /** t1052: which catalog types each taggable message may become (images → image / image+file; files → file / image+file within the extension list). */
+  const bdtAccepts = (chatRow: number) => {
+    const out: Record<number, string[]> = {};
+    for (const m of queryRows<any>("SELECT id,dir,kind,file_state,deleted_at,file_path,file_name,mime FROM bale_bot_messages WHERE chat_row=? AND dir='in' AND kind IN ('photo','document') AND file_state='stored' AND deleted_at IS NULL ORDER BY id DESC LIMIT 400", [chatRow])) {
+      if (!bdtTaggable(m)) continue;
+      const cls = mediaClass(m.kind, m.mime, m.file_name);
+      const ext = (String(m.file_name || m.file_path || "").match(/\.([a-z0-9]{1,8})$/i)?.[1] ?? (m.mime === "application/pdf" ? "pdf" : "")).toLowerCase() || null;
+      out[m.id] = dcTypesForMedia(cls, ext).map((t) => t.key);
+    }
+    return out;
+  };
+  r.get("/bale-bot/chats/:id/doc-tags", (req, res) => {
+    if (!bdtGate(res)) return;
+    const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
+    const st = bdtState(u, c, res);
+    res.json({ enabled: true, linked: !!st.cid, customerId: st.cid, canTag: st.canTag, canView: st.canView,
+      slots: st.cid && st.canView ? bdtSlots(st.cid) : [], tags: bdtChatTags(c.id), accepts: st.canTag ? bdtAccepts(c.id) : {} });
+  });
+  r.post("/bale-bot/messages/:id/doc-tag", express.json({ limit: "2kb" }), (req, res) => {
+    if (!bdtGate(res)) return;
+    const u = U(res); const m = queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=?", [num(req.params.id)]);
+    const c = m ? chatFor(u, m.chat_row) : undefined; if (!m || !c) return fail(res, 404, "not_found");
+    const st = bdtState(u, c, res);
+    if (!st.cid) return fail(res, 409, "not_linked");
+    if (!st.canTag) return fail(res, 403, "forbidden");
+    const out = bdtTag({ actorId: u.id, chatRow: c.id, customerId: st.cid, message: m, type: String(req.body?.type ?? ""), replace: req.body?.replace === true, filesRoot: filesDir() });
+    if (!out.ok) return fail(res, out.status, out.error, out.extra ?? {});
+    bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.tag", outcome: "ok", detail: { type: String(req.body?.type), replaced: out.value.replaced } });
+    res.json({ ok: true, ...out.value, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id) });
+  });
+  r.post("/bale-bot/doc-tags/:id/untag", (req, res) => {
+    if (!bdtGate(res)) return;
+    const u = U(res); const t0 = queryRow<{ chat_row: number }>("SELECT chat_row FROM bale_doc_tags WHERE id=?", [num(req.params.id)]);
+    const c = t0 ? chatFor(u, t0.chat_row) : undefined; if (!t0 || !c) return fail(res, 404, "not_found");
+    const st = bdtState(u, c, res);
+    if (!st.cid || !st.canTag) return fail(res, 403, "forbidden");
+    const out = bdtUntag({ actorId: u.id, tagId: num(req.params.id) });
+    if (!out.ok) return fail(res, out.status, out.error);
+    bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.untag", outcome: "ok" });
+    res.json({ ok: true, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id) });
   });
   // Last line of defence: no error from this router may carry a token.
   r.use("/bale-bot", (err: any, _req: Request, res: Response, _next: NextFunction) => { bbLog({ action: "route.error", outcome: redact(err?.type ?? err?.message ?? "error").slice(0, 60) }); fail(res, err?.status === 413 ? 413 : 500, err?.status === 413 ? "file_too_big" : "unknown"); });

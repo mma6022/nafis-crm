@@ -86,6 +86,7 @@ import pageAccessRouter from "./page-access";
 import myPerformanceV11Router from "./my-performance-v11";
 import myPerformanceV12Router from "./my-performance-v12";
 import baleBotRouter from "./bale-bot";
+import documentCatalogRouter from "./document-catalog";
 import baleWorkspaceRouter from "./bale-workspace";
 import consultTagsRouter from "./consult-tags";
 import voipTaskHoldRouter from "./voip-task-hold";
@@ -196,6 +197,7 @@ router.use(pageAccessRouter); // «دسترسی این صفحه» v1 (flag.page_
 router.use(salesKpiRouter); // t886 sales KPI (flag.sales_kpi_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴)
 router.use(myPerformanceV11Router); // عملکرد من v1.1 (flag.my_performance_v1, OFF → 404)
 router.use(myPerformanceV12Router); // عملکرد من v1.2 (flag.my_performance_v12, OFF → 404)
+router.use(documentCatalogRouter); // t1050 «تعریف مدارک» (flag.bale_doc_tagging_v1, OFF → 404)
 router.use(baleBotRouter); // Bale bot inbox v1.0 (flag.bale_bot, OFF → falls through, no network)
 router.use(consultTagsRouter); // t1006 «برچسب‌های مشاوره» (flag.consult_tags_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴؛ بدون جدول، بدون ارسال)
 router.use(baleWorkspaceRouter); // «فضای کار بله» v1.0 (flag.bale_workspace_v1, OFF → falls through, no schema, no sends)

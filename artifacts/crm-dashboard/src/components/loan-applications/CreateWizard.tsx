@@ -2127,6 +2127,8 @@ function Step4IdentityDocs({ customer, onNext, onPrev }: any) {
                       <FileText size={22} aria-hidden="true" />
                       <span className="nm">{req.label}</span>
                       {existing ? <span className="lwz-ok" data-testid={`identity-doc-status-${req.key}`}><CheckCircle2 size={16} aria-hidden="true" /> تکمیل شده</span> : <span className="lwz-muted">بارگذاری نشده</span>}
+                      {/* t1049: only present while flag.bale_doc_tagging_v1 is ON (server adds source) */}
+                      {existing && (existing as any).source === 'bale' ? <span className="lwz-src-bale" data-testid={`identity-doc-src-bale-${req.key}`}>از گفتگوی بله</span> : null}
                    </div>
                    <div className="lwz-docacts">
                       {existing && (

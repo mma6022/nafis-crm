@@ -13,6 +13,8 @@ import { bbFetch, BbError, useBaleBotMe, bbListTime, bbTime, bbDay, bbDayKey, bb
   type BbMe, type BbChat, type BbChats, type BbMessage } from './api';
 import { I, Ava, Nm, Cid, Ph, Uname, Unverified, useToast, Steps, Modal, copyText, FaPhones, faPhoneString } from './ui';
 import { handleBaleComposerEnter } from './composer-enter';
+// t1049 «ثبت به‌عنوان مدرک» (flag.bale_doc_tagging_v1, OFF → me.docTagging absent → no request, nothing renders)
+import { DocPanel, DocPanelSheet, DocStrip, DocTagSheet, DocTagUnder, jumpToMessage, useDocTags } from './DocTagging';
 import { bbChatAfterCursor, hasBbChatPending, mergeBbChatAfter } from './merge-bb-chat-after';
 import { markBbChatReadLocal } from './mark-bb-chat-read';
 import { inboxPath, mergeStickyChats, readInboxPrefs, stickyBag, writeInboxPrefs, type InboxFilter, type InboxPrefs } from './inbox-prefs';
@@ -377,7 +379,7 @@ function CustomerBotBits({ chat, toast, refresh, err, where }: { chat: BbChat; t
   return null;
 }
 
-function CustPane({ chat, toast, err, refresh, onAsk, onSearch, onLead, onManual, wiz }: { me: BbMe; chat: BbChat; toast: (t: string) => void; err?: (e: unknown) => void; refresh?: () => void; onAsk: () => void; onSearch: () => void; onLead: () => void; onManual?: () => void; wiz?: boolean }) {
+function CustPane({ me, chat, toast, err, refresh, onAsk, onSearch, onLead, onManual, wiz }: { me: BbMe; chat: BbChat; toast: (t: string) => void; err?: (e: unknown) => void; refresh?: () => void; onAsk: () => void; onSearch: () => void; onLead: () => void; onManual?: () => void; wiz?: boolean }) {
   const c = chat.customer;
   const prof = <><div className="pf"><Ava name={chat.name} seed={chat.id} cls="lg2" /><b dir={/^[\x20-\x7e]+$/.test(chat.name) ? 'ltr' : undefined}>{chat.name}</b>{chat.username ? <Uname u={chat.username} /> : <span className="u">نام کاربری ندارد</span>}</div>
     {chat.bio ? <p className="bio"><small>بیو در بله</small>{chat.bio}</p> : null}</>;
@@ -404,11 +406,16 @@ function CustPane({ chat, toast, err, refresh, onAsk, onSearch, onLead, onManual
   else if (chat.contactAskedAt) crm = <div className="sec"><h3>پرونده در سامانه</h3><span className="chip g"><I n="clock" />منتظر شماره‌ی مشتری</span><p className="m">وقتی مشتری دکمه‌ی اشتراک را بزند و شماره مال خودش باشد، خودکار به پرونده وصل می‌شود.</p>
     <button className="btn gh sm" type="button" onClick={onSearch}><I n="search" />جستجو و وصل</button><button className="btn gh sm" type="button" onClick={onLead}><I n="plus" />ثبت سرنخ جدید</button></div>;
   else crm = <div className="sec"><h3>پرونده در سامانه</h3><span className="chip r"><I n="user-x" />وصل‌نشده به مشتری</span>{chat.matchNote ? <p className="m"><I n="alert" />{MATCH_NOTE[chat.matchNote] ?? 'شماره‌ای که مشتری فرستاد خودکار وصل نشد.'}</p> : null}<LinkActs canWrite={chat.canWrite} onAsk={onAsk} onSearch={onSearch} onLead={onLead} /></div>;
-  return <aside className="pane cp" aria-label="مشتری">{prof}{crm}</aside>;
+  const dt = useDocTags(chat.id, !!me.docTagging).data;
+  return <aside className="pane cp" aria-label="مشتری">{prof}{crm}{dt ? <DocPanel dt={dt} onJump={jumpToMessage} /> : null}</aside>;
 }
 
 function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onSearch, onLead, onDelete, back, wiz, setWiz }: { me: BbMe; chat: BbChat; messages: BbMessage[]; hasMore?: boolean; toast: (t: string) => void; err: (e: unknown) => void; refresh: () => void; onAsk: () => void; onSearch: () => void; onLead: () => void; onDelete: (m: BbMessage) => void; back: () => void; wiz: boolean; setWiz: (v: boolean) => void }) {
   const [menu, setMenu] = useState<number | null>(null);
+  const dt = useDocTags(chat.id, !!me.docTagging).data;
+  const [tagMsg, setTagMsg] = useState<BbMessage | null>(null);
+  const [docSheet, setDocSheet] = useState(false);
+  useEffect(() => { setTagMsg(null); setDocSheet(false); }, [chat.id]);
   const bw = useBw(); const bwc = bw.on && bw.ctx?.chatId === chat.id && bw.ctx.context && !bw.ctx.context.restricted ? bw.ctx.context : null;
   const bwPlans = new Map<number, string[]>(); for (const e of bwc?.explained ?? []) if (e.messageId) bwPlans.set(e.messageId, [...(bwPlans.get(e.messageId) ?? []), e.name]);
   const [reply, setReply] = useState<BbMessage | null>(null);
@@ -447,6 +454,7 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
     const dk = bbDayKey(m.at); if (dk !== day) { day = dk; items.push(<div key={`d${m.id}`} className="day">{bbDay(m.at)}</div>); }
     if (m.dir === 'in' && m.kind === 'text' && m.text?.trim() === '/start') { items.push(<div key={m.id} className="sys" role="status"><I n="bale" /><span>{chat.name} گفتگو را شروع کرد</span></div>); continue; }
     items.push(<Bubble key={m.id} m={m} chat={chat} me={me} reply={m.replyTo ? byId.get(m.replyTo) : undefined} sel={menu === m.id} toast={toast} onClick={() => setMenu(menu === m.id ? null : m.id)}
+      under={dt ? <DocTagUnder m={m} dt={dt} onOpen={(x) => { setMenu(null); setTagMsg(x); }} /> : null}
       onRetry={async () => { try { await bbFetch(`/bale-bot/messages/${m.id}/retry`, { body: {} }); refresh(); } catch (e) { err(e); } }} />);
     if (bwPlans.has(m.id)) items.push(<div key={`bwp${m.id}`} className="sys ok bws-sys" role="status" data-testid="bws-sys-plans"><I n="check" /><span>طرح‌های توضیح‌داده‌شده: {bwPlans.get(m.id)!.join('، ')}</span></div>);
     if (m.kind === 'contact' && m.contact?.own && chat.customer && chat.linkMethod === 'contact') items.push(<div key={`l${m.id}`} className="sys ok" role="status"><I n="check" /><span>وصل شد به پرونده‌ی {chat.customer.name}<Cid id={chat.customer.id} toast={toast} /></span></div>);
@@ -483,13 +491,16 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
         : <CStrip chat={chat} toast={toast} onAsk={onAsk} onSearch={onSearch} onLead={onLead} />;
     })()}
     {chat.contactFeature && wiz && chat.canManualEnter ? <ManualWiz chat={chat} toast={toast} err={err} refresh={refresh} close={() => setWiz(false)} /> : null}
+    {dt ? <DocStrip dt={dt} onOpen={() => setDocSheet(true)} /> : null}
     {chat.notices.map((n) => <div key={n.id} className="ntc" role="status"><I n="bell" /><span>{noticeText(n.kind, n.actor, n.at, chat)}</span><button className="btn lk sm" type="button" onClick={() => seen(n.id)}>باشه</button></div>)}
     <div className="th" role="log" aria-label="پیام‌ها">{items}<CustomerBotBits chat={chat} toast={toast} where="thread" /><div ref={thRef} /></div>
     <Composer me={me} chat={chat} reply={reply} edit={edit} clear={() => { setReply(null); setEdit(null); }} toast={toast} err={err} refresh={refresh} />
+    {dt && tagMsg ? <DocTagSheet m={tagMsg} chat={chat} dt={dt} toast={toast} onClose={() => setTagMsg(null)} /> : null}
+    {dt && docSheet ? <DocPanelSheet dt={dt} onClose={() => setDocSheet(false)} onJump={jumpToMessage} /> : null}
   </section>;
 }
 
-function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry }: { m: BbMessage; chat: BbChat; me: BbMe; reply?: BbMessage; sel: boolean; toast: (t: string) => void; onClick: () => void; onRetry: () => void }) {
+function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry, under }: { m: BbMessage; chat: BbChat; me: BbMe; reply?: BbMessage; sel: boolean; toast: (t: string) => void; onClick: () => void; onRetry: () => void; under?: React.ReactNode }) {
   const out = m.dir === 'out';
   const mg = out && !!m.author && m.author !== me.name && me.view === 'own';
   const au = out && m.author && (me.view === 'all' || mg) ? m.author : null;
@@ -512,10 +523,11 @@ function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry }: { m: BbMes
   else inner = <span style={{ whiteSpace: 'pre-wrap' }}>{chat.contactFeature && m.text ? <FaPhones text={m.text} /> : m.text}</span>;
   if (m.inlineButtons?.length && !m.deleted) inner = <>{inner}<div className="bc-ikb sr-ikb">{m.inlineButtons.map((b, i) => b.url ? <a key={i} className="bc-ik sr-ik" href={b.url} target="_blank" rel="noreferrer">{b.text}</a> : <span key={i} className="bc-ik sr-ik">{b.text}</span>)}</div></>;
   const st = out && m.status ? STATUS[m.status] : null;
-  return <div className={`msg ${out ? 'out' : 'in'}${m.status === 'failed' ? ' failed' : ''}${sel ? ' sel' : ''}${au ? ' mg' : ''}`} data-st={m.status ?? undefined}>
+  return <div id={`bbm-${m.id}`} className={`msg ${out ? 'out' : 'in'}${m.status === 'failed' ? ' failed' : ''}${sel ? ' sel' : ''}${au ? ' mg' : ''}`} data-st={m.status ?? undefined}>
     <div className={`bb${m.kind === 'sticker' ? ' stkw' : ''}`} onClick={onClick} role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={sel}>
       {au ? <span className="au"><I n="user" />{au}</span> : null}
       {reply ? <span className="rq"><b>{reply.dir === 'in' ? chat.name : 'شما'}</b>{(reply.text ?? 'پیوست').slice(0, 60)}</span> : null}{inner}</div>
+    {under}
     <div className="meta"><span>{bbTime(m.at)}</span>{m.editedAt ? <em className="ed">ویرایش شده</em> : null}
       {m.auto ? <span className="chip mut" data-testid="bb-auto">خودکار</span> : null}
       {st ? <span className={`st ${m.status}`}><I n={st[0]} />{st[1]}</span> : null}

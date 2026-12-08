@@ -99,7 +99,8 @@
     "test:diagnostic-report-resolution": "node scripts/run-bundled-fixture.mjs scripts/diagnostic-report-resolution-fixture.ts",
     "test:bale-contact-sync": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1036-contact-sync-fixture.mjs",
     "test:bale-sign-reminder": "node scripts/run-bale-sign-reminder-test.mjs",
-    "test:site-analytics": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1042-site-analytics-fixture.mjs"
+    "test:site-analytics": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1042-site-analytics-fixture.mjs",
+    "test:bale-doc-tagging": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1049-bale-doc-tagging-fixture.mjs"
   },
   "dependencies": {
     "@google-cloud/storage": "^8.3.0",

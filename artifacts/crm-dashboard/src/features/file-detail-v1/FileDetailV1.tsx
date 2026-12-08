@@ -27,6 +27,8 @@ import { VthStatus, VthTaskCard, VthSupportCard, VthResultForm, useVth, useVthCo
 import { CustomerNameEdit } from '@/features/customer-name-edit/CustomerNameEdit';
 import { cneHistorySentence, cneWhen } from '@/features/customer-name-edit/api';
 import { cneParseHistoryReason } from '@/features/customer-name-edit/CustomerNameEdit';
+import { CatalogChecklist, useChecklist } from '@/features/document-catalog/Checklist'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
+import { useDcMe } from '@/features/document-catalog/api';
 
 type Step = { id: string; label: string; stages: string[] };
 type Tab = 'ov' | 'docs' | 'contract' | 'hist' | 'chat';
@@ -133,6 +135,8 @@ const histLabel = (a: string) => String(historyActionLabel(a)).replace(/\s*\(ش�
 
 export function FileDetailV1(p: Props) {
   const { app, user, appId } = p;
+  const dcMe = useDcMe(); const dcq = useChecklist(appId, !!dcMe.data?.enabled); // t1050: plan checklist (OFF → disabled, never fetched)
+  const hasDc = !!dcMe.data?.enabled && !!dcq.data?.hasPlanSelection && dcq.data.items.length > 0;
   const qc = useQueryClient();
   const [, navigate] = useLocation();
   const diag = useDiagnostics();
@@ -153,7 +157,7 @@ export function FileDetailV1(p: Props) {
   const custDocs: any[] = (app.documents || []).filter((d: any) => d.source !== 'identity_vault' && !['guarantee_check', 'guarantee_promissory'].includes(d.requirement_key || d.requirementKey));
   const idDocs: any[] = app.identityDocuments || [];
   const gens: any[] = app.generatedDocuments || [];
-  const hasDocs = custDocs.length > 0;
+  const hasDocs = custDocs.length > 0 || hasDc;
   const missing = custDocs.filter(d => ['miss', 'bad', 'rej'].includes(docSt(d)));
   const allUploaded = custDocs.length > 0 && missing.length === 0;
   const docStage = app.stage === 'customer_documents_upload';
@@ -365,13 +369,16 @@ export function FileDetailV1(p: Props) {
   };
   const done = custDocs.filter(d => docSt(d) !== 'miss').length + idDocs.filter(d => idSt(d) !== 'miss').length;
   const docsSummary = <section className="card sec" aria-labelledby="fdv1-dsm"><div className="sh"><h3 id="fdv1-dsm"><IdCard {...I} />مدارک</h3><span className="muted">{fd(done)} از {fd(custDocs.length + idDocs.length)} بارگذاری شده</span>
-    <button className="btn lk sm" type="button" onClick={() => go('docs')}>همه‌ی مدارک</button></div><ul className="dl">{custDocs.map(d => docRow(d, false))}</ul></section>;
+    <button className="btn lk sm" type="button" onClick={() => go('docs')}>همه‌ی مدارک</button></div><ul className="dl">{custDocs.map(d => docRow(d, false))}</ul>
+    {hasDc ? (() => { const r = dcq.data!.items.filter(i => i.required); const n = r.filter(i => i.state !== 'missing').length;
+      return <p className="muted" data-testid="fdv1-dc-sum">مدارک طرح: {fd(n)} از {fd(r.length)} مدرک الزامی ثبت شده</p>; })() : null}</section>;
   const docsTab = <>{closed ? <p className="cls" role="status"><Lock {...I} />این پرونده بسته شده است و دیگر نمی‌شود مدرکی به آن اضافه کرد.</p> : null}
     <section className="card sec" aria-labelledby="fdv1-dfl"><div className="sh"><h3 id="fdv1-dfl"><IdCard {...I} />مدارک موردنیاز تسهیلات</h3>
       {!closed && p.canUploadDocs ? <button className="btn gh sm" type="button" onClick={lgxOpen}><Plus {...I} />درخواست مدرک جدید</button> : null}</div>
       <ul className="dl">{custDocs.map(d => docRow(d, false))}</ul></section>
     {idDocs.length ? <section className="card sec" aria-labelledby="fdv1-did"><div className="sh"><div className="sht"><h3 id="fdv1-did"><Shield {...I} />مدارک هویتی</h3><small className="shs">برای همه‌ی پرونده‌های این مشتری</small></div></div>
-      <ul className="dl">{idDocs.map(d => docRow(d, true))}</ul></section> : null}</>;
+      <ul className="dl">{idDocs.map(d => docRow(d, true))}</ul></section> : null}
+    <CatalogChecklist appId={appId} party="borrower" skin="fdv1" /><CatalogChecklist appId={appId} party="guarantor" skin="fdv1" /></>;
 
   const resendBtn = (it: ResendItem, title: string) => {
     const left = leftFor(it);

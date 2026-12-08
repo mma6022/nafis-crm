@@ -64,6 +64,7 @@ const Calls = lazy(() => import('@/pages/Calls'));
 const Consultations = lazy(() => import('@/pages/Consultations'));
 const CallbackRequests = lazy(() => import('@/pages/CallbackRequests'));
 const LoanPlans = lazy(() => import('@/pages/LoanPlans'));
+const DocumentCatalogPage = lazy(() => import('@/features/document-catalog/CatalogPage')); // t1050 (flag.bale_doc_tagging_v1)
 const LoanApplications = lazy(() => import('@/pages/LoanApplications'));
 const LoanApplicationDetail = lazy(() => import('@/pages/LoanApplicationDetail'));
 const Users = lazy(() => import('@/pages/Users'));
@@ -300,6 +301,7 @@ function AppWithRoutes() {
                       <Route path="/consultations"><PermissionRoute permission="consultations.view"><Consultations /></PermissionRoute></Route>
                       <Route path="/callback-requests"><PermissionRoute permission="callbacks.view"><CallbackRequests /></PermissionRoute></Route>
                     <Route path="/loan-plans"><PermissionRoute permission="loan_plans.view"><LoanPlans /></PermissionRoute></Route>
+                    <Route path="/document-catalog"><AdminOnlyRoute><DocumentCatalogPage /></AdminOnlyRoute></Route>
                     <Route path="/loan-applications"><PermissionRoute permission="loan_applications.view"><FilesGate><LoanApplications /></FilesGate></PermissionRoute></Route>
                     <Route path="/loan-applications/:id"><PermissionRoute permission="loan_applications.view"><LoanApplicationDetail /></PermissionRoute></Route>
                     <Route path="/goods-purchases"><PermissionRoute permission="goods_purchases.view"><GoodsPurchases /></PermissionRoute></Route>

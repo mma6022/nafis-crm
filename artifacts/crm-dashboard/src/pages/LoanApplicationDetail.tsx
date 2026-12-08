@@ -80,6 +80,7 @@ import { ChevronLeft as ChevronLeftIcon, User as UserIcon } from 'lucide-react';
 import { CustomerName } from '@/components/customer/CustomerName';
 import { DocUploadError, DocClosedLine, DocMissingChip, docName, docClientCheck, docMaxBytes, docServerError, mb, type DocUpErr } from '@/features/doc-upload/DocUploadError';
 import { SmartFilingButton } from '@/features/smart-filing/SmartFilingButton';
+import { CatalogChecklist } from '@/features/document-catalog/Checklist'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
 
 const STAGE_LABELS: Record<string, string> = {
   funder_initial_approval: 'تصویب مبلغ وام',
@@ -754,6 +755,7 @@ export default function LoanApplicationDetail() {
                   || identityDocs.some((doc: any) => doc.fileAvailable !== true)
                 ))}
               />
+              <CatalogChecklist appId={appId} party="borrower" />
             </>
           )}
 
@@ -767,6 +769,7 @@ export default function LoanApplicationDetail() {
                 canUpload={Boolean(canUpdate && canSalespersonAct && ['guarantor_documents_upload', 'guarantor_documents_review'].includes(app.stage || ''))}
                 canReview={Boolean(canReview && canRegistrarAct && app.stage === 'guarantor_documents_review')}
               />
+              <CatalogChecklist appId={appId} party="guarantor" />
               {(newCaseSequence || !app.approvedAmount) && app.stage === 'guarantor_registration' && <p className="funding-guidance">در این گام فقط اطلاعات ضامن ثبت می‌شود. ارسال مدارک ضامن پس از تصویب مبلغ وام و، در صورت تغییر شرایط قرارداد، امضای قرارداد جدید انجام خواهد شد.</p>}
             </>
           )}

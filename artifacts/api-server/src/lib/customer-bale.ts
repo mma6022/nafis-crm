@@ -5,6 +5,7 @@
 import { execute, executeChanges, queryRow, queryRows } from "./crm-db";
 import { shOnPlanLinked } from "./social-hub";
 import { bcMaySendFromBot } from "./bale-contact";
+import { BDT_CB_NAME_TO_TYPE, bdtTypesOnFile } from "./bale-doc-tagging";
 type BotRow = { id: number; user_id: number; [k: string]: unknown };
 type ChatRow = { id: number; owner_id?: number; customer_id?: number | null; [k: string]: unknown };
 import { LOAN_STAGE_LABELS } from "./manager-work";
@@ -71,6 +72,7 @@ export const CB_TEXTS = {
     `این مشتری از قبل پرونده‌ی باز #${faDigits(id)} با همین طرح دارد. تا لغو یا تکمیل آن، پرونده‌ی تازه با همین طرح ساخته نمی‌شود.`,
   samePlanHead: "طرح انتخاب‌شده الان قابل ثبت نیست.",
   docs: (name: string) => `مدارک را یکی‌یکی و به همین ترتیب بفرستید. الان نوبت «${name}» است.`,
+  docsOnFile: (names: string) => `${names} از قبل در پرونده‌ی شما ثبت شده است؛ لازم نیست دوباره بفرستید.`,
   docsWait: "همه‌ی مدارک این مرحله ارسال شد و برای بررسی رفته است.",
   docsWaitNext: "کارشناس خودتان مدارک را بررسی می‌کند. اگر موردی نیاز به اصلاح داشت، همین‌جا خبر می‌دهیم. زمان مشخصی اعلام نمی‌شود.",
   review: "لطفاً موارد زیر را بررسی و تأیید کنید.",
@@ -660,6 +662,14 @@ function docsOf(f: FilingRow): { name: string; sent: boolean }[] {
 }
 
 export function cbDocList(): string[] { return DEFAULT_DOCS.slice(); }
+/** t1049: identity documents already on the customer (e.g. tagged from a Bale photo) count as sent; flag OFF → list unchanged. */
+export type CbDoc = { name: string; sent: boolean; fromFile?: boolean };
+export function cbSyncFromFile(list: CbDoc[], customerId: number): CbDoc[] {
+  const onFile = bdtTypesOnFile(customerId);
+  if (!onFile.size) return list;
+  for (const d of list) { const t = BDT_CB_NAME_TO_TYPE[d.name]; if (t && !d.sent && onFile.has(t)) { d.sent = true; d.fromFile = true; } }
+  return list;
+}
 
 export function cbOpenTask(kind: string, opts: { chatRow?: number; filingId?: number; applicationId?: number; customerId?: number; ownerId?: number; detail?: string }, at = nowIso()) {
   return execute(
@@ -922,10 +932,11 @@ function filingPrompt(f: FilingRow, customerId: number): CbReply {
   }
   if (f.step <= 4) {
     const docs = docsOf(f);
-    const list = docs.length ? docs : cbDocList().map((name) => ({ name, sent: false }));
-    if (!docs.length) { f.docs_json = JSON.stringify(list); }
+    const list = cbSyncFromFile(docs.length ? docs : cbDocList().map((name) => ({ name, sent: false })), customerId);
+    const synced = JSON.stringify(list); if (synced !== f.docs_json) { f.docs_json = synced; }
     const cur = list.find((d) => !d.sent) ?? list[list.length - 1];
-    return { text: head(4) + CB_TEXTS.docs(cur.name), keyboard: "cb_docs" };
+    const fromFile = list.filter((d) => (d as CbDoc).fromFile).map((d) => d.name);
+    return { text: head(4) + CB_TEXTS.docs(cur.name) + (fromFile.length ? "\n" + CB_TEXTS.docsOnFile(fromFile.join("، ")) : ""), keyboard: "cb_docs" };
   }
   if (f.step === 5) return { text: head(5) + CB_TEXTS.review, keyboard: "cb_back", buttons: [CB_BTNS.confirm, CB_BTNS.cancel] };
   if (f.step === 6 && !f.application_id) return { text: head(6) + CB_TEXTS.feeWait, keyboard: "cb_back", wait: { title: CB_TEXTS.waitFee, next: CB_TEXTS.feeWaitNext }, extras: [CB_TEXTS.feeHint], buttons: [CB_BTNS.expert] };
@@ -1270,7 +1281,7 @@ async function handleFilingInput(ctx: InboundCtx, f: FilingRow, t: string): Prom
 
   if (f.step === 4 && (ctx.hasPhoto || t === CB_BTNS.sendPhoto || t === CB_BTNS.replace)) {
     const docs = docsOf(f);
-    const list = docs.length ? docs : cbDocList().map((name) => ({ name, sent: false }));
+    const list = cbSyncFromFile(docs.length ? docs : cbDocList().map((name) => ({ name, sent: false })), customerId);
     const idx = list.findIndex((d) => !d.sent);
     if (idx >= 0) list[idx].sent = true;
     f.docs_json = JSON.stringify(list);

@@ -26,6 +26,7 @@ import { ErrorState, formatDate, SkeletonPanel } from '@/components/CrmShell';
 import { EmptyState, Modal } from '@/components/DataTools';
 import { CHECK_KIND_LABEL, encodeSide, NO_REQUIREMENTS, requirementsText, sideRequirements, type SideRequirements } from '@/lib/plan-requirements';
 import { BalePlanFileBadge, BalePlanFileBox } from '@/features/bale/BalePlanFilePanel';
+import { PlanDocsBox } from '@/features/document-catalog/PlanDocsBox'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
 import { BwsPlanTermsBox } from '@/features/bale-workspace/PlanTermsBox'; // «فضای کار بله» و (flag.bale_workspace_v1; nothing while OFF)
 import { PlanRateAlerts, PlanRateFacts, planRateKeys } from '@/features/plan-rates/PlanRatePanel';
 import { faPercent, processModeLabel } from '@/lib/plan-list-format';
@@ -292,6 +293,7 @@ function PlanDetail({ plan, loading, onEdit }: { plan: LoanPlan | null; loading:
         </div>;
       }) : <div className="subtle-note">شرطی ثبت نشده است.</div>}</div>
     </section>
+    <PlanDocsBox planId={plan.id} />
     <BalePlanFileBox planId={plan.id} />
   </div>;
 }
