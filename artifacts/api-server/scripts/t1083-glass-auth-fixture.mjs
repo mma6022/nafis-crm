@@ -246,7 +246,8 @@ ok((await call("GET", "/api/auth/glass/status")).json.enabled === true, "ON → 
   for (const f of files) {
     if (!fs.existsSync(f)) continue;
     const t = fs.readFileSync(f, "utf8");
-    assert.ok(!/123456|۱۲۳۴۵۶|09120000000|۰۹۱۲۰۰۰۰۰۰۰/.test(t), `no mockup code/number in ${f}`);
+    // the mockup accepted only the literal code 123456 and treated 09120000000 as «new»; neither may exist as a literal here
+    assert.ok(!/(?<![0-9۰-۹])(?:123456|۱۲۳۴۵۶)(?![0-9۰-۹])|09120000000|۰۹۱۲۰۰۰۰۰۰۰|DEMO_OK|DEMO_NEW/.test(t), `no mockup code/number in ${f}`);
     assert.ok(!/console\.(log|info|debug)\([^)]*code/i.test(t), `no code logging in ${f}`);
   }
   n++;
