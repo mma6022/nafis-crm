@@ -39,9 +39,9 @@
 @media (min-width:1024px){
   /* nothing selected: two columns, no empty context column */
   .app-main .bbt.bw-on .pg.bbpg .bx.np{grid-template-columns:minmax(300px,.92fr) minmax(0,2.75fr)}
-  .app-main .bbt.bw-on .pg.bbpg .bx>.pane.ch{border:2px solid var(--bb-navy);border-inline-start:0}
+  .app-main .bbt.bw-on .pg.bbpg .bx:not(.np)>.pane.ch{border:2px solid var(--bb-navy);border-inline-start:0}
   .app-main .bbt.bw-on .pg.bbpg .bx>.pane.lst{border-inline-end:0;position:relative}
-  .app-main .bbt.bw-on .pg.bbpg .bx>.pane.lst::after{content:"";position:absolute;inset-block:0;inset-inline-end:0;width:2px;background:var(--bb-navy);z-index:1;pointer-events:none}
+  .app-main .bbt.bw-on .pg.bbpg .bx:not(.np)>.pane.lst::after{content:"";position:absolute;inset-block:0;inset-inline-end:0;width:2px;background:var(--bb-navy);z-index:1;pointer-events:none}
   .bbt .cvl .cv-r.sel{position:relative;z-index:2;border-top-color:transparent}
   .bbt .cvl .cv-r.sel+.cv-r{border-top-color:transparent}
   .bbt .cvl .cv-r.sel::before{content:"";position:absolute;inset-block-start:-1px;inset-block-end:0;inset-inline:0;border:2px solid var(--bb-navy);border-inline-end:0;pointer-events:none;z-index:3}
@@ -110,3 +110,26 @@
 }
 /* filters: a longer fade on the edge that still has chips */
 .bbt .bfh-hs::before,.bbt .bfh-hs::after{width:40px}
+
+/* ---- phone: the «۳ ربات ▾» chip sits on the 2nd header line (next to phone + stars) so line 1 has the full name + #badge ---- */
+.bbt .bb-l2{display:contents}
+@media (max-width:1023.98px){
+  .bbt .chh .bb-l2{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap}
+  .bbt .chh .bb-l2 .bws-hd{flex:0 1 auto}
+  .bbt .chh .bb-l2 .bb-bchip{margin-inline-start:0}
+}
+@media (max-width:1023.98px){
+  /* line 2 (phone + stars + «۳ ربات ▾» chip) uses the full header width, below the back button / avatar / ⋮ row */
+  .bbt .chh .t{display:contents}
+  .bbt .pane.ch>.chh{display:grid!important;grid-template-columns:auto auto minmax(0,1fr) auto auto;align-items:center;column-gap:8px;row-gap:2px}
+  .bbt .chh>.bkb{grid-column:1;grid-row:1}
+  .bbt .chh>.ava{grid-column:2;grid-row:1}
+  .bbt .chh .nmr{grid-column:3;grid-row:1;min-width:0}
+  .bbt .chh>.bb-mub-d{grid-column:4;grid-row:1}
+  .bbt .chh>.bfh-hm{grid-column:5;grid-row:1}
+  .bbt .chh .bb-bpop{grid-column:1/-1;grid-row:3}
+  .bbt .chh .bb-l2{grid-column:1/-1;grid-row:2;display:flex;align-items:center;justify-content:center;gap:6px 14px;flex-wrap:nowrap}
+  .bbt .chh .bb-l2 .bws-hd{flex:none}
+}
+/* desktop hint: close the visual gap the Arabic semicolon glyph leaves before itself */
+.bbt .cz .czh .czh-x{margin-inline-start:-0.32em}
