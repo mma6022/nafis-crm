@@ -186,3 +186,11 @@
    goes to the LEFT. minmax(0,1fr) caps the column at the stage's content width, so the card (width:min(100%,456px)) gets
    equal side gutters (16px) on every width. */
 .gauth .stage{grid-template-columns:minmax(0,1fr)}
+
+/* t1084 r2 (Armita): on phones the six code boxes had fixed widths (6×46 + 5×8 = 316px) and overflowed the card's content
+   area on narrow screens (360: row 22px from the screen edge while the phone field sits at 37px; 320: 2px). The row is now a
+   6-column grid that fills the content width, same as the phone field; each box ≤ 52px, gap 8px, height unchanged (60px ≥ 44). */
+@media (max-width:480px){
+.gauth .otp{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;justify-items:center}
+.gauth .ob{width:100%;max-width:52px}
+}
