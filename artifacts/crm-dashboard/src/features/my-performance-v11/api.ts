@@ -69,11 +69,13 @@ export function useMyWorkReport(enabled: boolean, q: { period?: string; from?: s
   if (q.from) p.set('from', q.from);
   if (q.to) p.set('to', q.to);
   const path = `/my-work${p.toString() ? `?${p}` : ''}`;
+  // t1068: «بازهٔ دلخواه» waits for both dates (the API answers 400 without them); a 4xx is never retried.
+  const rangeReady = q.period !== 'custom' || Boolean(q.from && q.to);
   return useQuery({
     queryKey: ['my-work', path],
-    enabled,
+    enabled: enabled && rangeReady,
     queryFn: () => get<MpReport>(path),
-    retry: (n, e) => (e as { status?: number })?.status !== 403 && (e as { status?: number })?.status !== 404 && n < 2,
+    retry: (n, e) => { const st = (e as { status?: number })?.status; return !(st != null && st >= 400 && st < 500) && n < 1; },
     staleTime: 30_000,
   });
 }

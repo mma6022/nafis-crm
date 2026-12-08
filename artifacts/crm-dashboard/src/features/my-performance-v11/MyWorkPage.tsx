@@ -54,7 +54,8 @@ export default function MyWorkPage() {
   const parsed = useMemo(() => paramsFrom(search), [search, location]);
   const me = useMyWorkMe(true);
   const ready = Boolean(me.data?.canView);
-  const report = useMyWorkReport(ready, {
+  // t1068: with v1.2 on, MyWorkV12Page loads its own tab; this v1.1 summary query only added a second ~3 s report on every visit.
+  const report = useMyWorkReport(ready && !me.data?.v12, {
     period: parsed.period,
     from: parsed.period === 'custom' ? parsed.from : undefined,
     to: parsed.period === 'custom' ? parsed.to : undefined,

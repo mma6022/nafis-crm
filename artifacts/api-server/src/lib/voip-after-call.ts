@@ -362,20 +362,21 @@ export function experts() {
 export function resolveEvent(id: number, available: Expert[], lookupCustomer: (phone: string) => { id: number } | null) {
   const event = eventFor(id);
   if (!event || event.completed_at) return;
+  let changed = false; // t1068 perf: re-read the row only when this call wrote to it
   if (event.expert_user_id == null) {
     const extensions = JSON.parse(event.extensions_json) as string[];
     const matches = available.filter(x => extensions.includes(x.extension));
     // Do not guess a single expert for an ambiguous transfer involving several users.
-    if (matches.length === 1) executeChanges(
+    if (matches.length === 1) { executeChanges(
       "UPDATE voip_after_call_events SET expert_user_id=?,expert_name=?,salesperson_id=?,extension=? WHERE id=?",
       [matches[0].id, matches[0].name, matches[0].salesperson_id, matches[0].extension, id],
-    );
+    ); changed = true; }
   }
   if (event.customer_id == null) {
     const customer = lookupCustomer(event.phone);
-    if (customer) executeChanges("UPDATE voip_after_call_events SET customer_id=? WHERE id=?", [customer.id, id]);
+    if (customer) { executeChanges("UPDATE voip_after_call_events SET customer_id=? WHERE id=?", [customer.id, id]); changed = true; }
   }
-  const resolved = eventFor(id)!;
+  const resolved = changed ? eventFor(id)! : event;
   // t861: a failed click-to-call originate never dialed the customer → it is shown with the number but never logged as a call to them.
   const neverDialed = (resolved as AfterCallEvent & { peer_source?: string | null }).peer_source === "click_call";
   if (resolved.customer_id != null && resolved.call_log_id == null && !neverDialed) {
@@ -494,7 +495,10 @@ export function ingestAfterCalls(rows: SimotelCall[], now = new Date()) {
         [row.record?1:0,row.record??null,cdrStatus,new Date(ended).toISOString(),row._id,row._id]);
       if (!change && fastLive) for (const r of queryRows<{id:number}>("SELECT id FROM voip_after_call_events WHERE external_id=? OR recording_provider_id=?",[row._id,row._id])) finLiveLog(r.id,row.disposition);
     }
-    for (const pending of queryRows<{ id: number }>("SELECT id FROM voip_after_call_events WHERE completed_at IS NULL")) {
+    // t1068 perf: skip rows resolveEvent would leave untouched (expert, customer and call log already set, or a
+    // never-dialed click call that already has expert and customer). Live had ~4,150 pending rows re-read every 20 s.
+    for (const pending of queryRows<{ id: number }>(`SELECT id FROM voip_after_call_events WHERE completed_at IS NULL
+      AND NOT (expert_user_id IS NOT NULL AND customer_id IS NOT NULL AND (call_log_id IS NOT NULL OR COALESCE(peer_source,'')='click_call'))`)) {
       resolveEvent(pending.id, available, lookupCustomer);
     }
   });
