@@ -39,7 +39,7 @@ export type BbChat = {
   tags?: Array<{ id: number; label: string; color: string; active?: boolean }>;
   canEditTags?: boolean;
   /** t1068: this viewer's own «علامت خوانده‌نشده» (blue dot); cleared when they open the conversation again. */
-  markedUnread?: boolean;
+  markedUnread?: boolean; markedBy?: string | null; markedAt?: string;
   /** t1068: the same person's conversations in several bots, merged into one entry (newest first). Absent when only one bot. */
   bots?: Array<{ id: number; label: string; unread: number; lastAt: string | null }>;
 };

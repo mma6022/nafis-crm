@@ -115,19 +115,38 @@ try {
     const plain = await call("GET", `/bale-bot/chats/${base.id}`, ADMIN);
     assert.ok(!plain.body.chat.bots && plain.body.messages.every(m => m.src === undefined), "without merged=1 the old single-bot answer is unchanged");
   });
-  await ok("mark unread: per user, counts as unread for that user only, survives the after= poll, cleared by reopening", async () => {
+  await ok("mark unread is SHARED per chat: everyone who sees the chat sees it (with who set it), poll keeps it, anyone opening or «علامت خوانده‌شده» clears it", async () => {
+    const find = async (who) => (await call("GET", "/bale-bot/chats?filter=all", who)).body.chats.find(c => c.bots?.some(b => b.id === shared));
     let r = await call("POST", `/bale-bot/chats/${shared}/mark-unread`, KAZEMI, {}); assert.equal(r.status, 200);
     const mine = (await call("GET", "/bale-bot/chats?filter=unread", KAZEMI)).body.chats.find(c => c.bots?.some(b => b.id === shared));
     assert.ok(mine && mine.markedUnread === true, "in the unread filter with the mark");
-    const other = (await call("GET", "/bale-bot/chats?filter=all", ADMIN)).body.chats.find(c => c.bots?.some(b => b.id === shared));
-    assert.ok(!other.markedUnread, "admin does not see Kazemi's mark");
+    assert.ok(mine.markedBy && typeof mine.markedBy === "string" && mine.markedAt, "carries who marked it and when");
+    const other = await find(ADMIN);
+    assert.ok(other.markedUnread === true && other.markedBy === mine.markedBy, "admin (who can see the chat) sees Kazemi's mark and his name");
+    const cols = queryRows("PRAGMA table_info(bale_bot_chat_marks)").map(c => c.name);
+    assert.ok(cols.includes("chat_row") && cols.includes("marked_by") && cols.includes("marked_at") && !cols.includes("user_id"), "per-chat table: " + cols);
+    const n = queryRows("SELECT 1 FROM bale_bot_chat_marks").length; assert.ok(n >= 1);
     await call("GET", `/bale-bot/chats/${base.id}?merged=1&after=1`, KAZEMI);
-    assert.equal(queryRows("SELECT 1 FROM bale_bot_chat_marks WHERE user_id=8").length, 1, "poll keeps the mark");
-    await call("GET", `/bale-bot/chats/${base.id}?merged=1`, KAZEMI);
-    assert.equal(queryRows("SELECT 1 FROM bale_bot_chat_marks WHERE user_id=8").length, 0, "reopen clears the mark");
+    assert.equal(queryRows("SELECT 1 FROM bale_bot_chat_marks").length, n, "poll keeps the mark");
+    await call("GET", `/bale-bot/chats/${base.id}?merged=1`, ADMIN); // someone ELSE opens it
+    assert.equal(queryRows("SELECT 1 FROM bale_bot_chat_marks").length, 0, "anyone opening the chat clears it for everyone");
+    assert.ok(!(await find(KAZEMI)).markedUnread, "Kazemi no longer sees it");
     r = await call("POST", `/bale-bot/chats/${hasani}/mark-unread`, KAZEMI, {}); assert.equal(r.status, 404, "cannot mark a chat outside scope");
-    r = await call("POST", `/bale-bot/chats/${base.id}/mark-unread`, KAZEMI, {}); r = await call("POST", `/bale-bot/chats/${shared}/mark-read`, KAZEMI, {});
-    assert.equal(r.body.cleared, 1, "«برداشتن علامت» clears the mark on any bot row of the person");
+    await call("POST", `/bale-bot/chats/${base.id}/mark-unread`, KAZEMI, {}); r = await call("POST", `/bale-bot/chats/${shared}/mark-read`, ADMIN, {});
+    assert.ok(r.body.cleared >= 1 && !(await find(KAZEMI)).markedUnread, "«علامت خوانده‌شده» by another viewer clears it on every bot row of the person");
+  });
+  await ok("one source for the counters: /bale-bot/me.unread equals the list's counts.unread, before and after a mark / mark-read", async () => {
+    const same = async (who, label) => {
+      const l = await call("GET", "/bale-bot/chats?filter=all", who), m = await call("GET", "/bale-bot/me", who);
+      assert.equal(m.body.unread, l.body.counts.unread, label + `: bar ${m.body.unread} vs chip ${l.body.counts.unread}`);
+    };
+    for (const [who, name] of [[KAZEMI, "kazemi"], [ADMIN, "admin"]]) await same(who, name);
+    await call("POST", `/bale-bot/chats/${base.id}/mark-unread`, KAZEMI, {}); await same(KAZEMI, "after mark-unread");
+    const before = (await call("GET", "/bale-bot/me", KAZEMI)).body.unread;
+    await call("POST", `/bale-bot/chats/${base.id}/mark-read`, KAZEMI, {}); await same(KAZEMI, "after mark-read");
+    assert.ok((await call("GET", "/bale-bot/me", KAZEMI)).body.unread <= before, "«علامت خوانده‌شده» never raises the count");
+    const mine = (await call("GET", "/bale-bot/chats?filter=all", KAZEMI)).body.chats.find(c => c.bots?.some(b => b.id === base.id));
+    assert.ok(!mine.markedUnread && !(mine.unread > 0), "row is read after mark-read");
   });
   await ok("nothing was queued or sent", () => { assert.equal(queryRow("SELECT COUNT(*) n FROM bale_bot_messages WHERE dir='out'").n, outBefore); });
 } catch (e) { failed++; console.log("not ok - setup ::", e?.stack || e); }

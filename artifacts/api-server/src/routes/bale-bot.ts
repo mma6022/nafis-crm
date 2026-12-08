@@ -6,7 +6,7 @@
  * Manual link search: only the bot owner's own customers. Admin bot setup: admin + sales manager (masked token, never returned).
  */
 import express, { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
-import { perfCacheGetOrSet } from "../lib/perf-poll-cache";
+import { perfCacheGetOrSet, perfCacheInvalidate } from "../lib/perf-poll-cache";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -73,20 +73,35 @@ function chatFor(u: BbUser, id: number): (ChatRow & { owner_id: number }) | unde
 function bbCanSendAs(u: BbUser, c: { owner_id: number; customer_id?: number | null }): boolean {
   return bbView(u) === "all" || c.owner_id === u.id || sharedBotAssignedTo(u, c);
 }
-/** t1068: the viewer's «خوانده‌نشده» marks on rows they can see whose shared unread is 0 (adds to the menu badge). */
-function bbMarkedReadRows(u: BbUser): number {
-  ensureBbMarksSchema();
-  const marks = queryRows<{ chat_row: number }>("SELECT chat_row FROM bale_bot_chat_marks WHERE user_id=?", [u.id]).map(r => Number(r.chat_row));
-  let n = 0;
-  for (const id of marks) {
-    const c = chatFor(u, id); if (!c || c.unread) continue;
-    // counted once per person: skip when another visible bot row of the same person is already unread
-    const cand = bbSiblingCandidates(c); const keys = bbMergeKeys(cand); const k = keys.get(c.id);
-    if (cand.some(r => r.id !== c.id && keys.get(r.id) === k && (chatFor(u, r.id)?.unread ?? 0) > 0)) continue;
-    n++;
-  }
-  return n;
+/** t1068: the viewer's inbox entries (one per person across bots, newest first) in the viewer's scope; `ex` = optional expert filter.
+ * The list counters AND the menu badge both come from here, so they can never disagree. */
+function bbEntries(u: BbUser, ex: number) {
+  const v = bbView(u)!; const extra = bvaOwnerUserIds(u);
+  const w: string[] = []; const p: any[] = [];
+  if (v === "own") {
+    const allowed = [u.id, ...extra];
+    if (ex && allowed.includes(ex)) { w.push("b.user_id=?"); p.push(ex); }
+    else if (u.salesperson_id != null) {
+      w.push(`(b.user_id IN (${allowed.map(() => "?").join(",")}) OR (b.user_id=? AND c.customer_id IS NOT NULL AND EXISTS (SELECT 1 FROM customers cu WHERE cu.id=c.customer_id AND cu.salesperson_id=?)))`);
+      p.push(...allowed, BB_SHARED_BOT_USER_ID, u.salesperson_id);
+    } else { w.push(`b.user_id IN (${allowed.map(() => "?").join(",")})`); p.push(...allowed); }
+  } else if (ex) { w.push("b.user_id=?"); p.push(ex); }
+  const base = w.length ? `WHERE ${w.join(" AND ")}` : "";
+  const rowsAll = queryRows<ChatRow & { owner_id: number }>(`SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id ${base} ORDER BY COALESCE(c.last_at,c.created_at) DESC LIMIT 500`, p);
+  // t1068: one entry per person across bots (lib/bale-inbox-merge.ts); only rows already in this viewer's scope are joined.
+  const marks = bbMarksOf(rowsAll.map(c => c.id));
+  const groups = bbGroupRows(rowsAll, bbMergeKeys(bbAllKeyRows())).map(g => {
+    const newest = g.rows[0];
+    const head = newest.customer_id != null ? newest : (g.rows.find(r => r.customer_id != null) ?? newest);
+    const unread = g.rows.reduce((a, r) => a + (Number(r.unread) || 0), 0);
+    const mk = g.rows.map(r => marks.get(r.id)).filter((m): m is NonNullable<typeof m> => !!m).sort((x, y) => (x.at < y.at ? 1 : -1))[0];
+    const marked = !!mk;
+    return { rows: g.rows, newest, head, unread, marked, mark: mk, linked: g.rows.some(r => r.customer_id != null) };
+  });
+  return { v, extra, rowsAll, groups };
 }
+/** Number of entries that are unread for this viewer (shared unread or the viewer's own mark). */
+function bbUnreadEntries(u: BbUser): number { return bbEntries(u, 0).groups.filter(g => g.unread > 0 || g.marked).length; }
 function customerBrief(cid: number | null) {
   if (!cid) return null;
   const c = queryRow<any>("SELECT c.id,c.name,c.phone,c.status,c.salesperson_id,s.name spn FROM customers c LEFT JOIN salespersons s ON s.id=c.salesperson_id WHERE c.id=?", [cid]);
@@ -305,36 +320,14 @@ export function createBaleBotRouter(): IRouter {
     res.json(perfCacheGetOrSet(`bale-bot-me:${u.id}`, 3_000, () => {
       const v = bbView(u)!;
       const extra = bvaOwnerUserIds(u);
-      const unread = v === "all" ? queryRow<{ n: number }>("SELECT COUNT(*) n FROM bale_bot_chats WHERE unread>0")!.n
-        : queryRow<{ n: number }>(`SELECT COUNT(*) n FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.unread>0 AND b.user_id IN (${[u.id, ...extra].map(() => "?").join(",")})`, [u.id, ...extra])!.n;
-      const marked = bbMarkedReadRows(u); // t1068: the viewer's own «علامت خوانده‌نشده» on conversations that are otherwise read
-      return { enabled: true, view: v, canManage: bbCanManage(u), name: nameOf(u), bot: botView(botOfUser(u.id)), unread: unread + marked, limits: BB_LIMITS, contactFeature: bcFlagOn(), customerBot: customerBotFlagsPayload(), signReminder: srFlagOn(), ...(bwsOn() ? { workspace: true } : {}), ...(bdtOn() ? { docTagging: true } : {}), ...(qrOn() ? { quickReplies: true } : {}), ...(extra.length ? { viewAs: extra } : {}) };
+      const unread = bbUnreadEntries(u); // t1068: same source as the list counter (entries, marks included)
+      return { enabled: true, view: v, canManage: bbCanManage(u), name: nameOf(u), bot: botView(botOfUser(u.id)), unread, limits: BB_LIMITS, contactFeature: bcFlagOn(), customerBot: customerBotFlagsPayload(), signReminder: srFlagOn(), ...(bwsOn() ? { workspace: true } : {}), ...(bdtOn() ? { docTagging: true } : {}), ...(qrOn() ? { quickReplies: true } : {}), ...(extra.length ? { viewAs: extra } : {}) };
     }));
   });
 
   r.get("/bale-bot/chats", (req, res) => {
     const u = U(res); const v = bbView(u)!; const f = String(req.query.filter ?? "all"); const q = String(req.query.q ?? "").trim().slice(0, 60); const ex = num(req.query.expert);
-    const extra = bvaOwnerUserIds(u);
-    const w: string[] = []; const p: any[] = [];
-    if (v === "own") {
-      const allowed = [u.id, ...extra];
-      if (ex && allowed.includes(ex)) { w.push("b.user_id=?"); p.push(ex); }
-      else if (u.salesperson_id != null) {
-        w.push(`(b.user_id IN (${allowed.map(() => "?").join(",")}) OR (b.user_id=? AND c.customer_id IS NOT NULL AND EXISTS (SELECT 1 FROM customers cu WHERE cu.id=c.customer_id AND cu.salesperson_id=?)))`);
-        p.push(...allowed, BB_SHARED_BOT_USER_ID, u.salesperson_id);
-      } else { w.push(`b.user_id IN (${allowed.map(() => "?").join(",")})`); p.push(...allowed); }
-    } else if (ex) { w.push("b.user_id=?"); p.push(ex); }
-    const base = w.length ? `WHERE ${w.join(" AND ")}` : "";
-    const rowsAll = queryRows<ChatRow & { owner_id: number }>(`SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id ${base} ORDER BY COALESCE(c.last_at,c.created_at) DESC LIMIT 500`, p);
-    // t1068: one entry per person across bots (lib/bale-inbox-merge.ts); only rows already in this viewer's scope are joined.
-    const marks = bbMarksOf(u.id, rowsAll.map(c => c.id));
-    const groups = bbGroupRows(rowsAll, bbMergeKeys(bbAllKeyRows())).map(g => {
-      const newest = g.rows[0];
-      const head = newest.customer_id != null ? newest : (g.rows.find(r => r.customer_id != null) ?? newest);
-      const unread = g.rows.reduce((a, r) => a + (Number(r.unread) || 0), 0);
-      const marked = g.rows.some(r => marks.has(r.id));
-      return { rows: g.rows, newest, head, unread, marked, linked: g.rows.some(r => r.customer_id != null) };
-    });
+    const { extra, rowsAll, groups } = bbEntries(u, ex);
     type G = (typeof groups)[number];
     // `all` keeps its old meaning for counters/tags: one row per entry, carrying the entry's unread (marks count as unread for this viewer).
     const all = groups.map(g => ({ ...g.head, unread: g.unread > 0 || g.marked ? Math.max(1, g.unread) : 0 }));
@@ -370,7 +363,7 @@ export function createBaleBotRouter(): IRouter {
     const viewOf = (c: ChatRow & { owner_id: number }, pf: ChatListPrefetch) => {
       const g = gOf.get(c.id)!; const v = chatView(g.head, u, tagMap, pf);
       const n = g.newest;
-      return { ...v, unread: g.unread, ...(g.marked ? { markedUnread: true } : {}),
+      return { ...v, unread: g.unread, ...(g.marked ? { markedUnread: true, markedBy: g.mark?.by != null ? nameOf(bbUser(g.mark.by)) : null, markedAt: g.mark?.at } : {}),
         ...(n.id !== g.head.id ? (() => { const raw = v.customer?.restricted && !v.customer?.phone ? redactPhonesInText(n.last_preview) : n.last_preview; return { lastAt: n.last_at, lastPreview: raw?.trim() === "/start" ? "شروع گفتگو" : raw, lastOut: !!n.last_out }; })() : {}),
         bots: g.rows.length > 1 ? g.rows.map(r => ({ id: r.id, label: labelOf(r), unread: Number(r.unread) || 0, lastAt: r.last_at })) : undefined };
     };
@@ -417,8 +410,9 @@ export function createBaleBotRouter(): IRouter {
     // Shared unread on the chat row, not per-user. A later inbound increments unread again.
     const unreadIds = parts.filter(r => r.unread).map(r => r.id);
     if (unreadIds.length) executeChanges(`UPDATE bale_bot_chats SET unread=0 WHERE id IN (${unreadIds.map(() => "?").join(",")})`, unreadIds);
+    if (unreadIds.length) perfCacheInvalidate("bale-bot-me:");
     // t1068: opening the conversation again (a full load, not the after=/before= polls) clears this viewer's own «خوانده‌نشده» mark.
-    if (!after && !before) bbUnmark(u.id, ids);
+    if (!after && !before) bbUnmark(personRows(c));
     const view = chatView({ ...c, unread: 0 }, u);
     const signReminder = srFlagOn() ? await srChatView(c.id, u) : null;
     const multi = parts.length > 1;
@@ -429,21 +423,31 @@ export function createBaleBotRouter(): IRouter {
       messages: msgs.map(m => ({ ...messageView(m, owner.get(Number(m.chat_row)) ?? c.owner_id, { hidePhone }), ...(multi ? { chatRow: Number(m.chat_row), src: label.get(Number(m.chat_row)) } : {}) })), hasMore });
   });
 
-  /* t1068 «علامت خوانده‌نشده»: the viewer's own reminder on a conversation. Opening it again (or «برداشتن علامت») clears it on every bot row of that person this viewer sees. */
+  /* t1068 «علامت خوانده‌نشده»: a SHARED mark on the conversation (all viewers see it, with who set it). Opening it (by anyone) or «علامت خوانده‌شده» clears it on every bot row of that person. */
+  // The mark belongs to the person's conversation: every bot row of the same person carries it, whoever can see which one.
+  const personRows = (c: { id: number; chat_id: string; customer_id: number | null }) => {
+    const cand = bbSiblingCandidates(c); const keys = bbMergeKeys(cand); const k = keys.get(c.id);
+    return [...new Set([c.id, ...cand.filter(r => keys.get(r.id) === k).map(r => r.id)])];
+  };
   const markRows = (u: BbUser, c: ChatRow & { owner_id: number }) => {
     const cand = bbSiblingCandidates(c); const keys = bbMergeKeys(cand); const k = keys.get(c.id);
     return [...new Set([c.id, ...cand.filter(r => keys.get(r.id) === k && !!chatFor(u, r.id)).map(r => r.id)])];
   };
   r.post("/bale-bot/chats/:id/mark-unread", (req, res) => {
     const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
-    bbMark(u.id, [c.id]); // one mark per entry: the list shows the entry as marked when any of its rows carries one
+    bbMark(u.id, personRows(c)); // shared: everyone who can see this conversation sees the mark; remembers who set it
+    perfCacheInvalidate("bale-bot-me:"); // the menu badge must follow the list at once
     bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: c.customer_id, action: "chat.mark_unread", outcome: "ok", detail: {} });
     res.json({ ok: true });
   });
   r.post("/bale-bot/chats/:id/mark-read", (req, res) => {
     const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
-    const n = bbUnmark(u.id, markRows(u, c));
-    res.json({ ok: true, cleared: n });
+    const ids = markRows(u, c); const n = bbUnmark(personRows(c));
+    // «علامت خوانده‌شده» on an unread row = the same as opening it (reading is shared, t1029): every visible part of the person's conversation is read.
+    const unreadIds = ids.filter(id => (chatFor(u, id)?.unread ?? 0) > 0);
+    if (unreadIds.length) executeChanges(`UPDATE bale_bot_chats SET unread=0 WHERE id IN (${unreadIds.map(() => "?").join(",")})`, unreadIds);
+    perfCacheInvalidate("bale-bot-me:");
+    res.json({ ok: true, cleared: n, read: unreadIds.length });
   });
 
   const writable = (u: BbUser, id: number, res: Response) => {
