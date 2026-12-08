@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 import { getGetAuthSessionQueryKey, getGetCrmSummaryQueryKey, getGetLoanApplicationDashboardStatsQueryKey, useGetAuthSession, useGetCrmSummary, useGetLoanApplicationDashboardStats } from '@workspace/api-client-react';
 import { ErrorState, formatDateTime } from '@/components/CrmShell';
 import { WalletDashboardCard } from '@/features/staff-wallet/WalletDashboardCard';
+import { useGlassOn } from '@/features/glass-ui/api';
+import { glassSubjectFa } from '@/features/glass-ui/activity-subject';
 
 export default function Dashboard() {
   const sessionQuery = useGetAuthSession({ query: { queryKey: getGetAuthSessionQueryKey(), retry: false } });
@@ -15,6 +17,7 @@ export default function Dashboard() {
     query: { queryKey: getGetLoanApplicationDashboardStatsQueryKey(), staleTime: 30_000, enabled: Boolean(canViewLoans) },
   });
   const summary = query.data;
+  const glassOn = useGlassOn(); // t1082 r2: Persian call statuses + date under the title in «آخرین فعالیت‌ها» (glass ON only)
   const loanStats = loanStatsQuery.data;
   const priorityCounts = summary?.priorityCounts ?? [];
   const maxCount = Math.max(...priorityCounts.map((item) => item.count), 1);
@@ -44,7 +47,7 @@ export default function Dashboard() {
         </div>
         <div className="panel">
           <div className="panel-head"><div><h3>آخرین فعالیت‌ها</h3><p>آخرین تماس‌های ثبت شده</p></div><Link href="/customers" className="text-link" data-testid="link-recent-activity">همه مشتریان</Link></div>
-          {summary?.recentActivity?.length ? <div className="activity-list">{summary.recentActivity.slice(0, 5).map((activity) => <div className="activity-item" key={activity.id}><div className="activity-dot"><PhoneCall /></div><div className="activity-content"><strong>{activity.subject || 'تماس با مشتری'}</strong><p title={activity.customerRequest || activity.expertNotes || undefined}>{activity.customerRequest || activity.expertNotes || 'جزئیات تماس ثبت نشده است.'}</p></div><span className="activity-time">{formatDateTime(activity.createdAt)}</span></div>)}</div> : <div className="empty-state"><PhoneCall /><strong>فعالیتی برای نمایش نیست</strong><p>تماس‌های جدید اینجا دیده می‌شوند.</p></div>}
+          {summary?.recentActivity?.length ? <div className="activity-list">{summary.recentActivity.slice(0, 5).map((activity) => <div className="activity-item" key={activity.id}><div className="activity-dot"><PhoneCall /></div><div className="activity-content"><strong>{glassOn ? glassSubjectFa(activity.subject, activity.createdAt) : (activity.subject || 'تماس با مشتری')}</strong><p title={activity.customerRequest || activity.expertNotes || undefined}>{activity.customerRequest || activity.expertNotes || 'جزئیات تماس ثبت نشده است.'}</p></div><span className="activity-time">{formatDateTime(activity.createdAt)}</span></div>)}</div> : <div className="empty-state"><PhoneCall /><strong>فعالیتی برای نمایش نیست</strong><p>تماس‌های جدید اینجا دیده می‌شوند.</p></div>}
         </div>
       </div>
     </>}

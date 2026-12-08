@@ -69,7 +69,7 @@ import { useBottomNavV2 } from '@/features/bottom-nav-v2/api';
 import { BaleIcon } from '@/features/bottom-nav-v2/BaleIcon';
 import { bnv2Slots, bnv2Rest } from '@/features/bottom-nav-v2/layout';
 import { useGlassMe } from '@/features/glass-ui/api';
-import { buildGlassMenu, glassRedirect, MENU_ADMIN_HREF } from '@/features/glass-ui/menu-tree';
+import { buildGlassMenu, glassRedirect, registrarMenu, MENU_ADMIN_HREF } from '@/features/glass-ui/menu-tree';
 import { GlassNav } from '@/features/glass-ui/GlassNav';
 import '@/features/bottom-nav-v2/bottom-nav-v2.css';
 import { SalesShellNav, useDockHeight, useSsOverlay, type SsItem, type SsGroup } from '@/features/sales-shell/SalesShellNav';
@@ -399,7 +399,9 @@ export function CrmShell({ children }: { children: ReactNode }) {
   // t1082 «ظاهر شیشه‌ای» (flag.crm_glass_ui_v1, OFF by default → glassMe.enabled false → everything below is skipped and the old UI renders).
   // Display only, AFTER the permission filter above: buildGlassMenu can only drop / re-order / re-group / re-label navItems.
   const glassRoleLabels: Record<string, string> = Object.fromEntries((roleLayout?.main ?? []).flatMap((m) => (m.kind === 'link' ? [[m.item.href, m.item.label] as [string, string]] : [])));
-  const glassGroups = glassOn ? buildGlassMenu([...navItems, ...(glassMe?.menuAdmin ? [{ href: MENU_ADMIN_HREF, label: 'مدیریت منوها', icon: SlidersHorizontal } as NavItem] : [])], glassMe?.menu, glassRoleLabels) : [];
+  const glassGroups = glassOn ? buildGlassMenu([...navItems, ...(glassMe?.menuAdmin ? [{ href: MENU_ADMIN_HREF, label: 'مدیریت منوها', icon: SlidersHorizontal } as NavItem] : [])], registrarMenu(glassMe?.menu, user?.role === 'registrar', navItems.map((i) => i.href)), glassRoleLabels) : [];
+  // t1082 r2: phone tab bar = the bottom-nav-v2 phone tabs per role (admin: امروز · دستور پرداخت · پرونده‌ها · ربات بله; expert: امروز · دستور پرداخت · پرونده‌ها), display only. Editing them is phase 2.
+  const glassPhoneTabs: string[][] | undefined = glassOn ? (() => { const sl = bnv2Slots({ flagOn: true, role: user?.role ?? null, visible: navItems.map((i) => i.href), hasOwnBaleInbox: Boolean(bbMe?.enabled && (bbMe.view === 'own' || bbMe.view === 'all')) }); return sl.tabs.map((h) => (h === '/' || h === '/today' ? ['/today', '/'] : [h])); })() : undefined;
   useEffect(() => {
     if (!glassFlag) return;
     if (location.startsWith('/messengers') && bbMe === undefined) return; // wait for the Bale answer before choosing /bale-bot or /
@@ -425,6 +427,9 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const shPage = location.startsWith('/social-hub');
   const [asSideSlot, setAsSideSlot] = useState<HTMLDivElement | null>(null);
   const [asTopSlot, setAsTopSlot] = useState<HTMLDivElement | null>(null);
+  const [chatTopSlot, setChatTopSlot] = useState<HTMLDivElement | null>(null); // t1082 r3
+  const [asSheetSlot, setAsSheetSlot] = useState<HTMLDivElement | null>(null); // t1082 r3: phone «بیشتر» sheet
+  const [chatSheetSlot, setChatSheetSlot] = useState<HTMLDivElement | null>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -647,7 +652,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   <span className="account-menu-role">{user?.roleName || 'کاربر'}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <ThemeSwitcher userId={user?.id} />
+                {glassOn ? null : <ThemeSwitcher userId={user?.id} />}{/* t1082 r2: under glass the only theme control is the one in the glass avatar menu */}
                 <DropdownMenuItem onSelect={() => setProfileOpen(true)} disabled={logoutMutation.isPending} data-testid="button-open-profile" className="account-menu-item">
                   <Pencil size={16} /> ویرایش کاربر
                 </DropdownMenuItem>
@@ -699,10 +704,14 @@ export function CrmShell({ children }: { children: ReactNode }) {
     <DarkThemeBoot userId={user?.id} />
     <div className={`app-shell${glassOn ? ' glass-ui' : ''}`} data-glass={glassOn ? 'on' : undefined}>
       {glassOn ? (
-        <GlassNav groups={glassGroups} location={location} isActive={isNavItemActive} renderLink={renderNavLink} phone={phone}
+        <GlassNav groups={glassGroups} location={location} isActive={isNavItemActive} renderLink={renderNavLink} phone={phone} phoneTabs={glassPhoneTabs}
           user={user ? { id: user.id, name: user.fullName || user.username || 'کاربر', roleName: user.roleName || 'کاربر' } : null} menuAdmin={Boolean(glassMe?.menuAdmin)}
           onProfile={() => setProfileOpen(true)} onLogout={() => logoutMutation.mutate()} logoutPending={logoutMutation.isPending} logoUrl={nafissLogoUrl}
-          extra={<div className="nas-slot nas-slot-side" ref={setAsSideSlot} />} />
+          extra={<div className="nas-slot nas-slot-side" ref={setAsSideSlot} />}
+          sheetExtra={<div className="gl-sheet-tools" data-testid="glass-sheet-tools">
+            <div className="gl-sheet-tool"><div className="nas-slot nas-slot-sheet" ref={setAsSheetSlot} /><span>دستیار</span></div>
+            <div className="gl-sheet-tool"><div className="gl-chat-slot" ref={setChatSheetSlot} /><span>گفتگو</span></div>
+          </div>} />
       ) : <aside className="app-sidebar">
         <div className="brand-lockup">
           <img src={nafissLogoUrl} alt="گروه مالی نفیس" />
@@ -759,6 +768,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
             <div className="nas-slot nas-slot-top" ref={setAsTopSlot} />
             <PageAccessButton location={location} enabled={isAdminUser} />
             <NotificationBell user={user} />
+            {glassOn ? <div className="gl-chat-slot" ref={setChatTopSlot} /> : null}{/* t1082 r3: chat launcher, right next to «صندوق» */}
             {user?.role === 'admin' || user?.permissions?.includes('reminders.manage') ? <button type="button" className="icon-button" aria-label="ثبت یادآور" title="ثبت یادآور" onClick={headerReminder.open} data-testid="button-header-reminder"><Bell size={20} /></button> : null}
             <DropdownMenu dir="rtl">
               <DropdownMenuTrigger asChild>
@@ -772,7 +782,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   <span className="account-menu-role">{user?.roleName || 'کاربر'}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <ThemeSwitcher userId={user?.id} />
+                {glassOn ? null : <ThemeSwitcher userId={user?.id} />}{/* t1082 r2: under glass the only theme control is the one in the glass avatar menu */}
                 <DropdownMenuItem onSelect={() => setProfileOpen(true)} disabled={logoutMutation.isPending} data-testid="button-open-profile" className="account-menu-item">
                   <Pencil size={16} /> ویرایش کاربر
                 </DropdownMenuItem>
@@ -786,9 +796,9 @@ export function CrmShell({ children }: { children: ReactNode }) {
         </header>
         <DiagnosticPageBoundary key={pageKey(location)}>{elPending ? <div className="el-page" role="status" aria-busy="true" data-testid="el-pending" /> : sfMyCustomers ?? (elLocked && !elPageAllowed(elMe, location)) ? (sfMyCustomers ?? <LockdownNotice />) : cqRestricted && !cqAllowed(location) ? <div className="cq-page" data-testid="cq-restricted-guard"><div className="cq-restricted" role="alert"><b>پنل محدود شد</b> · {faNum(cqCfg?.restriction?.overdue ?? 0)} یادآور عقب‌افتاده داری. تا وقتی به {faNum(cqCfg?.restriction?.threshold ?? 0)} یا کمتر برسد فقط یادآورهای عقب‌افتاده باز است.</div><Link className="btn btn-primary" href={dpOnForMe ? '/today' : '/my-queue'}>{dpOnForMe ? 'رفتن به کارهای امروز' : 'رفتن به صف تماس من'}</Link></div> : children}</DiagnosticPageBoundary>
       </main>
-      {user && (canChat || canTeam) && !onChatPage ? <FloatingChat key={phone ? 'phone' : 'wide'} bottomOffset={phone ? 84 : 20} actor={`staff:${user.id}`} items={[...(canChat ? [{ href: '/chat', label: 'گفتگو با مشتریان', count: unread.data?.count ?? 0 }] : []), ...(canTeam ? [{ href: '/internal-chat', label: 'گفتگوی داخلی', count: team.data?.unreadCount ?? 0 }] : [])]} /> : null}
+      {user && (canChat || canTeam) && !onChatPage ? <FloatingChat key={phone ? 'phone' : 'wide'} bottomOffset={phone ? 84 : 20} slot={glassOn ? (phone ? chatSheetSlot : chatTopSlot) : undefined} actor={`staff:${user.id}`} items={[...(canChat ? [{ href: '/chat', label: 'گفتگو با مشتریان', count: unread.data?.count ?? 0 }] : []), ...(canTeam ? [{ href: '/internal-chat', label: 'گفتگوی داخلی', count: team.data?.unreadCount ?? 0 }] : [])]} /> : null}
       {/* «دستیار هوشمند» (HANDOFF §1): avatars portal into the sidebar-bottom slot (desktop) or the top-bar slot next to the bell (phone); renders nothing unless the server lists an assistant for this user. */}
-      {user ? <AssistantDock user={user as { id: number; role?: string | null; salespersonId?: number | null }} phone={phone} slot={phone ? asTopSlot : asSideSlot} bottomOffset={(phone ? 84 : 20) + 66} /> : null}
+      {user ? <AssistantDock user={user as { id: number; role?: string | null; salespersonId?: number | null }} phone={phone} slot={glassOn ? (phone ? asSheetSlot : asSideSlot) : undefined} bottomOffset={(phone ? 84 : 20) + 66} /> : null}
       {profileOpen && user ? <ProfileModal user={user} onClose={() => setProfileOpen(false)} /> : null}
       {headerReminder.node}
       {sf.openLists ? <SfSearchHost /> : null}

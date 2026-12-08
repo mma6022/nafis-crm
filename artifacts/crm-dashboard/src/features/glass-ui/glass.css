@@ -178,3 +178,90 @@ html[data-theme='dark'] .gl-tabs { background: rgba(13,18,36,.72); border-color:
   .glass-ui .csx-table .csx-tact .csx-ract svg { width: 19px; height: 19px; }
   .glass-ui .csx-table .csx-tact .xtra .csx-ib.txt { padding: 0 6px; }
 }
+
+/* ===== t1082 Armita review r2 (glass ON only — every rule is scoped to .glass-ui / .gl-*) ===== */
+
+/* r2-4: one badge per sidebar item. When an item already has its own count (.side-badge), the site-notification count
+ * (.sn-nav-badge) is not repeated next to it. Items with only the notification count keep it. */
+.glass-ui :is(.gl-side, .gl-sheet, .gl-flyout, .gl-tabs) .side-link:has(> .side-badge) > .sn-nav-badge { display: none; }
+
+/* ===== r3 (Armita): no floating buttons under glass =====
+ * «گزارش خطا» floating button is removed (the bug icon in the top bar already opens it); the assistant docks in a fixed slot at the
+ * bottom of the glass sidebar above the user card (top bar on phone); chat moves into the top bar next to «صندوق». */
+body:has(.glass-ui) .diag-floating { display: none !important; }
+body:has(.glass-ui) .ic-launch:not(.ic-launch-top) { display: none !important; }
+
+/* Assistant slot in the glass sidebar */
+.glass-ui .gl-side > .nas-slot-side { width: 100%; padding: 8px 0 0; border-top: 1px solid rgba(255,255,255,.08); }
+.glass-ui .gl-side .nas-slotted.side .nas-avs { gap: 4px; }
+.glass-ui .gl-side .nas-slotted.side .nas-fav { min-height: 56px; background: rgba(255,255,255,.06); color: var(--gl-side-text); cursor: pointer; }
+.glass-ui .gl-side .nas-slotted.side .nas-fav:hover { background: rgba(255,255,255,.12); }
+.glass-ui .gl-side .nas-slotted.side .nas-fav .nmt { color: var(--gl-side-text); font-size: 13px; }
+.glass-ui .gl-side.rail > .nas-slot-side { padding: 8px 0 0; }
+.glass-ui .gl-side.rail .nas-slotted.side .nas-fav { flex-direction: column; justify-content: center; min-height: 52px; padding: 4px; background: none; }
+.glass-ui .gl-side.rail .nas-slotted.side .nas-fav .nmt { display: none; }
+.glass-ui .gl-side.rail .nas-slotted.side .nas-fav .dt { bottom: 2px; right: 10px; }
+
+/* Chat in the top bar, next to «صندوق» */
+.gl-chat-slot { display: contents; }
+.gl-chat-slot:empty { display: none; }
+.ic-launch.ic-launch-top { position: relative; top: auto; left: auto; z-index: auto; touch-action: auto; display: inline-flex; }
+.ic-launch-top .ic-top-btn { position: relative; }
+.ic-launch-top .ic-top-btn b { position: absolute; top: -4px; inset-inline-end: -4px; background: #bc9252; color: var(--nf-ink,#172950); border-radius: 10px; min-width: 20px; padding: 1px 5px; font-size: 11px; line-height: 18px; text-align: center; }
+.ic-launch-top .ic-menu.ic-menu-top { position: absolute; top: calc(100% + 8px); left: 0; right: auto; z-index: 60; }
+
+/* r2-2: «آخرین فعالیت‌ها» — the date moves under the title/details so it no longer overlaps the title. */
+.glass-ui .activity-item { display: grid; grid-template-columns: 29px minmax(0, 1fr); column-gap: 12px; row-gap: 3px; align-items: start; }
+.glass-ui .activity-dot { grid-column: 1; grid-row: 1 / span 2; }
+.glass-ui .activity-content { grid-column: 2; grid-row: 1; }
+.glass-ui .activity-time { grid-column: 2; grid-row: 2; margin: 0; justify-self: start; white-space: normal; }
+
+/* r2-6: phone tab labels are never cut with «…» (e.g. «دستور پرداخت» at 360–390): the label may wrap onto two lines. */
+.glass-ui .gl-tabs .side-link > span, .glass-ui .gl-tabs .gl-tab-more > span { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.15; text-align: center; font-size: 11px; }
+
+/* r2 design default: one theme control (روشن / تیره / مطابق سیستم) inside the glass avatar menu / «بیشتر» sheet. */
+.gl-theme { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px 8px; }
+.gl-theme-title { font-size: 12.5px; font-weight: 700; color: var(--gl-side-muted); }
+.gl-theme-seg { display: flex; gap: 4px; padding: 3px; border-radius: 12px; background: rgba(255,255,255,.07); }
+.gl-theme-opt { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 36px; padding: 0 6px; border: 0; border-radius: 9px; background: transparent; color: var(--gl-side-muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.gl-theme-opt.on { background: rgba(255,255,255,.16); color: #fff; box-shadow: inset 0 0 0 1px rgba(242,184,75,.45); }
+.gl-theme-opt:focus-visible { outline: 2px solid #F2B84B; outline-offset: 1px; }
+.gl-sheet-account .gl-theme { flex: 1 1 100%; padding-inline: 0; }
+
+/* r2 optional: the top-bar date chip looks the same (a soft pill) in the light and dark top bars. */
+.glass-ui .app-main > .topbar .ss-date { background: rgba(18,27,63,.06); color: #3E4A70; }
+html[data-theme='dark'] .glass-ui .app-main > .topbar .ss-date { background: rgba(255,255,255,.08); color: #C3CBE4; }
+
+/* r3 phone: assistant + chat live in the «بیشتر» sheet (the 390 top bar has no room for two more buttons) */
+.gl-sheet-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.gl-sheet-tool { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 12px; border-radius: 16px; background: rgba(255,255,255,.06); color: var(--gl-side-text); font-size: 14px; font-weight: 700; }
+.gl-sheet-tool .nas-slot-sheet { display: flex; align-items: center; }
+.gl-sheet-tool .nas-slot-sheet:empty { display: none; }
+.gl-sheet-tools .nas-slotted.top .nas-fav { width: 44px; height: 44px; }
+.gl-sheet-tools .ic-launch.ic-launch-top .ic-top-btn { width: 44px; height: 44px; }
+/* the old rule hides floating launchers while a drawer/overlay is open; the docked top-bar / sheet chat button is not floating */
+body:has(.glass-ui) .ic-launch.ic-launch-top { visibility: visible !important; pointer-events: auto !important; }
+
+/* ===== r4 (Armita) ===== */
+/* r4-1: dark theme — the inline «کارشناس فروش» select in the customers table took --nf-ink (#0B1450 navy) on the dark row
+ * (contrast 1.08:1). Primary text #E8ECF8 → 13.4:1 (disabled, opacity .7 → 7.3:1). */
+html[data-theme='dark'] .csx-table select.csx-isel[data-testid^='select-inline-salesperson'] { color: #E8ECF8; }
+html[data-theme='dark'] .csx-table select.csx-isel[data-testid^='select-inline-salesperson'] option { color: #E8ECF8; background-color: #1C2232; }
+
+/* r4 optional: dark theme — «اولویت ۱» select: dim green tint (~18%) with light text instead of the bright light-green fill. */
+html[data-theme='dark'] .csx-table select.csx-isel[data-testid^='select-inline-priority'][data-p='1'] { background-color: rgba(34, 197, 94, .18) !important; color: #D9FBE3; }
+html[data-theme='dark'] .csx-table select.csx-isel[data-testid^='select-inline-priority'][data-p='1'] option { color: #E8ECF8; background-color: #1C2232; }
+
+/* r4 optional: glass sidebar — fade at the bottom of the scrollable menu so a cut-off group («مدیریت») reads as «more below».
+ * Mask on the scroll container (its background is transparent, so only the items fade). Scroll-driven: the fade is gone once the
+ * list is scrolled to its end. Browsers without scroll-driven animations show no fade. */
+@property --gl-fade-stop { syntax: "<percentage>"; inherits: false; initial-value: 100%; }
+@supports (animation-timeline: scroll()) {
+  .glass-ui .gl-side > .gl-nav, .glass-ui .gl-side > .gl-rail {
+    --gl-fade-stop: 86%;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 var(--gl-fade-stop), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0, #000 var(--gl-fade-stop), transparent 100%);
+    animation: gl-fade-out linear both; animation-timeline: scroll(self block); animation-range: calc(100% - 28px) 100%;
+  }
+  @keyframes gl-fade-out { to { --gl-fade-stop: 100%; } }
+}

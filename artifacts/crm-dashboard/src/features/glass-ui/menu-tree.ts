@@ -80,3 +80,18 @@ export function glassRedirect(path: string, search: string, canSee: (href: strin
 /** Group of the current page (the only group open by default). */
 export const activeGroupOf = <T extends { href: string }>(groups: GlassGroup<T>[], isActive: (href: string) => boolean) =>
   groups.find((g) => g.items.some((i) => isActive(i.href)))?.id ?? null;
+
+/**
+ * r3 (Armita) — registrar default under glass = the expert menu + «ثبت هوشمند» + «قراردادها». DISPLAY ONLY:
+ * the server files registrar under the «expert» menu role, so a saved «مدیریت منوها» layout that hides one of these for experts
+ * would hide it for registrars too. For a registrar only, those two are taken out of that hide list — and only if the item is in
+ * `visible`, i.e. the registrar already passed the permission filter. This never grants access.
+ */
+export const REGISTRAR_EXTRA_HREFS = ['/smart-filing', '/contracts'];
+export function registrarMenu<M extends UserMenu>(menu: M | null | undefined, isRegistrar: boolean, visibleHrefs: string[]): M | null | undefined {
+  if (!menu || !isRegistrar) return menu;
+  const vis = new Set(visibleHrefs);
+  const keep = new Set(REGISTRAR_EXTRA_HREFS.filter((h) => vis.has(h)));
+  if (!menu.hide?.some((h) => keep.has(h))) return menu;
+  return { ...menu, hide: menu.hide.filter((h) => !keep.has(h)) };
+}

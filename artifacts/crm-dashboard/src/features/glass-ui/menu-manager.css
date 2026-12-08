@@ -58,3 +58,7 @@ html[data-theme='dark'] .mm-chip-blue { color: #8EB8FF; background: rgba(142,184
 .mm-confirm-text { line-height: 1.9; }
 @media (max-width: 1100px) { .mm-row { flex-wrap: wrap; } .mm-irow { padding-inline-start: 8px; } }
 @media (max-width: 640px) { .mm-mgrid { grid-template-columns: 1fr; } }
+
+/* r2 optional: unselected role chips are faded outlined pills; selected ones stay solid. */
+.mm-role:not(.on) { opacity: .6; border-style: dashed; background: transparent; }
+.mm-role:not(.on):hover:not(:disabled), .mm-role:not(.on):focus-visible { opacity: 1; }
