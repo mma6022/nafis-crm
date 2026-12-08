@@ -748,7 +748,7 @@ function BoardColumn({ column, color, filters, tagLabels, onReview, onCall, onCo
     </div>
     <div className="board-col-cards" onScroll={onScroll} data-testid={`board-scroll-${column.value}`}>
       {query.isLoading ? <div className="board-loading">در حال بارگذاری…</div> : query.isError ? <button className="btn btn-ghost" onClick={() => query.refetch()}>تلاش دوباره</button> : customers.length ? customers.map((customer) => (
-         <div key={customer.id} className={`board-card ${customer.pendingRepeatRequestCount > 0 ? 'repeat-highlight' : ''}`} style={{ backgroundColor: color }} draggable onDragStart={(event) => event.dataTransfer.setData('customerId', String(customer.id))} data-testid={`board-card-${customer.id}`}>
+         <div key={customer.id} className={`board-card ${customer.pendingRepeatRequestCount > 0 ? 'repeat-highlight' : ''}`} style={{ backgroundColor: color, ['--board-tint' as string]: color }} draggable onDragStart={(event) => event.dataTransfer.setData('customerId', String(customer.id))} data-testid={`board-card-${customer.id}`}>
           <div className="board-card-name">
             <Link href={`/customers/${customer.id}`} className="board-customer-link">
               <span className="board-customer-name">{customer.name}</span><KazemiSourceChip source={kazemiSourceOf(customer)} testId={`board-chip-kazemi-source-${customer.id}`} />{(customer as { portalOrigin?: boolean }).portalOrigin ? <span className="tag-portal" data-testid="tag-portal-origin" style={{ marginInlineStart: 6, fontSize: 10, padding: '1px 7px', borderRadius: 9, background: '#f3ecdb', color: '#7a5a1f', fontWeight: 700 }}>پنل مشتریان</span> : null}

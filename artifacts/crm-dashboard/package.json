@@ -9,6 +9,8 @@
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:releases-model": "node --experimental-strip-types scripts/releases-model-fixture.mjs",
+    "test:t1069-dark-theme": "node --experimental-strip-types scripts/t1069-dark-theme-fixture.mjs",
+    "gen:dark-theme": "node scripts/gen-dark-theme.mjs",
     "test:site-analytics-ui": "node scripts/t1042-site-analytics-ui-fixture.mjs",
     "test:wizard-flow": "node scripts/create-wizard-flow-fixture.mjs",
     "test:loan-document-review": "node scripts/loan-document-review-fixture.mjs",

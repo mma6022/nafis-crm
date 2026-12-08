@@ -75,6 +75,7 @@ import { useSf480 } from '@/features/sales-fixes/api';
 import { MyCustomersPage } from '@/features/sales-fixes/MyCustomers';
 import { SfSearchButton, SfSearchHost } from '@/features/sales-fixes/SearchOverlay';
 import { useSiteNotifications } from '@/site-notifications/NotificationBell';
+import { DarkThemeBoot, ThemeSwitcher } from '@/theme/DarkThemeBoot';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuItem } from './ui/dropdown-menu';
 import { useTabState } from '@/lib/tab-coordinator';
 
@@ -574,6 +575,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   if (panelMode) return (
     <DiagnosticsProvider actorId={user?.id ?? 'anon'} isAdmin={user?.role === 'admin'}>
     <NotificationProvider user={user}>
+    <DarkThemeBoot userId={user?.id} />
     <main className="app-main hx-panel-main" data-testid="hx-panel-main">
       <DiagnosticPageBoundary key={pageKey(location)}>{elPending ? <div className="el-page" role="status" aria-busy="true" data-testid="el-pending" /> : elLocked && !elPageAllowed(elMe, location) ? <LockdownNotice /> : cqRestricted && !cqAllowed(location) ? <div className="cq-page" data-testid="cq-restricted-guard"><div className="cq-restricted" role="alert"><b>پنل محدود شد</b> · تا وقتی یادآورهای عقب‌افتاده کم نشود این پرونده باز نمی‌شود.</div></div> : children}</DiagnosticPageBoundary>
     </main>
@@ -594,6 +596,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     return (
     <DiagnosticsProvider actorId={user?.id ?? 'anon'} isAdmin={user?.role === 'admin'}>
     <NotificationProvider user={user}>
+    <DarkThemeBoot userId={user?.id} />
     <PlanAdvisorHost>
     <div className={`app-shell ssv2${bnv2 ? ' bnv2' : ''}`} data-testid="ss-shell" data-bnv2={bnv2 ? 'on' : 'off'}>
       <SsMain setMainEl={setMainEl} mainEl={mainEl} stickyTop={stickyTop}>
@@ -625,6 +628,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   <span className="account-menu-role">{user?.roleName || 'کاربر'}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
+                <ThemeSwitcher userId={user?.id} />
                 <DropdownMenuItem onSelect={() => setProfileOpen(true)} disabled={logoutMutation.isPending} data-testid="button-open-profile" className="account-menu-item">
                   <Pencil size={16} /> ویرایش کاربر
                 </DropdownMenuItem>
@@ -673,6 +677,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   return (
     <DiagnosticsProvider actorId={user?.id ?? 'anon'} isAdmin={user?.role === 'admin'}>
     <NotificationProvider user={user}>
+    <DarkThemeBoot userId={user?.id} />
     <div className="app-shell">
       <aside className="app-sidebar">
         <div className="brand-lockup">
@@ -743,6 +748,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   <span className="account-menu-role">{user?.roleName || 'کاربر'}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
+                <ThemeSwitcher userId={user?.id} />
                 <DropdownMenuItem onSelect={() => setProfileOpen(true)} disabled={logoutMutation.isPending} data-testid="button-open-profile" className="account-menu-item">
                   <Pencil size={16} /> ویرایش کاربر
                 </DropdownMenuItem>
