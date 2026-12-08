@@ -86,12 +86,12 @@ export function GlassAuth() {
 
             <div className="step" data-ga="stepOtp">
               <h1 className="ttl" data-ga="otpTitle">تأیید شماره موبایل</h1>
-              <p className="sub" data-ga="otpSub">کد ۶ رقمی به <b data-ga="phoneShown" className="num" /> پیامک شد. با وارد کردن رقم آخر، خودکار تأیید می‌شود.</p>
+              <p className="sub" data-ga="otpSub">کد ۶ رقمی به <b data-ga="phoneShown" className="num" /> پیامک شد. <span data-ga="autoHint">با وارد کردن رقم آخر، خودکار تأیید می‌شود.</span></p>
               <div className="otp-wrap" data-ga="otpWrap">
                 <div className="otp" data-ga="otp" dir="ltr" role="group" aria-label="کد تأیید ۶ رقمی" />
                 <div className="vpill" data-ga="vpill" aria-hidden="true"><span className="spin" /><Check /></div>
               </div>
-              <p className="msg" data-ga="otpMsg" role="alert" />
+              <p className="msg" data-ga="otpMsg" role="alert"><span data-ga="otpMsgText" /><span data-ga="tooManyMsg" hidden>تلاش‌های زیاد؛ ارسال دوباره تا <b className="num" data-ga="cdMany">۰:۵۹</b></span></p>
               <div className="foot">
                 <span className="resend"><span data-ga="resendLead">کد را دریافت نکردید؟ </span><span data-ga="resendTxt"><span data-ga="resendPrefix">ارسال دوباره تا </span><b className="num" data-ga="cd">۰:۵۹</b></span><button type="button" className="link" data-ga="resendBtn" hidden>ارسال دوباره</button></span>
                 <button type="button" className="link edit" data-ga="editPhone"><I n="edit" />ویرایش شماره</button>

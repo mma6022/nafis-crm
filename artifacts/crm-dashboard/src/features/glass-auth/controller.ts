@@ -9,7 +9,6 @@ const FA = '۰۱۲۳۴۵۶۷۸۹';
 const fa = (s: string | number) => String(s).replace(/\d/g, (d) => FA[Number(d)]);
 const en = (s: string) => s.replace(/[۰-۹]/g, (d) => String(FA.indexOf(d))).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 const digits = (s: string) => en(s).replace(/\D/g, '');
-const LOCK_FA = 'تعداد تلاش‌ها بیش از حد مجاز است؛ بعداً دوباره کد دریافت کنید.';
 const NET_FA = 'ارتباط با سرور برقرار نشد؛ دوباره تلاش کنید.';
 
 type Json = Record<string, unknown> & { message?: string; error?: string };
@@ -60,7 +59,7 @@ export function mountGlassAuth(root: HTMLElement): () => void {
   on(window, 'resize', fit);
   document.fonts?.ready.then(fit).catch(() => undefined);
 
-  const msg = (k: string, t: string) => { const m = $(k); m.textContent = t; m.classList.toggle('show', !!t); };
+  const msg = (k: string, t: string) => { const m = k === 'otpMsg' ? $('otpMsgText') : $(k); m.textContent = t; $(k).classList.toggle('show', !!t); };
   const busyBtn = (k: string, b: boolean) => { const el = $<HTMLButtonElement>(k); el.disabled = b; el.setAttribute('aria-busy', String(b)); };
   const go = (url: string) => { card.classList.add('leaving'); later(() => window.location.assign(`${base()}${url}`), T.leave); };
 
@@ -172,27 +171,65 @@ export function mountGlassAuth(root: HTMLElement): () => void {
 
   function gotoOtp() {
     $('phoneShown').textContent = fa(phoneVal);
+    if (blockHold) leaveTooMany();
     locked = false; clearBoxes(); clearBad(); resetMerge();
     showStep(sOtp);
-    later(() => boxes[0].focus(), T.step);
     startCountdown(pendingResend ?? { secs: RESEND_SEC, tooMany: false });
+    if (!blockHold) later(() => { if (!blockHold) boxes[0].focus(); }, T.step);
   }
   on($('editPhone'), 'click', () => { if (busy) return; stopCountdown(); showStep(sPhone); later(() => phone.focus(), T.step); });
 
   /* ---- ارسال دوباره (۶۰ ثانیه، مطابق سرور) ---- */
-  /* t1083 r2: the countdown runs to the server's own deadline (resend_in). Normal: «ارسال دوباره تا ۰:۵۹».
-     Cooldown / lockout (too_many): «تلاش‌های زیاد؛ ارسال دوباره تا ۰:۴۵». The button only appears when it reaches 0. */
-  let tooMany = false;
+  /* t1083 r2: the countdown runs to the server's own deadline (resend_in). Normal: «ارسال دوباره تا ۰:۵۹» in the footer.
+     t1083 r3 (Armita): in the «تلاش‌های زیاد» state the ONLY message is «تلاش‌های زیاد؛ ارسال دوباره تا ۰:۴۵», in the error
+     colour, under the boxes (where the old red lockout line was); the footer stays without a countdown. The boxes are
+     cleared and disabled (faded, no ring, no focus) and «با وارد کردن رقم آخر، خودکار تأیید می‌شود.» is hidden until the
+     countdown ends. At 0 the footer «ارسال دوباره» is enabled; the boxes come back only after it is tapped (new code).
+     «ویرایش شماره» always stays active. */
+  let tooMany = false;   // counting down in the «تلاش‌های زیاد» state
+  let blockHold = false; // «تلاش‌های زیاد» state or waiting for «ارسال دوباره» after it → boxes stay disabled
   function fmtCd(total: number) {
     const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), sec = total % 60;
     return fa(h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`);
   }
-  function paintCountdownLabel() {
-    $('resendLead').textContent = tooMany ? '' : 'کد را دریافت نکردید؟ ';
-    $('resendPrefix').textContent = tooMany ? 'تلاش‌های زیاد؛ ارسال دوباره تا ' : 'ارسال دوباره تا ';
+  function setBoxesDisabled(d: boolean) {
+    boxes.forEach((b) => { b.disabled = d; });
+    otp.classList.toggle('disabled', d);
+  }
+  function enterTooMany(counting: boolean) {
+    blockHold = true; locked = true;
+    clearBoxes(); clearBoxStyles();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    setBoxesDisabled(true);
+    $('otpMsgText').textContent = '';
+    tooMany = counting;
+    $('tooManyMsg').hidden = !counting;
+    $('otpMsg').classList.toggle('show', counting);
+    $('autoHint').hidden = counting;
+    $('resendLead').textContent = '';
+    $('resendTxt').hidden = true;
+    $('resendBtn').hidden = counting;
+    ($('resendBtn') as HTMLButtonElement).disabled = counting;
+    later(fit, 30);
+  }
+  function leaveTooMany() {
+    blockHold = false; tooMany = false; locked = false;
+    setBoxesDisabled(false);
+    $('tooManyMsg').hidden = true;
+    $('autoHint').hidden = false;
+    $('resendLead').textContent = 'کد را دریافت نکردید؟ ';
   }
   function startCountdown(state: { secs: number; tooMany: boolean }) {
-    stopCountdown(); tooMany = state.tooMany; paintCountdownLabel();
+    stopCountdown();
+    if (state.tooMany) {
+      enterTooMany(state.secs > 0);
+      cdEnd = Date.now() + state.secs * 1000;
+      tick();
+      cdTimer = window.setInterval(tick, 250);
+      return;
+    }
+    if (blockHold && !state.tooMany) leaveTooMany();
+    tooMany = false;
     cdEnd = Date.now() + state.secs * 1000;
     $('resendTxt').hidden = false; $('resendBtn').hidden = true;
     ($('resendBtn') as HTMLButtonElement).disabled = true;
@@ -203,11 +240,14 @@ export function mountGlassAuth(root: HTMLElement): () => void {
   function tick() {
     const rem = Math.max(0, (cdEnd - Date.now()) / 1000);
     if (rem <= 0) {
-      stopCountdown(); $('resendTxt').hidden = true; $('resendBtn').hidden = false;
-      ($('resendBtn') as HTMLButtonElement).disabled = false; tooMany = false;
+      stopCountdown();
+      if (tooMany) { enterTooMany(false); return; } // countdown over: «ارسال دوباره» enabled, boxes still disabled
+      $('resendTxt').hidden = true; $('resendBtn').hidden = false;
+      ($('resendBtn') as HTMLButtonElement).disabled = false;
       return;
     }
-    $('cd').textContent = fmtCd(Math.max(0, Math.ceil(rem) - 1));
+    const t = fmtCd(Math.max(0, Math.ceil(rem) - 1));
+    (tooMany ? $('cdMany') : $('cd')).textContent = t;
   }
   on($('resendBtn'), 'click', async () => {
     if (busy) return; busy = true;
@@ -217,7 +257,8 @@ export function mountGlassAuth(root: HTMLElement): () => void {
       if (pendingResend && pendingResend.secs > 0) startCountdown({ secs: pendingResend.secs, tooMany: true });
       return;
     }
-    locked = false; clearBoxes(); clearBad(); startCountdown(pendingResend ?? { secs: RESEND_SEC, tooMany: false }); boxes[0].focus();
+    locked = false; clearBoxes(); clearBad(); startCountdown(pendingResend ?? { secs: RESEND_SEC, tooMany: false });
+    if (!blockHold) { boxes[0].focus(); }
   });
 
   /* ---- بررسی کد ---- */
@@ -241,14 +282,13 @@ export function mountGlassAuth(root: HTMLElement): () => void {
   function wrong(status: number, json: Json) {
     otp.classList.add('bad', 'shake');
     locked = status === 429;
-    const t = status === 401 ? 'کد اشتباه است' : status === 429 ? LOCK_FA : typeof json.message === 'string' ? json.message : NET_FA;
-    msg('otpMsg', t);
+    if (status !== 429) msg('otpMsg', status === 401 ? 'کد اشتباه است' : typeof json.message === 'string' ? json.message : NET_FA);
     later(() => otp.classList.remove('shake'), T.shake);
     if (locked) {
       busy = false;
       const st = readResend(json);
-      startCountdown({ secs: st?.secs ?? RESEND_SEC, tooMany: true });
-      return; // boxes stay read-only until a new code can be requested
+      startCountdown({ secs: st && st.secs > 0 ? st.secs : RESEND_SEC, tooMany: true });
+      return; // «تلاش‌های زیاد»: boxes disabled until a new code is sent
     }
     later(() => { clearBoxes(); clearBoxStyles(); busy = false; boxes[0].focus(); }, T.clear);
   }
