@@ -12,7 +12,7 @@ import { toast } from '@/hooks/use-toast';
 import { GLASS_ME_KEY, menuAdminApi, useGlassMe, MenuApiError, type AdminMenuConfig, type MenuConfig, type MenuGroupCfg, type MenuItemCfg, type MenuRole } from './api';
 import { DEFAULT_GROUPS, HREF_LABELS, MENU_ADMIN_HREF, REMOVED_LABELS } from './menu-tree';
 import { groupIcon } from './GlassNav';
-import { DockManagerSection } from './DockManagerSection';
+import { MenuAdminTabs } from './DockManagerSection';
 import './menu-manager.css';
 
 const ROLES: Array<{ id: MenuRole; label: string }> = [{ id: 'expert', label: 'کارشناس' }, { id: 'sales_manager', label: 'مدیر فروش' }, { id: 'admin', label: 'مدیر' }];
@@ -93,6 +93,7 @@ export default function MenuManagerPage() {
 
   return (
     <div className="mm-page" data-testid="page-menu-admin">
+      <MenuAdminTabs dockAdmin={Boolean(me.data?.dockAdmin)}>{/* t1105 r3: second tab «منوی پایین کارشناسان فروش»; no tabs while flag.crm_glass_expert_dock_v1 is OFF */}
       <div className="mm-bar">
         <p className="mm-hint">ترتیب، دسته و نمایش منو را برای هر نقش تنظیم کنید. این تنظیمات فقط نمایش را عوض می‌کند و به کسی دسترسی تازه نمی‌دهد.</p>
         <div className="mm-actions">
@@ -139,7 +140,6 @@ export default function MenuManagerPage() {
           );
         })}
       </div>
-      {me.data?.dockAdmin ? <DockManagerSection /> : null}{/* t1105: only while flag.crm_glass_expert_dock_v1 is ON (server sends dockAdmin) */}
       {removed.length ? (
         <div className="mm-card" data-testid="menu-admin-removed">
           <div className="mm-card-head"><b>حذف‌شده‌ها</b><small>با «بازگرداندن» دوباره به گروه خودش برمی‌گردد. صفحه حذف نمی‌شود.</small></div>
@@ -159,6 +159,7 @@ export default function MenuManagerPage() {
           ))}
         </div>
       </div>
+      </MenuAdminTabs>
       {confirm ? (
         <Modal title={confirm.kind === 'reset' ? 'منو به پیش‌فرض برگردد؟' : confirm.kind === 'group' ? 'این گروه حذف شود؟' : 'این آیتم از منوی همه حذف شود؟'} onClose={() => setConfirm(null)} testId="menu-admin-confirm">
           <p className="mm-confirm-text">{confirm.kind === 'reset' ? 'همه‌ی تغییرات ذخیره‌شده پاک می‌شود و منوی پیش‌فرض برای همه نمایش داده می‌شود.' : confirm.kind === 'group' ? 'گروه خالی از منو برداشته می‌شود.' : 'آیتم به «حذف‌شده‌ها» می‌رود و از همان‌جا قابل بازگرداندن است. صفحه و دسترسی آن تغییری نمی‌کند.'}</p>

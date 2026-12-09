@@ -31,8 +31,8 @@ const P: Record<string, ReactNode> = {
   logout: <path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h10" />,
   dot: <circle cx="12" cy="12" r="3" />,
 };
-const Ic = ({ n }: { n: string }) => <svg className="xd-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{P[n] ?? P.dot}</svg>;
-const TILE_ICON: Record<string, string> = { '/today': 'today', '/': 'today', '/payment-orders': 'pay', '/loan-applications': 'files', '/reminders': 'rem', '/my-work': 'perf', '/bale-bot': 'bale',
+export const DockIc = ({ n }: { n: string }) => <svg className="xd-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{P[n] ?? P.dot}</svg>;
+export const TILE_ICON: Record<string, string> = { '/today': 'today', '/': 'today', '/payment-orders': 'pay', '/loan-applications': 'files', '/reminders': 'rem', '/my-work': 'perf', '/bale-bot': 'bale',
   '/customers': 'users', '/goods-purchases': 'cart', '/my-queue': 'phone', '/calls': 'phone', '/callback-requests': 'phone', '/my-wallet': 'wallet', '/my-performance': 'perf', '/sales-performance': 'perf', '/sales-kpi': 'perf', '/customer-segments': 'users', '/smart-filing': 'files', '/loan-plans': 'files', '/consultations': 'chat', '/internal-chat': 'chat' };
 const Bd = ({ b, cls = '' }: { b: Badge; cls?: string }) => (b ? <b className={`xd-bd ${b.tone}${cls ? ` ${cls}` : ''}`} aria-hidden="true">{badgeText(b.n)}</b> : null);
 const aria = (label: string, b: Badge) => (b ? `${label}، ${faDigits(b.n)} ${b.what}` : label);
@@ -132,13 +132,13 @@ export function ExpertDock(p: ExpertDockProps) {
     if (s.key === 'more') return (
       <button key="more" ref={moreRef} type="button" className="xd-i xd-mo" style={style} data-xd-roving="" tabIndex={tab} data-testid="expert-dock-more"
         aria-expanded={moreOpen} aria-controls="xd-more" aria-label={aria('بیشتر', s.badge)} onClick={() => setMoreOpen((o) => !o)}>
-        <span className="xd-ic"><Ic n="more" /><Bd b={s.badge} /></span><span className="xd-lb">بیشتر</span>
+        <span className="xd-ic"><DockIc n="more" /><Bd b={s.badge} /></span><span className="xd-lb">بیشتر</span>
       </button>);
     const on = Boolean(s.href && p.isActive(s.href));
     return (
       <Link key={s.key} href={s.href!} className={`xd-i${s.key === 'pay' ? ' two' : ''}`} style={style} data-xd-roving="" tabIndex={tab} data-testid={`expert-dock-${s.key}`}
         aria-current={on ? 'page' : undefined} aria-label={aria(s.label, s.badge)}>
-        <span className="xd-ic"><Ic n={TILE_ICON[s.href!] ?? s.key} /><Bd b={s.badge} /></span><span className="xd-lb">{s.label}</span>
+        <span className="xd-ic"><DockIc n={TILE_ICON[s.href!] ?? s.key} /><Bd b={s.badge} /></span><span className="xd-lb">{s.label}</span>
       </Link>);
   };
   // desktop separators around «عملکرد من» like the old dock's middle slot
@@ -150,7 +150,7 @@ export function ExpertDock(p: ExpertDockProps) {
   });
   const tile = (t: MoreTile) => (
     <Link key={t.key} href={t.href!} className="xd-mt" aria-label={aria(t.label, t.badge)} onClick={() => setMoreOpen(false)} data-testid={`expert-dock-more-${t.key.replace(/^\//, '').replace(/\//g, '-')}`}>
-      <span className="xd-ic"><Ic n={TILE_ICON[t.key] ?? 'dot'} /><Bd b={t.badge} /></span>{t.label}
+      <span className="xd-ic"><DockIc n={TILE_ICON[t.key] ?? 'dot'} /><Bd b={t.badge} /></span>{t.label}
     </Link>);
   const blocked = ov.any;
 
@@ -161,28 +161,28 @@ export function ExpertDock(p: ExpertDockProps) {
         {bp === 'mobile' && (p.assistant || p.chat) ? (
           <div className="xd-mrow">
             {p.assistant ? <button type="button" className="xd-mt" onClick={() => { setMoreOpen(false); p.assistant!.open(); }}><span className="xd-ic xd-av">{p.assistant.name.slice(0, 1)}</span>دستیار</button> : null}
-            {p.chat ? <Link href={p.chat.href} className="xd-mt" onClick={() => setMoreOpen(false)} aria-label={p.chat.n ? `گفتگو، ${faDigits(p.chat.n)} پیام خوانده‌نشده` : 'گفتگو'}><span className="xd-ic"><Ic n="chat" /></span>گفتگو{p.chat.n ? <b className="xd-bd r xd-inl" aria-hidden="true">{badgeText(p.chat.n)}</b> : null}</Link> : null}
+            {p.chat ? <Link href={p.chat.href} className="xd-mt" onClick={() => setMoreOpen(false)} aria-label={p.chat.n ? `گفتگو، ${faDigits(p.chat.n)} پیام خوانده‌نشده` : 'گفتگو'}><span className="xd-ic"><DockIc n="chat" /></span>گفتگو{p.chat.n ? <b className="xd-bd r xd-inl" aria-hidden="true">{badgeText(p.chat.n)}</b> : null}</Link> : null}
           </div>) : null}
         {layout.more.map((g) => (
           <div key={g.id} data-testid={`expert-dock-more-group-${g.id}`}><h3>{g.title}</h3><div className="xd-mg">{g.items.map(tile)}</div></div>
         ))}
         <div className="xd-mfoot">
           <span className={p.healthOk ? 'ok' : 'chk'}>پشتیبانی تیم: {p.healthOk ? 'سامانه در دسترس است' : 'در حال بررسی سامانه'}</span>
-          <button type="button" onClick={p.onLogout} disabled={p.logoutPending}><Ic n="logout" /> {p.logoutPending ? 'در حال خروج…' : 'خروج'}</button>
+          <button type="button" onClick={p.onLogout} disabled={p.logoutPending}><DockIc n="logout" /> {p.logoutPending ? 'در حال خروج…' : 'خروج'}</button>
         </div>
       </section>
       <div className="xd-wrap" inert={blocked || undefined}>
         <nav ref={dockRef} id="xd-dock" className={`xd-dock ${bp}${ready ? ' ready' : ''}`} aria-label="ناوبری اصلی" data-testid="expert-dock" data-bp={bp}
           style={{ ['--n' as string]: n, ['--xd-cols' as string]: layout.slots.length } as CSSProperties} inert={collapsed || undefined} onKeyDown={onKey}>
           <button type="button" className="xd-c" style={{ ['--k' as string]: 0 } as CSSProperties} aria-expanded={!collapsed} aria-controls="xd-dock"
-            aria-label="جمع کردن منوی پایین" data-testid="expert-dock-collapse" onClick={() => apply('collapsed')}><Ic n="chevr" /></button>
+            aria-label="جمع کردن منوی پایین" data-testid="expert-dock-collapse" onClick={() => apply('collapsed')}><DockIc n="chevr" /></button>
           {kids}
         </nav>
       </div>
       <button ref={handleRef} type="button" className="xd-hd" aria-expanded={collapsed} aria-controls="xd-dock" inert={!collapsed || blocked || undefined}
         aria-label={`باز کردن منوی پایین${layout.total ? `، ${faDigits(layout.total)} مورد تازه` : ''}`} data-testid="expert-dock-handle" data-total={layout.total} onClick={() => apply('expanded')}>
         {layout.total ? <b className="xd-bd g" aria-hidden="true" data-testid="expert-dock-handle-badge">{badgeText(layout.total)}</b> : null}
-        <Ic n="chevl" /><span className="xd-grip" />
+        <DockIc n="chevl" /><span className="xd-grip" />
       </button>
     </>
   );

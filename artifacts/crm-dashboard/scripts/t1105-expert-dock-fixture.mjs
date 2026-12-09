@@ -99,7 +99,7 @@ check('source guards: flag-off path, handle arrow points left, no big «کاره
   assert.match(shell, /\{glassOn && xdOn \? \(\s*<ExpertDock/);
   assert.equal((shell.match(/امروز، تمرکز روی قدم بعدی مشتری است\./g) ?? []).length, 2, 'header subtitle unchanged');
   const dock = readFileSync(new URL('../src/features/glass-ui/ExpertDock.tsx', import.meta.url), 'utf8');
-  assert.match(dock, /chevl: <path d="M15 6l-6 6 6 6" \/>/); assert.match(dock, /<Ic n="chevl" \/><span className="xd-grip"/);
+  assert.match(dock, /chevl: <path d="M15 6l-6 6 6 6" \/>/); assert.match(dock, /<DockIc n="chevl" \/><span className="xd-grip"/);
   assert.ok(!/کارهای امروز من/.test(dock), 'no in-body page heading');
   assert.ok(!/مشتری جدید/.test(dock), 'gold pill removed (t1105 r2)');
   const css = readFileSync(new URL('../src/features/glass-ui/expert-dock.css', import.meta.url), 'utf8');

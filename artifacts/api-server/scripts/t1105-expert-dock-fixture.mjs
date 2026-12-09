@@ -101,8 +101,14 @@ ok(r.status === 409 && j.error === "stale_revision", "stale revision → 409");
 ok(auditN() === 1 && (await (await call(ca, "GET", "/admin/expert-dock-config")).json()).config.mobile.length === 3, "409 writes nothing");
 ok(!tableExists("menu_config") || Number(queryRow("SELECT COUNT(*) AS n FROM menu_config").n) === 0, "the sidebar menu (menu_config) is untouched");
 me = await meOf(ce); ok(JSON.stringify(me.dock) === JSON.stringify(c1), "salesperson gets the saved layout in /glass-ui/me");
-r = await call(ca, "PUT", "/admin/expert-dock-config", { config: { ...c1, desktop: ["/bale-bot", "/today"] }, revision: 1 }); j = await r.json();
+r = await call(ca, "PUT", "/admin/expert-dock-config", { config: { ...c1, desktop: ["/today", "/bale-bot"] }, revision: 1 }); j = await r.json();
 ok(r.status === 200 && j.revision === 2 && auditN() === 2, "second save with the current revision → 2, audited");
+// t1105 r3 (Armita 8.12 rule 1): «امروز» stays in the bottom menu, first, on both sizes — server-enforced
+for (const bad of [{ ...c1, desktop: ["/bale-bot", "/today"] }, { ...c1, mobile: ["/payment-orders", "/today"] }, { ...c1, desktop: ["/payment-orders", "/loan-applications"] }]) {
+  r = await call(ca, "PUT", "/admin/expert-dock-config", { config: bad, revision: 2 }); j = await r.json();
+  ok(r.status === 400 && j.error === "dock_today_required", "save without «امروز» first → 400 dock_today_required");
+}
+ok(auditN() === 2 && (await (await call(ca, "GET", "/admin/expert-dock-config")).json()).revision === 2, "rejected «امروز» saves write nothing");
 r = await call(ca, "POST", "/admin/expert-dock-config/reset"); j = await r.json();
 ok(r.status === 200 && j.revision === 3 && j.config === null, "reset → code default, revision 3");
 const a3 = queryRow("SELECT revision, config, note FROM menu_config_audit WHERE note LIKE 'dock_%' ORDER BY id DESC LIMIT 1");

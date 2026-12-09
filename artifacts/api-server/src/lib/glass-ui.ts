@@ -200,8 +200,8 @@ export const DOCK_DEFAULTS = {
 export const DOCK_CANDIDATES = [
   "/today", "/payment-orders", "/loan-applications", "/reminders", "/my-work", "/bale-bot", "/customers", "/goods-purchases", "/my-queue",
   "/my-wallet", "/my-performance", "/calls", "/callback-requests", "/consultations", "/loan-plans", "/smart-filing", "/customer-segments",
-  "/sales-kpi", "/sales-performance", "/internal-chat",
-] as const;
+  "/sales-kpi", "/sales-performance",
+] as const; // t1105 r3 (Armita 8.12 rule 6): «گفتگو» (/internal-chat) lives in the top bar, never in the dock catalogue
 export const DOCK_MAX = { desktop: 7, mobile: 4 } as const; // desktop 7 + «بیشتر» + collapse; phone: 4 + «بیشتر» + collapse (6 columns)
 const DOCK_SET = new Set<string>(DOCK_CANDIDATES);
 export type DockConfig = { version: 1; desktop: string[]; mobile: string[] };
@@ -219,6 +219,8 @@ export function validateDockConfig(input: unknown): DockConfig {
       if (seen.has(h)) throw new MenuConfigError("dup_href", "یک صفحه دو بار آمده است.");
       seen.add(h);
     }
+    // t1105 r3 (Armita 8.12 rule 1): «امروز» always stays in the bottom menu, first, on both sizes.
+    if (v[0] !== "/today") throw new MenuConfigError("dock_today_required", "«امروز» از منوی پایین برداشته نمی‌شود و همیشه اولین جایگاه است.");
     return [...v] as string[];
   };
   return { version: 1, desktop: list(c.desktop, "desktop"), mobile: list(c.mobile, "mobile") };
