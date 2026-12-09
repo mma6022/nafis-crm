@@ -34,6 +34,8 @@ import { WalletModal, HeadMenu } from '@/features/bale-fullheight/Wallet';
 import { ExpertDropdown, ChipRow, StatusChip, StarChip, FhRowLabels } from '@/features/bale-fullheight/ListHead';
 import '@/features/bale-fullheight/bale-fullheight.css';
 import './inbox-t1068.css'; // t1068: after the full-height sheet so its row states win
+import { useTicksMe, useChatTicks } from '@/features/bale-broadcast/api'; // t1122 tick glyphs (flag.bale_seen_ticks_v1, OFF → today's text labels)
+import { Tick, tickOf, I as BI } from '@/features/bale-broadcast/ui';
 
 function faChatPreview(text: string | null | undefined) {
   if (!text) return text ?? null;
@@ -261,6 +263,18 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
     const sv = saved.current; const sec = secRef.current; if (!sv || !sec || sec.offsetParent === null) return;
     const el = sec.querySelector<HTMLElement>(`.${sv.cls}`); if (el && Math.abs(el.scrollTop - sv.top) > 1) el.scrollTop = sv.top;
   }, [sel, loading]);
+  // t1122: basic ticks in the list + «ارسال‌ناموفق» filter, only while flag.bale_seen_ticks_v1 is ON (client-side over the loaded list).
+  const ticksOn = !!useTicksMe().data?.enabled;
+  const tickIds = useMemo(() => (data?.chats ?? []).flatMap((c) => [c.id, ...(c.bots ?? []).map((b) => b.id)]), [data]);
+  const ticks = useChatTicks(ticksOn, tickIds).data;
+  const [onlyFailed, setOnlyFailed] = useState(false);
+  const tickFor = (c: { id: number; lastOut?: boolean; bots?: Array<{ id: number; lastAt?: string | null }> }) => {
+    if (!ticksOn || !ticks || !c.lastOut) return null;
+    const rid = c.bots?.length ? [...c.bots].sort((a, b) => String(b.lastAt ?? '').localeCompare(String(a.lastAt ?? '')))[0].id : c.id;
+    return ticks[rid] ?? null;
+  };
+  const failedN = ticksOn && data ? data.chats.filter((c) => tickFor(c)?.status === 'failed').length : 0;
+  const failChip = ticksOn ? <button key="ff" className="fb" type="button" role="radio" aria-checked={onlyFailed} onClick={() => setOnlyFailed(!onlyFailed)} data-testid="bb-filter-failed">ارسال‌ناموفق{failedN ? <span className="n">{fa(failedN)}</span> : null}</button> : null;
   const fb = (v: 'all' | 'unread' | 'unlinked' | 'pending', t: string, n: number) => <button key={v} className="fb" type="button" role="radio" aria-checked={filter === v} onClick={() => setFilter(v)}>{t}{n ? <span className="n">{fa(n)}</span> : null}</button>;
   const empty = data && data.counts.all === 0 && !q && filter === 'all' && !expert && !tagFilter.none && !tagFilter.ids.length;
   const u = me.bot?.username;
@@ -280,6 +294,7 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
         <span role="radiogroup" aria-label="فیلتر گفتگوها" className="bfh-grp">
           <StatusChip on={filter === 'all'} onClick={() => setFilter('all')}>همه</StatusChip>
           <StatusChip on={filter === 'unread'} onClick={() => setFilter('unread')} n={data?.counts.unread ?? 0}>خوانده‌نشده</StatusChip>
+          {ticksOn ? <StatusChip on={onlyFailed} onClick={() => setOnlyFailed(!onlyFailed)} n={failedN}>ارسال‌ناموفق</StatusChip> : null}
         </span>
         <BaleTagFilter value={tagFilter} onChange={setTagFilter} counts={data?.counts.tags} fh />
         <span role="radiogroup" aria-label="فیلتر گفتگوها (ادامه)" className="bfh-grp">
@@ -292,12 +307,12 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
           <StarChip on={bw.star === '0'} onClick={() => bw.setStar(bw.star === '0' ? '' : '0')} label="بدون ستاره" text="بدون ستاره" n={data?.counts.stars?.['0']} />
         </span>
       </ChipRow> : <>
-      <div className="flt" role="radiogroup" aria-label="فیلتر گفتگوها">{fb('all', 'همه', 0)}{fb('unread', 'خوانده‌نشده', data?.counts.unread ?? 0)}<BaleTagFilter value={tagFilter} onChange={setTagFilter} counts={data?.counts.tags} />{me.contactFeature ? fb('pending', 'در انتظار شماره', data?.counts.pending ?? data?.counts.unlinked ?? 0) : fb('unlinked', 'وصل‌نشده به مشتری', data?.counts.unlinked ?? 0)}</div>
+      <div className="flt" role="radiogroup" aria-label="فیلتر گفتگوها">{fb('all', 'همه', 0)}{fb('unread', 'خوانده‌نشده', data?.counts.unread ?? 0)}{failChip}<BaleTagFilter value={tagFilter} onChange={setTagFilter} counts={data?.counts.tags} />{me.contactFeature ? fb('pending', 'در انتظار شماره', data?.counts.pending ?? data?.counts.unlinked ?? 0) : fb('unlinked', 'وصل‌نشده به مشتری', data?.counts.unlinked ?? 0)}</div>
       <BwStarFilter counts={data?.counts.stars} /></>}
       <BaleTagSummary value={tagFilter} onChange={setTagFilter} /></div>
     <div className={fh ? 'bfh-lbody' : undefined}>
     {loading ? <><span className="bbsk" /><span className="bbsk" /></> : empty ? <div className="lempty"><b>هنوز گفتگویی نیست</b>از لحظه‌ی وصل شدن ربات، پیام‌های مشتری‌ها این‌جا می‌آید.</div>
-      : data && data.chats.length ? <ul className="cvl" aria-label="گفتگوها">{data.chats.map((c) => {
+      : data && data.chats.length ? <ul className="cvl" aria-label="گفتگوها">{data.chats.filter((c) => !onlyFailed || tickFor(c)?.status === 'failed').map((c) => {
         const tags: React.ReactNode[] = [];
         if (me.contactFeature) {
           if (c.waitingNumber) tags.push(<span key="nl" className="chip mut"><I n="clock" />در انتظار شماره</span>);
@@ -316,6 +331,8 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
         const pvKind = c.lastPreview && PREV_IC[c.lastPreview] ? c.lastPreview : null;
         const showCid = !!c.customer && !c.pendingTypedPhone;
         const pvBody = c.listTag ? c.listTag : <>{c.lastByManager ? 'مدیر: ' : c.lastOut ? 'شما: ' : ''}{pvKind ? <I n={PREV_IC[pvKind]} /> : null}{c.customerBot?.handoff && !c.customerBot.handoff.claimedBy ? 'واگذاری از پاسخ خودکار' : c.customerBot?.filing ? (c.customerBot.filing.stepLine.replace(/\d+/g, (d: string) => fa(d))) : (me.contactFeature && c.lastPreview && !pvKind ? faPhoneString(c.lastPreview) : faChatPreview(c.lastPreview))}</>;
+        const tk = tickFor(c);
+        const pvShown = tk ? <><span className="bbx bbx-inl"><Tick st={tickOf(tk.status)} /></span>{tk.status === 'failed' ? <span className="bbx-failtx">ارسال ناموفق، </span> : null}{pvBody}</> : pvBody;
         const isSel = sel != null && (c.id === sel || !!c.bots?.some((x) => x.id === sel));
         const isRead = c.unread > 0 || !!c.markedUnread; // «علامت خوانده‌شده» is offered on any unread row
         const open = (e?: React.MouseEvent) => { if (press.current.fired) { press.current.fired = false; e?.preventDefault(); return; } setRowMenu(null); nav(inboxPath(c.id)); };
@@ -325,7 +342,7 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
           onContextMenu={(e) => { e.preventDefault(); setRowMenu(c.id); }} onTouchStart={startPress} onTouchEnd={endPress} onTouchMove={endPress} data-testid={`bb-row-${c.id}`}>
           <a className="cv-hit" href={`#${c.id}`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(e); }} aria-label={`گفتگو با ${c.name}${c.unread ? `، ${fa(c.unread)} پیام خوانده‌نشده` : ''}${c.markedUnread ? `، علامت خوانده‌نشده${c.markedBy ? ` توسط ${c.markedBy}` : ''}` : ''}${c.bots ? `، در ${fa(c.bots.length)} ربات` : ''}`} />
           <Ava name={c.name} seed={c.id} /><span className="nmr"><Nm name={c.name} />{showCid ? <Cid id={c.customer!.id} toast={toast} /> : null}{c.stars ? <StarMark n={c.stars} small /> : null}</span><span className="tm">{bbListTime(c.lastAt)}</span>
-          <span className={fh ? 'pv pvf' : 'pv'}>{fh ? <span className="pt">{pvBody}</span> : pvBody}{fh ? <FhRowLabels labels={tags} expert={expertName} isManager={me.view === 'all'} /> : null}</span>{c.markedUnread ? <span className="mud" aria-hidden="true" title={`علامت خوانده‌نشده${c.markedBy ? ` توسط ${c.markedBy}` : ''}`} data-testid="bb-mu-dot" /> : c.unread ? <span className="ub" aria-hidden="true">{fa(c.unread)}</span> : null}
+          <span className={fh ? 'pv pvf' : 'pv'}>{fh ? <span className="pt">{pvShown}</span> : pvShown}{fh ? <FhRowLabels labels={tags} expert={expertName} isManager={me.view === 'all'} /> : null}</span>{c.markedUnread ? <span className="mud" aria-hidden="true" title={`علامت خوانده‌نشده${c.markedBy ? ` توسط ${c.markedBy}` : ''}`} data-testid="bb-mu-dot" /> : c.unread ? <span className="ub" aria-hidden="true">{fa(c.unread)}</span> : null}
           <button type="button" className="cv-rmb" aria-label={`کارهای گفتگو با ${c.name}`} aria-haspopup="menu" aria-expanded={rowMenu === c.id} onClick={(e) => { e.stopPropagation(); setRowMenu(rowMenu === c.id ? null : c.id); }} data-testid={`bb-row-menu-${c.id}`}><I n="more" /></button>
           {rowMenu === c.id ? <div className="cv-rm" role="menu" aria-label="کارهای گفتگو" onClick={(e) => e.stopPropagation()}>
             {isRead ? <button type="button" role="menuitem" onClick={() => { setRowMenu(null); onMark(c.id, false); }} data-testid="bb-unmark"><I n="check" />علامت خوانده‌شده</button>
@@ -579,6 +596,8 @@ function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry, under }: { m
   else inner = <span style={{ whiteSpace: 'pre-wrap' }}>{chat.contactFeature && m.text ? <FaPhones text={m.text} /> : m.text}</span>;
   if (m.inlineButtons?.length && !m.deleted) inner = <>{inner}<div className="bc-ikb sr-ikb">{m.inlineButtons.map((b, i) => b.url ? <a key={i} className="bc-ik sr-ik" href={b.url} target="_blank" rel="noreferrer">{b.text}</a> : <span key={i} className="bc-ik sr-ik">{b.text}</span>)}</div></>;
   const st = out && m.status ? STATUS[m.status] : null;
+  const ticksOn = !!useTicksMe().data?.enabled; // t1122: glyph instead of text; basic only (Bale has no delivered/read receipts)
+  if (m.campaign) inner = <><span className="bbx-camptag"><BI n="mega" />پیام تبلیغاتی</span>{inner}</>;
   return <div id={`bbm-${m.id}`} className={`msg ${out ? 'out' : 'in'}${m.status === 'failed' ? ' failed' : ''}${sel ? ' sel' : ''}${au ? ' mg' : ''}`} data-st={m.status ?? undefined}>
     <div className={`bb${m.kind === 'sticker' ? ' stkw' : ''}`} onClick={onClick} role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={sel}>
       {au ? <span className="au"><I n="user" />{au}</span> : null}
@@ -586,7 +605,8 @@ function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry, under }: { m
     {under}
     <div className="meta"><span>{bbTime(m.at)}</span>{m.editedAt ? <em className="ed">ویرایش شده</em> : null}
       {m.auto ? <span className="chip mut" data-testid="bb-auto">خودکار</span> : null}
-      {st ? <span className={`st ${m.status}`}><I n={st[0]} />{st[1]}</span> : null}
+      {st && ticksOn ? <span className={`bbx bbx-inl st-tk ${m.status}`} data-testid="bb-tick"><Tick st={tickOf(m.status === 'wait' ? 'sending' : m.status)} tm={bbTime(m.at)} />{m.status === 'failed' ? <span className="bbx-failtx">ناموفق</span> : null}</span>
+        : st ? <span className={`st ${m.status}`}><I n={st[0]} />{st[1]}</span> : null}
       {m.status === 'failed' && m.failReason ? <span className="st failed">{m.failReason}</span> : null}
       {m.status === 'failed' && m.retryable && chat.canWrite ? <button className="btn lk sm rty" type="button" onClick={onRetry} data-testid="bb-retry"><I n="refresh" />تلاش دوباره</button> : null}</div>
   </div>;
