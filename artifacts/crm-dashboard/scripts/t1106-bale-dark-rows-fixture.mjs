@@ -45,6 +45,7 @@ ${row(5, ' mu', 'مشتری نمونه ۵')}
   <button type="button" class="bb-mub bb-mub-d" data-t="mub"><span class="mud"></span><span>علامت خوانده‌نشده</span></button></div>
   <div class="bbots" data-t="bbots"><b>۳ ربات:</b><span class="chip on">پاسخ از: ربات نمونه ۱</span><span class="chip">ربات نمونه ۲</span></div>
   <div class="bb-l2"><button type="button" class="bb-bchip" data-t="bchip">۳ ربات</button></div>
+  <div class="ct-root ct-chs" data-testid="ct-bale-chat-tags"><span class="tl"><span class="ct-tg" data-t="htag1" style="--tg-bg:#DCE6FB;--tg-fg:#1B3A8A;--tg-bd:#A9BEF0;--tg-dot:#2F57C9"><span class="tx">پیگیری</span></span><span class="ct-tg" data-t="htag2" style="--tg-bg:#DCF2E5;--tg-fg:#14573A;--tg-bd:#9FD6B7;--tg-dot:#1F7A4D"><span class="tx">مدارک کامل</span></span></span><button type="button" class="ct-addtag"><span class="pb">+ تگ</span></button></div>
   <div class="th"><div class="bsrc" data-t="bsrc"><span>ربات نمونه ۱</span></div></div>
   <div class="bb-xrow" data-t="xrow"><button type="button" class="bb-extra-t" data-t="extra">برچسب‌ها و مدارک مشتری</button></div>
 </section><aside class="bws-ctx pane"></aside></div></main></div></div></div></body></html>`;
@@ -103,7 +104,7 @@ for (const theme of ['dark', 'light']) for (const darkFirst of [true, false]) fo
     const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
     const bodyBg = px(getComputedStyle(document.body).backgroundColor);
     const out = {};
-    for (const k of ['mub', 'bbots', 'bchip', 'bsrc', 'xrow', 'extra']) {
+    for (const k of ['mub', 'bbots', 'bchip', 'bsrc', 'xrow', 'extra', 'htag1', 'htag2']) {
       const e = document.querySelector(`[data-t="${k}"]`); const cs = getComputedStyle(e);
       let under = bodyBg; for (let a = e.parentElement; a; a = a.parentElement) { const b = getComputedStyle(a).backgroundColor; if (!/rgba\(0, 0, 0, 0\)|transparent/.test(b)) { under = px(b, under); } }
       const bg = px(cs.backgroundColor, under);
@@ -114,6 +115,10 @@ for (const theme of ['dark', 'light']) for (const darkFirst of [true, false]) fo
     const lay = {};
     for (const [k, sel] of Object.entries({ list: '.bx>.pane.lst', chat: '.bx>.pane.ch', ctx: '.bx>.bws-ctx' })) { const e = document.querySelector(sel); lay[k] = e ? getComputedStyle(e).marginBottom : null; }
     out.layout = lay;
+    const lst = document.querySelector('.bx>.pane.lst'); const la = getComputedStyle(lst, '::after');
+    out.divider = { h: la.height, content: la.content };
+    out.frames = [...document.querySelectorAll('li.cv-r')].map((r) => { const b = getComputedStyle(r, '::before'); const cs = getComputedStyle(r);
+      return { sel: r.classList.contains('sel'), before: b.content, bt: b.borderTopWidth, br: b.borderRightWidth, bb: b.borderBottomWidth, outline: cs.outlineStyle, shadow: cs.boxShadow }; });
     return out;
   });
   results[`${theme}|dark${darkFirst ? 'First' : 'Last'}|${withFix ? 'fix' : 'nofix'}`] = base;
@@ -164,13 +169,30 @@ for (const order of ['darkFirst', 'darkLast']) {
 }
 console.log('\n== r2: light theme unchanged for those surfaces');
 for (const order of ['darkFirst', 'darkLast']) {
-  const strip = (x) => { const { layout, ...rest } = x; return JSON.stringify(rest); };
+  const strip = (x) => { const { layout, divider, frames, htag1, htag2, ...rest } = x; return JSON.stringify(rest); };
   ok(strip(results[`light|${order}|fix`].extra) === strip(results[`light|${order}|nofix`].extra), `light header/banner surfaces identical (${order})`);
 }
 console.log('\n== r2: desktop ≥1024 glass shell — list / chat / info columns have no dock-clearance margin (both themes)');
 for (const theme of ['dark', 'light']) {
   const L = results[`${theme}|darkLast|fix`].extra.layout;
   for (const k of ['list', 'chat', 'ctx']) ok(L[k] === '0px', `${theme} ${k} column margin-bottom ${L[k]} = 0px`);
+}
+console.log('\n== r3: chat-header tag chips next to «+ تگ» — dark glass in dark, unchanged in light');
+for (const order of ['darkFirst', 'darkLast']) {
+  const D = results[`dark|${order}|fix`].extra;
+  for (const k of ['htag1', 'htag2']) {
+    ok(!isLight(D[k].bg), `dark chat-header tag ${k} background not light: ${D[k].bg}`);
+    ok(D[k].cr >= 4.5, `dark chat-header tag ${k} text contrast ${D[k].cr}:1`);
+  }
+  const LF = results[`light|${order}|fix`].extra, LN = results[`light|${order}|nofix`].extra;
+  for (const k of ['htag1', 'htag2']) ok(JSON.stringify(LF[k]) === JSON.stringify(LN[k]), `light chat-header tag ${k} identical (${order}): ${LF[k].bg} / ${LF[k].color}`);
+}
+console.log('\n== r3: ≥1024 list/chat divider — no navy line beside un-selected rows; only the selected row has the bracket');
+for (const theme of ['dark', 'light']) for (const order of ['darkFirst', 'darkLast']) {
+  const X = results[`${theme}|${order}|fix`].extra;
+  ok(X.divider.h === '0px', `${theme} list/chat divider height ${X.divider.h} (${order})`);
+  const framed = X.frames.map((f, i) => (f.before !== 'none' && f.bt !== '0px') || f.outline !== 'none' ? i + 1 : null).filter(Boolean);
+  ok(framed.length === 1 && X.frames[framed[0] - 1].sel, `${theme} rows with a bracket/outline: [${framed.join(',')}] — only the selected row (${order})`);
 }
 console.log(`\nt1106 fixture: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

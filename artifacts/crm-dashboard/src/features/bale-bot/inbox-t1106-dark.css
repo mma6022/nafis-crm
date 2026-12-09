@@ -90,3 +90,10 @@ html[data-theme="dark"] .bbt .bb-xrow,
 html[data-theme="dark"] .bbt .bb-extra-t{background:rgba(255,255,255,.03);color:#A9B3D1;border-bottom-color:rgba(255,255,255,.08)}
 /* sweep: row-menu icon (was #2563EB) */
 html[data-theme="dark"] .bbt .cvl .cv-rm .i{color:#A9B5FF}
+
+/* ═══════════ t1106 r3 (designer review of b392ec27) ═══════════ */
+/* 1. chat-header tag chips next to «+ تگ» (.ct-root.ct-chs .ct-tg): colours come from inline --tg-* vars (palette pastels
+   #DCE6FB / #DCF2E5 …) → same dark-glass treatment as the list-row tags; !important beats nothing inline here but the
+   inline vars feed background/color/border, so the override must be !important. DARK only. */
+html[data-theme="dark"] .bbt .ct-root.ct-chs .ct-tg,
+html[data-theme="dark"] .bbt .bb-extra .ct-root .ct-tg{background:rgba(255,255,255,.06)!important;color:#E8ECF8!important;border-color:rgba(255,255,255,.12)!important}
