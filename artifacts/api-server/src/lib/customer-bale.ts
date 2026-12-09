@@ -14,7 +14,7 @@ import { normalizeMobile } from "./ics24";
 import { planChoiceLabel, planLabelForCustomer, publicBankNames } from "./plan-label";
 import {
   STEP3_V2_FLAG, STEP3_V2_PAGE_SIZE, STEP3_V2_TEXTS, STEP3_KB_PREFIX, step3BuildOffers, step3IsButton, step3Keyboard, step3KeyboardKey,
-  step3MatchTyped, step3PageText, step3ParseKeyboardKey, step3ParseState, step3SelectedText, type Step3Offer, type Step3State,
+  step3MatchTyped, step3Display, step3PageText, step3ParseKeyboardKey, step3ParseState, step3SelectedText, type Step3Offer, type Step3State,
 } from "./bale-step3-plans";
 import { aiAutoOffIfNoKey, aiEnabled } from "./ai-master";
 import {
@@ -647,7 +647,7 @@ export function cbStep3PageReply(f: FilingRow, customerId: number, offset: numbe
   }
   return {
     text: step3PageText(stepLine(3), page),
-    keyboard: step3KeyboardKey(page.map((o) => o.label), true) as CbKeyboard,
+    keyboard: step3KeyboardKey(page.map((o) => step3Display(o)), true) as CbKeyboard,
     plan2: { filingId: f.id, state: { v: 2, mode: "page", offset, shown: page } },
   };
 }
@@ -1519,7 +1519,7 @@ async function handleStep3V2(ctx: InboundCtx, f: FilingRow, t: string): Promise<
   const st = step3ParseState(f.plan_state_json);
   // No list was shown with the new buttons yet (e.g. the flag was turned on mid-way), or the customer left via «هیچ‌کدوم رو نمی‌خوام»: show the list again.
   if (!st || st.mode === "rejected") return sendPromptOnce(ctx, f, customerId);
-  const kb = (): CbKeyboard => (st.mode === "end" ? step3KeyboardKey([], false) : step3KeyboardKey(st.shown.map((o) => o.label), true)) as CbKeyboard;
+  const kb = (): CbKeyboard => (st.mode === "end" ? step3KeyboardKey([], false) : step3KeyboardKey(st.shown.map((o) => step3Display(o)), true)) as CbKeyboard;
 
   if (step3IsButton(t, STEP3_V2_TEXTS.btnNone)) {
     // Not a cancel: the filing / request stays open; the expert sees «طرح رد شد» in the customer's Bale timeline.

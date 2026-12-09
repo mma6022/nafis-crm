@@ -2,7 +2,7 @@
 // Bale HTTP is mocked and any real call fails the run; nothing is sent. Run via scripts/run-bundled-fixture.mjs with CRM_DATABASE_PATH=<scratch>.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { writeFileSync, readFileSync } from "node:fs";
 import { queryRow, queryRows, execute, executeChanges } from "../src/lib/crm-db.ts";
 import { ensureBaleBotSchema, setBaleBotFetch } from "../src/lib/bale-bot.ts";
 import { ensureBaleContactSchema } from "../src/lib/bale-contact.ts";
@@ -10,7 +10,7 @@ import {
   CB_TEXTS, CB_BTNS, ensureCustomerBaleSchema, cbSetFlag, cbHandleInbound, cbTop3Plans, cbStep3Offers, cbActiveFiling, cbReplyMarkup,
   cbStartOrResumeFiling, cbCreateApplicationFromFiling, cbStep3V2On, stepLine,
 } from "../src/lib/customer-bale.ts";
-import { STEP3_V2_FLAG, step3FormatToman, step3PlanName, step3Normalize } from "../src/lib/bale-step3-plans.ts";
+import { STEP3_V2_TEXTS, STEP3_V2_FLAG, step3FormatToman, step3PlanName, step3Normalize, step3BuildOffers, step3Display, step3MatchTyped, THOUSANDS_SEP } from "../src/lib/bale-step3-plans.ts";
 import { LRM } from "../src/lib/ltr-number.ts";
 
 const DB = process.env.CRM_DATABASE_PATH;
@@ -43,17 +43,18 @@ const mkPlan = (id, name, bank, principal, termArr, active = 1, ranks = null) =>
     [id, name, bank, principal, termArr.map((t) => t[0]).join(","), terms(termArr), active, AT]);
   if (ranks) execute("INSERT INTO loan_plan_conditions(plan_id,customer_ranks) VALUES(?,?)", [id, ranks]);
 };
-for (const id of [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110]) { executeChanges("DELETE FROM loan_plans WHERE id=?", [id]); executeChanges("DELETE FROM loan_plan_conditions WHERE plan_id=?", [id]); }
+for (const id of [9101, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9109, 9110, 9111]) { executeChanges("DELETE FROM loan_plans WHERE id=?", [id]); executeChanges("DELETE FROM loan_plan_conditions WHERE plan_id=?", [id]); }
 mkPlan(9101, "ترنم", "ملت", "300000000", [[12, 60], [24, 55]]);            // best net = 12 months × 60% = 180,000,000
 mkPlan(9102, "طرح سپهر", "پاسارگاد", "300000000", [[18, 56.7]]);           // name already has «طرح»; 170,100,000
 mkPlan(9103, "ستاره آبی", "اقتصاد نوین", "200000000", [[24, 55]]);          // 110,000,000
 mkPlan(9104, "کیان ۲", "ملی", "400000000", [[24, 53]]);                      // 212,000,000 — digits / ک / ی normalising
-mkPlan(9105, "ترنم", "ملت", "100000000", [[12, 63]]);                        // same name as 9101 → skipped (buttons carry the name only)
+mkPlan(9105, "ترنم", "ملت", "100000000", [[24, 63]]);                        // r2: same name as 9101, own row → «طرح ترنم ۲۴ ماهه ۱»
 mkPlan(9106, "بانک ملت لندتک پلاس", "ملت", "250000000", [[24, 60]]);        // forbidden words stripped → «طرح ملت پلاس», 150,000,000
 mkPlan(9107, "بدون درصد", "ملت", "300000000", []);                           // no net payout → never offered
 mkPlan(9108, "غیرفعال", "ملت", "300000000", [[24, 60]], 0);                  // inactive → never offered
 mkPlan(9109, "فقط D3", "ملت", "300000000", [[24, 60]], 1, "D3");            // rank D3 only; the customer is A1 → not offered
 mkPlan(9110, "زحل", "ملت", "300000000", [[12, 80], [24, 80]]);               // tie on net → shorter term (12) → 240,000,000
+mkPlan(9111, "ترنم", "ملت", "150000000", [[24, 60]]);                        // r2: third «ترنم», same 24-month term as 9105 → «… ۲۴ ماهه ۲»
 
 const plansHash = () => createHash("sha256").update(JSON.stringify(queryRows("SELECT * FROM loan_plans ORDER BY id"))).digest("hex");
 const hashBefore = plansHash();
@@ -72,7 +73,7 @@ const seedApp = (customerId, planId, daysAgo = 1) => {
 };
 // popularity (cases in the last 30 days) fixes today's ordering: 9101(9) > 9102(8) > 9103(7) > 9104(6) > 9110(5) > 9106(4) > the rest
 const others = [insCust("نمونه یک", "09120009001", "B1"), insCust("نمونه دو", "09120009002", "B1")];
-const pop = { 9101: 9, 9102: 8, 9103: 7, 9104: 6, 9110: 5, 9106: 4, 9105: 3, 9107: 2, 9108: 2, 9109: 2 };
+const pop = { 9101: 9, 9105: 9, 9102: 8, 9103: 7, 9104: 6, 9110: 5, 9106: 4, 9111: 3, 9107: 2, 9108: 2, 9109: 2 };
 for (const [pid, n] of Object.entries(pop)) for (let i = 0; i < n; i++) seedApp(others[i % 2], Number(pid), 1 + (i % 20));
 
 const FORBIDDEN = ["بانک", "لندتک", "بان" + "ك", "لندت" + "ك"];
@@ -139,17 +140,17 @@ await checkAsync("list: exact spec format, ≤3 plans, Persian digits with «٬�
 `مرحله ۳ از ۷ — انتخاب طرح
 طرح‌های مناسب شما:
 
-۱. طرح ترنم
+۱. طرح ترنم ۱۲ ماهه
 مبلغ واریزی به شما: ۱۸۰٬۰۰۰٬۰۰۰ تومان
 مدت بازپرداخت: ۱۲ ماه
 
-۲. طرح سپهر
+۲. طرح ترنم ۲۴ ماهه ۱
+مبلغ واریزی به شما: ۶۳٬۰۰۰٬۰۰۰ تومان
+مدت بازپرداخت: ۲۴ ماه
+
+۳. طرح سپهر
 مبلغ واریزی به شما: ۱۷۰٬۱۰۰٬۰۰۰ تومان
 مدت بازپرداخت: ۱۸ ماه
-
-۳. طرح ستاره آبی
-مبلغ واریزی به شما: ۱۱۰٬۰۰۰٬۰۰۰ تومان
-مدت بازپرداخت: ۲۴ ماه
 
 یکی از طرح‌ها را از دکمه‌های پایین انتخاب کنید.`;
   assert.equal(noLrm(m.text), expected);
@@ -164,7 +165,7 @@ await checkAsync("list: exact spec format, ≤3 plans, Persian digits with «٬�
 });
 
 check("keyboard: one full-width row per plan (name only), two-button row, back row", () => {
-  assert.deepEqual(rowsOf(S.last()), [["طرح ترنم"], ["طرح سپهر"], ["طرح ستاره آبی"], ["پیشنهادهای دیگه", "هیچ‌کدوم رو نمی‌خوام"], [CB_TEXTS.backMenu]]);
+  assert.deepEqual(rowsOf(S.last()), [["طرح ترنم ۱۲ ماهه"], ["طرح ترنم ۲۴ ماهه ۱"], ["طرح سپهر"], ["پیشنهادهای دیگه", "هیچ‌کدوم رو نمی‌خوام"], [CB_TEXTS.backMenu]]);
   const mk = cbReplyMarkup(S.last().keyboard);
   assert.equal(mk.resize_keyboard, true);
   noForbidden(JSON.stringify(mk), "keyboard");
@@ -174,17 +175,23 @@ check("ordering/eligibility parity with today's step 3 (first three offers = cla
   const classic = cbTop3Plans(S.custId, NOW).map((p) => p.id);
   const offers = cbStep3Offers(S.custId, NOW);
   assert.deepEqual(offers.slice(0, 3).map((o) => o.id), classic);
-  assert.ok(!offers.some((o) => [9105, 9107, 9108, 9109].includes(o.id)), "dup name / no net / inactive / other rank never offered");
-  assert.deepEqual(offers.map((o) => o.id), [9101, 9102, 9103, 9104, 9110, 9106]);
+  assert.ok(!offers.some((o) => [9107, 9108, 9109].includes(o.id)), "no net / inactive / other rank never offered");
+  assert.ok(offers.some((o) => o.id === 9105), "r2: a same-name plan is NOT dropped");
+  assert.deepEqual(offers.map((o) => o.id), [9101, 9105, 9102, 9103, 9104, 9110, 9106, 9111]);
 });
 
 await checkAsync("«پیشنهادهای دیگه»: next 3 in the same format, then the rest, then the end message with only none/back", async () => {
   let out = await S.say("پیشنهادهای دیگه");
   let m = out.at(-1);
   const t = noLrm(m.text);
-  assert.ok(t.startsWith("مرحله ۳ از ۷ — انتخاب طرح\nطرح‌های مناسب شما:\n\n۱. طرح کیان ۲\nمبلغ واریزی به شما: ۲۱۲٬۰۰۰٬۰۰۰ تومان\nمدت بازپرداخت: ۲۴ ماه\n\n۲. طرح زحل\nمبلغ واریزی به شما: ۲۴۰٬۰۰۰٬۰۰۰ تومان\nمدت بازپرداخت: ۱۲ ماه\n\n۳. طرح ملت پلاس\nمبلغ واریزی به شما: ۱۵۰٬۰۰۰٬۰۰۰ تومان\nمدت بازپرداخت: ۲۴ ماه\n\n"), t);
+  assert.ok(t.startsWith("مرحله ۳ از ۷ — انتخاب طرح\nطرح‌های مناسب شما:\n\n۱. طرح ستاره آبی\nمبلغ واریزی به شما: ۱۱۰٬۰۰۰٬۰۰۰ تومان\nمدت بازپرداخت: ۲۴ ماه\n\n۲. طرح کیان ۲\nمبلغ واریزی به شما: ۲۱۲٬۰۰۰٬۰۰۰ تومان\nمدت بازپرداخت: ۲۴ ماه\n\n۳. طرح زحل\nمبلغ واریزی به شما: ۲۴۰٬۰۰۰٬۰۰۰ تومان\nمدت بازپرداخت: ۱۲ ماه\n\n"), t);
   noForbidden(m.text, "page 2");
-  assert.deepEqual(rowsOf(m), [["طرح کیان ۲"], ["طرح زحل"], ["طرح ملت پلاس"], ["پیشنهادهای دیگه", "هیچ‌کدوم رو نمی‌خوام"], [CB_TEXTS.backMenu]]);
+  assert.deepEqual(rowsOf(m), [["طرح ستاره آبی"], ["طرح کیان ۲"], ["طرح زحل"], ["پیشنهادهای دیگه", "هیچ‌کدوم رو نمی‌خوام"], [CB_TEXTS.backMenu]]);
+  out = await S.say("پیشنهادهای دیگه");
+  m = out.at(-1);
+  const t3 = noLrm(m.text);
+  assert.ok(t3.startsWith("مرحله ۳ از ۷ — انتخاب طرح\nطرح‌های مناسب شما:\n\n۱. طرح ملت پلاس\nمبلغ واریزی به شما: ۱۵۰٬۰۰۰٬۰۰۰ تومان\nمدت بازپرداخت: ۲۴ ماه\n\n۲. طرح ترنم ۲۴ ماهه ۲\nمبلغ واریزی به شما: ۹۰٬۰۰۰٬۰۰۰ تومان\nمدت بازپرداخت: ۲۴ ماه\n\n"), t3);
+  assert.deepEqual(rowsOf(m), [["طرح ملت پلاس"], ["طرح ترنم ۲۴ ماهه ۲"], ["پیشنهادهای دیگه", "هیچ‌کدوم رو نمی‌خوام"], [CB_TEXTS.backMenu]]);
   out = await S.say("پیشنهادهای دیگه");
   m = out.at(-1);
   assert.equal(out.length, 1);
@@ -203,7 +210,7 @@ await checkAsync("«هیچ‌کدوم رو نمی‌خوام»: reply text, main
   const tasksBefore = queryRow("SELECT COUNT(*) n FROM customer_bale_tasks WHERE customer_id=?", [s.custId]).n;
   const out = await s.say("هیچ‌کدوم رو نمی‌خوام");
   assert.equal(out.length, 1);
-  assert.equal(out[0].text, "باشه، طرحی انتخاب نشد. هر وقت خواستید از منو «طرح‌ها» را بزنید.");
+  assert.equal(out[0].text, "باشه، طرحی انتخاب نشد. هر وقت خواستید از منو «ثبت درخواست» را بزنید.");
   assert.equal(out[0].keyboard, "cb_menu");
   assert.deepEqual(rowsOf(out[0]).flat(), [CB_TEXTS.menuTrack, CB_TEXTS.menuApply, CB_TEXTS.menuAi, CB_TEXTS.menuExpert]);
   const ev = s.sys();
@@ -219,8 +226,8 @@ await checkAsync("«هیچ‌کدوم رو نمی‌خوام»: reply text, main
 
 await checkAsync("plan button: selection recorded → step 4 with «طرح … انتخاب شد: … تومان، … ماه»", async () => {
   const s = newScenario(); await s.say(CB_BTNS.resume);
-  const out = await s.say("طرح ترنم");
-  assert.equal(noLrm(out[0].text), "طرح ترنم انتخاب شد: ۱۸۰٬۰۰۰٬۰۰۰ تومان، ۱۲ ماه");
+  const out = await s.say("طرح ترنم ۱۲ ماهه");
+  assert.equal(noLrm(out[0].text), "طرح ترنم ۱۲ ماهه انتخاب شد: ۱۸۰٬۰۰۰٬۰۰۰ تومان، ۱۲ ماه");
   assert.ok(out[0].text.includes(LRM + "۱۸۰٬۰۰۰٬۰۰۰" + LRM));
   assert.ok(out[1].text.startsWith("مرحله ۴ از ۷"), "then the step-4 prompt: " + out[1].text);
   const f = s.filing();
@@ -241,15 +248,34 @@ await checkAsync("selection from page 2 (button) works and uses that page's plan
 
 await checkAsync("typed text: with/without «طرح», ZWNJ, extra spaces, Arabic ي/ك, Persian/Arabic digits → that selection", async () => {
   const cases = [
-    ["ترنم", 9101], ["طرح ترنم", 9101], ["طرح‌ترنم", 9101], ["  طرح   ترنم  ", 9101], ["سپهر", 9102], ["طرح سپهر", 9102],
-    ["ستاره آبی", 9103], ["ستاره‌آبی", 9103], ["طرح ستاره آبي", 9103], ["ستاره آبی".replace("ی", "ي"), 9103],
+    ["سپهر", 9102], ["طرح سپهر", 9102],
+    // r2: shared name WITH its term (button label, bare months, «ماهه», Arabic letters / digits)
+    ["طرح ترنم ۱۲ ماهه", 9101], ["ترنم ۱۲ ماهه", 9101], ["ترنم 12", 9101], ["طرح‌ترنم‌۱۲", 9101], ["ترنم ١٢ ماه", 9101],
+    ["طرح ترنم ۲۴ ماهه ۱", 9105], ["ترنم ۲۴ ماهه ۱", 9105],
   ];
   for (const [typed, id] of cases) {
     const s = newScenario(); await s.say(CB_BTNS.resume);
     await s.say(typed);
     assert.equal(s.filing().plan_id, id, `typed «${typed}»`);
   }
-  // page 2: digits + Arabic kaf/yeh
+  // r2: a shared name typed WITHOUT a term is ambiguous → «لطفاً یکی از دکمه‌ها را بزنید»
+  for (const typed of ["ترنم", "طرح ترنم", "طرح‌ترنم", "  طرح   ترنم  ", "ترنم".replace("ی", "ي")]) {
+    const s = newScenario(); await s.say(CB_BTNS.resume);
+    const out = await s.say(typed);
+    assert.equal(out.at(-1).text, "لطفاً یکی از دکمه‌ها را بزنید", `shared bare «${typed}»`);
+    assert.equal(s.filing().plan_id, null);
+    assert.deepEqual(rowsOf(out.at(-1)), [["طرح ترنم ۱۲ ماهه"], ["طرح ترنم ۲۴ ماهه ۱"], ["طرح سپهر"], ["پیشنهادهای دیگه", "هیچ‌کدوم رو نمی‌خوام"], [CB_TEXTS.backMenu]]);
+  }
+  // r2: «ترنم ۲۴» on page 1, where only one 24-month «ترنم» is shown (9105) → selects it (matching is among the shown plans)
+  { const s = newScenario(); await s.say(CB_BTNS.resume);
+    await s.say("ترنم ۲۴");
+    assert.equal(s.filing().plan_id, 9105); }
+  // page 2: digits + Arabic kaf/yeh, plus page-2 plan «ستاره آبی»
+  for (const typed2 of ["ستاره آبی", "ستاره‌آبی", "طرح ستاره آبي", "ستاره آبی".replace("ی", "ي")]) {
+    const s = newScenario(); await s.say(CB_BTNS.resume); await s.say("پیشنهادهای دیگه");
+    await s.say(typed2);
+    assert.equal(s.filing().plan_id, 9103, `typed «${typed2}»`);
+  }
   for (const typed of ["کیان ۲", "كيان ۲", "طرح كيان 2", "كيان ٢", "طرح‌کیان‌۲"]) {
     const s = newScenario(); await s.say(CB_BTNS.resume); await s.say("پیشنهادهای دیگه");
     await s.say(typed);
@@ -264,7 +290,7 @@ await checkAsync("typed text: with/without «طرح», ZWNJ, extra spaces, Arabi
   const more = await t2.say("پیشنهادهای دیگه".replace("ی", "ي"));
   assert.ok(noLrm(more.at(-1).text).includes("طرح کیان ۲"));
   const none = await t2.say("هیچ کدوم رو نمیخوام".replace("ی", "ي"));
-  assert.equal(none.at(-1).text, "باشه، طرحی انتخاب نشد. هر وقت خواستید از منو «طرح‌ها» را بزنید.");
+  assert.equal(none.at(-1).text, "باشه، طرحی انتخاب نشد. هر وقت خواستید از منو «ثبت درخواست» را بزنید.");
 });
 
 await checkAsync("other text → «لطفاً یکی از دکمه‌ها را بزنید» with the same keyboard; state and plan untouched", async () => {
@@ -272,7 +298,7 @@ await checkAsync("other text → «لطفاً یکی از دکمه‌ها را �
   for (const junk of ["سلام", "۱", "نمیدونم", "طرح"]) {
     const out = await s.say(junk);
     assert.equal(out.length, 1); assert.equal(out[0].text, "لطفاً یکی از دکمه‌ها را بزنید");
-    assert.deepEqual(rowsOf(out[0]), [["طرح ترنم"], ["طرح سپهر"], ["طرح ستاره آبی"], ["پیشنهادهای دیگه", "هیچ‌کدوم رو نمی‌خوام"], [CB_TEXTS.backMenu]]);
+    assert.deepEqual(rowsOf(out[0]), [["طرح ترنم ۱۲ ماهه"], ["طرح ترنم ۲۴ ماهه ۱"], ["طرح سپهر"], ["پیشنهادهای دیگه", "هیچ‌کدوم رو نمی‌خوام"], [CB_TEXTS.backMenu]]);
   }
   const f = s.filing(); assert.equal(f.plan_id, null); assert.equal(f.step, 3);
 });
@@ -293,6 +319,52 @@ await checkAsync("no eligible plan at all: the «no more» text with reject/back
     assert.equal(out.at(-1).text, "فعلاً طرح دیگری برای شما نداریم.");
     assert.deepEqual(rowsOf(out.at(-1)), [["هیچ‌کدوم رو نمی‌خوام"], [CB_TEXTS.backMenu]]);
   } finally { for (const r of saved) executeChanges("UPDATE loan_plans SET active=? WHERE id=?", [r.active, r.id]); }
+});
+
+// Preview data for the rendered 390 shots: the real texts + reply keyboards the bot queued for these synthetic conversations.
+if (process.env.T1146_OUT) {
+  const view = (out) => out.map((m) => ({ text: noLrm(m.text), kb: m.keyboard ? cbReplyMarkup(m.keyboard)?.keyboard.map((r) => r.map((b) => b.text)) ?? null : null }));
+  const shots = {};
+  { const s = newScenario(); shots.a = { user: CB_BTNS.resume, bot: view(await s.say(CB_BTNS.resume)) }; }
+  { const s = newScenario(); await s.say(CB_BTNS.resume); await s.say("پیشنهادهای دیگه"); shots.b = { user: "پیشنهادهای دیگه", bot: view(await s.say("پیشنهادهای دیگه")) }; }
+  { const s = newScenario(); await s.say(CB_BTNS.resume); shots.c = { user: "هیچ‌کدوم رو نمی‌خوام", bot: view(await s.say("هیچ‌کدوم رو نمی‌خوام")) }; }
+  writeFileSync(process.env.T1146_OUT, JSON.stringify(shots, null, 1));
+}
+check("r2 separator: every thousands separator in the queued step-3 texts is U+066C (never U+002C / U+060C)", () => {
+  const rows = Object.values(JSON.parse(readFileSync(process.env.T1146_OUT || "/var/tmp/t1146/fixture-out.json", "utf8"))).flatMap((v) => v.bot).filter((m) => m.text.includes("مبلغ واریزی به شما"));
+  assert.ok(rows.length >= 1, "queued v2 list texts");
+  const seen = {};
+  for (const r of rows) for (const m of String(r.text).matchAll(/[۰-۹]([^۰-۹\u200E\s])[۰-۹]/g)) seen[m[1].codePointAt(0).toString(16)] = (seen[m[1].codePointAt(0).toString(16)] ?? 0) + 1;
+  console.log("    separator codepoints between digits:", JSON.stringify(seen));
+  assert.deepEqual(Object.keys(seen), ["66c"]);
+  assert.equal(THOUSANDS_SEP.codePointAt(0), 0x066c);
+  const f = step3FormatToman("170000000");
+  assert.deepEqual([...f].filter((c) => !/[۰-۹]/.test(c)).map((c) => c.codePointAt(0)), [0x066c, 0x066c]);
+  assert.ok(!f.includes(",") && !f.includes("\u060C"));
+});
+
+check("r2 main menu really has «ثبت درخواست», and the reject text names it", () => {
+  const menu = cbReplyMarkup("cb_menu").keyboard.flat().map((b) => b.text);
+  assert.ok(menu.includes("ثبت درخواست"), JSON.stringify(menu));
+  assert.equal(STEP3_V2_TEXTS.rejected, "باشه، طرحی انتخاب نشد. هر وقت خواستید از منو «ثبت درخواست» را بزنید.");
+});
+
+check("r2 shared names: own rows, term suffix only for shared names, number only when name+term collide", () => {
+  const mk = (id, name, months) => ({ id, name, principal_amount: "300000000", installment_terms: JSON.stringify([{ installments: months, depositPercent: 50 }]) });
+  const a = step3BuildOffers([mk(1, "ستاره آبی", 18), mk(2, "ستاره آبی", 24), mk(3, "سپهر", 24)]);
+  assert.deepEqual(a.map(step3Display), ["طرح ستاره آبی ۱۸ ماهه", "طرح ستاره آبی ۲۴ ماهه", "طرح سپهر"]);
+  const b = step3BuildOffers([mk(1, "ستاره آبی", 24), mk(2, "ستاره آبی", 24), mk(3, "ستاره آبی", 12)]);
+  assert.deepEqual(b.map(step3Display), ["طرح ستاره آبی ۲۴ ماهه ۱", "طرح ستاره آبی ۲۴ ماهه ۲", "طرح ستاره آبی ۱۲ ماهه"]);
+  // typed matching on a page with the two ستاره آبی
+  assert.equal(step3MatchTyped(a, "ستاره آبی"), null);
+  assert.equal(step3MatchTyped(a, "ستاره آبی ۲۴ ماهه")?.id, 2);
+  assert.equal(step3MatchTyped(a, "ستاره آبی 24")?.id, 2);
+  assert.equal(step3MatchTyped(a, "طرح ستاره آبی ۱۸")?.id, 1);
+  assert.equal(step3MatchTyped(a, "سپهر")?.id, 3);
+  assert.equal(step3MatchTyped(b, "ستاره آبی ۲۴ ماهه"), null, "same name and same term → still ambiguous");
+  assert.equal(step3MatchTyped(b, "ستاره آبی ۲۴ ماهه ۲")?.id, 2);
+  // no net → excluded
+  assert.equal(step3BuildOffers([{ id: 9, name: "بی‌درصد", principal_amount: "300000000", installment_terms: "[]" }]).length, 0);
 });
 
 check("helpers: amount format, name prefix, forbidden words, normaliser", () => {
@@ -324,15 +396,6 @@ check("no loan_plans row was written, and nothing reached Bale / the network", (
   assert.equal(sent, 0, "no message from this run was marked sent");
 });
 
-// Preview data for the rendered 390 shots: the real texts + reply keyboards the bot queued for these synthetic conversations.
-if (process.env.T1146_OUT) {
-  const view = (out) => out.map((m) => ({ text: noLrm(m.text), kb: m.keyboard ? cbReplyMarkup(m.keyboard)?.keyboard.map((r) => r.map((b) => b.text)) ?? null : null }));
-  const shots = {};
-  { const s = newScenario(); shots.a = { user: CB_BTNS.resume, bot: view(await s.say(CB_BTNS.resume)) }; }
-  { const s = newScenario(); await s.say(CB_BTNS.resume); await s.say("پیشنهادهای دیگه"); shots.b = { user: "پیشنهادهای دیگه", bot: view(await s.say("پیشنهادهای دیگه")) }; }
-  { const s = newScenario(); await s.say(CB_BTNS.resume); shots.c = { user: "هیچ‌کدوم رو نمی‌خوام", bot: view(await s.say("هیچ‌کدوم رو نمی‌خوام")) }; }
-  writeFileSync(process.env.T1146_OUT, JSON.stringify(shots, null, 1));
-}
 globalThis.fetch = realFetch;
 console.log(failures.length ? `\nFAILED: ${failures.length}\n - ${failures.join("\n - ")}` : "\nALL PASS");
 process.exitCode = failures.length ? 1 : 0;

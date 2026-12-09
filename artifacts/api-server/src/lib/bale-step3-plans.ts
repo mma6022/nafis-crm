@@ -21,12 +21,12 @@ export const STEP3_V2_TEXTS = {
   btnMore: "پیشنهادهای دیگه",
   btnNone: "هیچ‌کدوم رو نمی‌خوام",
   noMore: "فعلاً طرح دیگری برای شما نداریم.",
-  rejected: "باشه، طرحی انتخاب نشد. هر وقت خواستید از منو «طرح‌ها» را بزنید.",
+  rejected: "باشه، طرحی انتخاب نشد. هر وقت خواستید از منو «ثبت درخواست» را بزنید.",
   pressButton: "لطفاً یکی از دکمه‌ها را بزنید",
   rejectEvent: "طرح رد شد",
 } as const;
 
-export type Step3Offer = { id: number; label: string; months: number; payout: string };
+export type Step3Offer = { id: number; label: string; months: number; payout: string; /** r2: display label (button, title, confirmation) — the name, plus « NN ماهه» when the name is shared, plus « K» when name and term are both shared. */ dl?: string };
 export type Step3PlanRow = { id: number; name: string | null; principal_amount: unknown; installment_terms: unknown };
 export type Step3State = { v: 2; mode: "page" | "end" | "rejected"; offset: number; shown: Step3Offer[] };
 
@@ -34,8 +34,10 @@ const PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
 const faDigitsLocal = (v: string) => v.replace(/[0-9]/g, (d) => PERSIAN_DIGITS[Number(d)]);
 
 /** 170000000 → «۱۷۰٬۰۰۰٬۰۰۰» (Persian digits, «٬» separator). */
+/** U+066C ARABIC THOUSANDS SEPARATOR «٬» — never the Latin comma U+002C or the Arabic comma U+060C. */
+export const THOUSANDS_SEP = "\u066C";
 export function step3FormatToman(amount: string): string {
-  return faDigitsLocal(String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, "٬"));
+  return faDigitsLocal(String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, THOUSANDS_SEP));
 }
 
 /** Plan name for the customer: «لندتک» / «بانک» removed, «طرح» prefix exactly once. null when nothing usable is left. */
@@ -83,30 +85,46 @@ export function step3OfferFor(row: Step3PlanRow): Step3Offer | null {
   return best ? { id: Number(row.id), label, months: best.months, payout: best.payout } : null;
 }
 
-/** Offers in the given (already eligibility-filtered, already ordered) row order. Plans without a computable net are skipped; a name already
- *  offered earlier is skipped (buttons carry the name only, so two plans with one name could not be told apart). */
+/** Offers in the given (already eligibility-filtered, already ordered) row order. r2: same-name plans are NOT merged — each plan gets its own
+ *  row. Only plans whose name is shared get the term in their display label («طرح ستاره آبی ۲۴ ماهه»); when two same-name plans also share
+ *  the term, a further number is added in list order («طرح ستاره آبی ۲۴ ماهه ۱»). Plans without a computable net are skipped. */
 export function step3BuildOffers(rows: Step3PlanRow[]): Step3Offer[] {
-  const seen = new Set<string>();
   const out: Step3Offer[] = [];
-  for (const r of rows) {
-    const o = step3OfferFor(r);
-    if (!o) continue;
-    const key = step3NameKey(o.label);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(o);
+  for (const r of rows) { const o = step3OfferFor(r); if (o) out.push(o); }
+  const nameCount = new Map<string, number>();
+  const termCount = new Map<string, number>();
+  for (const o of out) {
+    const n = step3NameKey(o.label);
+    nameCount.set(n, (nameCount.get(n) ?? 0) + 1);
+    termCount.set(`${n}|${o.months}`, (termCount.get(`${n}|${o.months}`) ?? 0) + 1);
+  }
+  const seenTerm = new Map<string, number>();
+  for (const o of out) {
+    const n = step3NameKey(o.label);
+    if ((nameCount.get(n) ?? 0) < 2) { o.dl = o.label; continue; }
+    const tk = `${n}|${o.months}`;
+    let dl = `${o.label} ${faDigitsLocal(String(o.months))} ماهه`;
+    if ((termCount.get(tk) ?? 0) > 1) {
+      const k = (seenTerm.get(tk) ?? 0) + 1;
+      seenTerm.set(tk, k);
+      dl += ` ${faDigitsLocal(String(k))}`;
+    }
+    o.dl = dl;
   }
   return out;
 }
 
+/** Display label of an offer (states saved by the first version have no dl → the plain name). */
+export const step3Display = (o: Step3Offer): string => o.dl ?? o.label;
+
 export function step3PageText(stepHead: string, page: Step3Offer[]): string {
   const blocks = page.map((o, i) =>
-    `${faDigitsLocal(String(i + 1))}. ${o.label}\nمبلغ واریزی به شما: ${ltrNumber(step3FormatToman(o.payout))} تومان\nمدت بازپرداخت: ${faDigitsLocal(String(o.months))} ماه`);
+    `${faDigitsLocal(String(i + 1))}. ${step3Display(o)}\nمبلغ واریزی به شما: ${ltrNumber(step3FormatToman(o.payout))} تومان\nمدت بازپرداخت: ${faDigitsLocal(String(o.months))} ماه`);
   return `${stepHead}\n${STEP3_V2_TEXTS.heading}\n\n${blocks.join("\n\n")}\n\n${STEP3_V2_TEXTS.footer}`;
 }
 
 export function step3SelectedText(o: Step3Offer): string {
-  return `${o.label} انتخاب شد: ${ltrNumber(step3FormatToman(o.payout))} تومان، ${faDigitsLocal(String(o.months))} ماه`;
+  return `${step3Display(o)} انتخاب شد: ${ltrNumber(step3FormatToman(o.payout))} تومان، ${faDigitsLocal(String(o.months))} ماه`;
 }
 
 /** Reply keyboard: one full-width row per plan (name only), «پیشنهادهای دیگه» | «هیچ‌کدوم رو نمی‌خوام», «بازگشت به منو». */
@@ -137,9 +155,24 @@ export function step3ParseState(raw: string | null | undefined): Step3State | nu
   } catch { return null; }
 }
 
-/** The shown plan a typed text selects (same normalising as buttons, «طرح» optional), or null. */
+/** The shown plan a typed text selects, or null (= «لطفاً یکی از دکمه‌ها را بزنید»).
+ *  Exact match on the display label / button (normalised, «طرح» optional) always wins. A bare name (no term) selects only when exactly one
+ *  shown offer has it and that offer's name is not shared; a shared name typed without its term is ambiguous. A name typed with its term
+ *  («ستاره آبی ۲۴ ماهه» or «ستاره آبی 24») selects the shown offer with that name and term, if exactly one. */
 export function step3MatchTyped(shown: Step3Offer[], typed: string): Step3Offer | null {
   const k = step3NameKey(typed);
   if (!k) return null;
-  return shown.find((o) => step3NameKey(o.label) === k) ?? null;
+  const exact = shown.filter((o) => step3NameKey(step3Display(o)) === k);
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return null;
+  const bare = shown.filter((o) => step3NameKey(o.label) === k);
+  if (bare.length) return bare.length === 1 && step3Display(bare[0]) === bare[0].label ? bare[0] : null;
+  const withTerm: Step3Offer[] = [];
+  for (const o of shown) {
+    const n = step3NameKey(o.label);
+    if (!k.startsWith(n) || k.length === n.length) continue;
+    const rest = k.slice(n.length).replace(/ماهه?$/, "");
+    if (/^\d{1,3}$/.test(rest) && Number(rest) === o.months) withTerm.push(o);
+  }
+  return withTerm.length === 1 ? withTerm[0] : null;
 }
