@@ -114,24 +114,24 @@ await ok("a phone nobody has: empty list; a name is never treated as a phone; id
   same(await list({ q: "فرامرز" }), [lFara]);
 });
 await ok("scope: an expert finds phone matches only among the chats they can already see", async () => {
-  assert.ok(expert8 && expert2);;
+  assert.ok(expert8 && expert2);
   flag(`flag.bale_bot.user.${expert8.id}`, "1"); flag(`flag.bale_bot.user.${expert2.id}`, "1");
   const bot8 = crmDb.prepare("SELECT id FROM bale_bots WHERE user_id=?").get(expert8.id).id; const bot2 = crmDb.prepare("SELECT id FROM bale_bots WHERE user_id=?").get(expert2.id).id;
   crmDb.prepare("UPDATE bale_bot_chats SET bot_id=? WHERE id IN (?,?,?)").run(bot8, lFara, pNima, pSara);       // expert 8's bot: linked Faramarz (sp 6 = own), typed-number Nima, Sara
   crmDb.prepare("UPDATE bale_bot_chats SET bot_id=? WHERE id IN (?,?,?)").run(bot2, lMaryam, lArab, pKamran);   // expert 2's bot: Maryam, Arabic, Kamran
   const a = await listAs(expert8.id, { q: "9120000101" });
-  assert.equal(a.status, 200); same(a.j, [lFara]);;
-  const ball = await listAs(expert8.id, {});
-  assert.equal(b.j.chats.length, 0);;
+  assert.equal(a.status, 200); same(a.j, [lFara]);
+  const b = await listAs(expert8.id, { q: "9350000303" });
+  assert.equal(b.j.chats.length, 0);
   const c = await listAs(expert8.id, { q: "9120000202" }); // Arabic-letter customer on the other expert's bot
-  assert.equal(c.j.chats.length, 0);;
-  const d = await listAs(expert2.id, { q: "9350000303" }); assert.equal(d.status, 200); same(d.j, [lMaryam]);;
-  const e = await listAs(expert2.id, { q: "9120000101" }); assert.equal(e.j.chats.length, 0);;
+  assert.equal(c.j.chats.length, 0);
+  const d = await listAs(expert2.id, { q: "9350000303" }); assert.equal(d.status, 200); same(d.j, [lMaryam]);
+  const e = await listAs(expert2.id, { q: "9120000101" }); assert.equal(e.j.chats.length, 0);
   const f = await listAs(expert8.id, { q: "90000404" }); same(f.j, [pNima]); // typed number on own bot;
-  const g = await listAs(expert2.id, { q: "90000404" }); assert.equal(g.j.chats.length, 0);;
+  const g = await listAs(expert2.id, { q: "90000404" }); assert.equal(g.j.chats.length, 0);
 });
 await ok("bbSearchNorm: unit", () => {
-  assert.equal(bbSearchNorm("  كاظمي\u200c  "), "کاظمی"); assert.equal(bbSearchNorm("١٢۳abc"), "123abc"); assert.equal(bbSearchNorm(null), ""); assert.equal(bbSearchNorm("A\u200fB"), "ab");;
+  assert.equal(bbSearchNorm("  كاظمي\u200c  "), "کاظمی"); assert.equal(bbSearchNorm("١٢۳abc"), "123abc"); assert.equal(bbSearchNorm(null), ""); assert.equal(bbSearchNorm("A\u200fB"), "ab");
 });
 srv.close();
 console.log(`t1105-bale-list-search: ${passed} passed, 0 failed`);
