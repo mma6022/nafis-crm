@@ -4,7 +4,7 @@ import { VcHeaderBadge } from '@/features/voip-call/VoipCall';
 import { VoipAnywhereFirstFormHost } from '@/features/voip-call/VoipAnywhere';
 import { useRmConfig } from '@/features/reminder-must/api';
 import { CustomerName } from '@/components/customer/CustomerName';
-import { Activity, Moon, Lock, AudioLines, BarChart3, Bot, Banknote, Bell, BellRing, ChevronDown, ClipboardList, Contact, FileSignature, Filter, HandCoins, Headset, Landmark, Layers, LayoutDashboard, Link2, LifeBuoy, LogOut, Menu, MessageCircle, MoreHorizontal, Sparkles, MessagesSquare, MessageSquare, Pencil, Phone, PhoneCall, PhoneIncoming, PieChart, Radar, Receipt, Rocket, Save, Send, Settings, ShieldAlert, ShieldCheck, ShoppingBag, SlidersHorizontal, Smartphone, Store, UserCog, UserPlus, UsersRound, Wallet, Building2, Coins, Instagram, Calculator, X, ListChecks, Share2, Search, Bug, type LucideIcon } from 'lucide-react';
+import { Activity, Moon, Lock, AudioLines, BarChart3, Bot, Banknote, Bell, BellRing, ChevronDown, ClipboardList, Contact, FileSignature, Filter, HandCoins, Headset, Landmark, Layers, LayoutDashboard, Link2, LifeBuoy, LogOut, Menu, MessageCircle, MoreHorizontal, Sparkles, MessagesSquare, MessageSquare, Pencil, Phone, PhoneCall, PhoneIncoming, PieChart, Radar, Receipt, Rocket, Save, Send, Settings, ShieldAlert, ShieldCheck, ShoppingBag, SlidersHorizontal, Smartphone, Store, UserCog, UserPlus, UsersRound, Wallet, Building2, Coins, Instagram, Calculator, X, ListChecks, Share2, Search, Bug, Megaphone, type LucideIcon } from 'lucide-react';
 import { UserAvatar, AvatarPicker } from '@/components/UserAvatar';
 import { useHealthCheck, getHealthCheckQueryKey, useGetAuthSession, useLogout, useUpdateAuthProfile, useListReminders, useAcknowledgeReminder, getListRemindersQueryKey, getGetAuthSessionQueryKey, type CrmUser, type Reminder } from '@workspace/api-client-react';
 import { Link, useLocation } from 'wouter';
@@ -60,6 +60,7 @@ import { useMyWorkFlags, useMyWorkMe } from '@/features/my-performance-v11/api';
 import { applyMyWorkDock, MY_WORK_HREF } from '@/features/my-performance-v11/dock';
 import { useShMe } from '@/features/social-hub/api';
 import { useDcMe } from '@/features/document-catalog/api';
+import { useAnnMe } from '@/features/news-popup/api';
 import { ShDrawerTools, shMobileTitle } from '@/features/social-hub/ShellTools';
 import { openSfSearch } from '@/features/sales-fixes/api';
 import { useDiagnostics } from '@/diagnostics/DiagnosticsProvider';
@@ -84,7 +85,7 @@ import { useTabState } from '@/lib/tab-coordinator';
 
 const nafissLogoUrl = `${import.meta.env.BASE_URL}nafiss-financial-logo.png`;
 
-type NavItem = { href: string; label: string; icon: LucideIcon; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean; ann?: boolean };
 
 // Routes and permission rules are unchanged; only grouping, order, labels of groups and icons are new.
 const allNavItems: NavItem[] = [
@@ -98,6 +99,7 @@ const allNavItems: NavItem[] = [
   { href: '/manual-verifications', label: 'بررسی دستی هویت', icon: ShieldCheck, adminOnly: true },
   { href: '/loan-applications', label: 'درخواست‌های تسهیلات', icon: Landmark, permission: 'loan_applications.view' },
   { href: '/loan-plans', label: 'طرح‌های تسهیلاتی', icon: Layers, permission: 'loan_plans.view' },
+  { href: '/announcements', label: 'اعلام عمومی', icon: Megaphone, ann: true }, // t1113: announcements.publish while flag.crm_announcements_v1 is ON
   { href: '/document-catalog', label: 'تعریف مدارک', icon: ClipboardList, dc: true }, // t1050: admins + sales managers while flag.bale_doc_tagging_v1 is ON
   { href: '/contracts', label: 'قراردادها', icon: FileSignature, permission: 'contracts.view' },
   { href: '/credit-rank-overrides', label: 'نادیده گرفتن رتبه', icon: ShieldAlert, adminOnly: true },
@@ -158,7 +160,7 @@ const navGroups: NavGroup[] = [
   { id: 'loans', label: 'وام و قرارداد', icon: HandCoins, hrefs: ['/loan-applications', '/smart-filing', '/loan-plans', '/document-catalog', '/contracts', '/credit-rank-overrides'] },
   { id: 'goods', label: 'خرید کالا', icon: Store, hrefs: ['/goods-purchases', '/sales-commissions', '/my-performance', '/my-wallet'] },
   { id: 'finance', label: 'مالی و پرداخت', icon: Banknote, hrefs: ['/payment-orders', '/wallet-management', '/bank-accounts', '/accounting'] },
-  { id: 'comms', label: 'پیام‌ها و تلفن', icon: Headset, hrefs: ['/chat', '/internal-chat', '/messengers', '/settings/bale', '/bale/autoreply', '/instagram-inbox', '/social-hub', '/mobile-calls', '/phone', '/call-center'] },
+  { id: 'comms', label: 'پیام‌ها و تلفن', icon: Headset, hrefs: ['/chat', '/internal-chat', '/messengers', '/settings/bale', '/bale/autoreply', '/instagram-inbox', '/social-hub', '/announcements', '/mobile-calls', '/phone', '/call-center'] },
   { id: 'reports', label: 'گزارش‌ها', icon: PieChart, hrefs: ['/sales-reports', '/customer-segments', '/sales-performance', '/sales-kpi', '/site-analytics', '/social-monitor-reports', '/voice-notes-usage', '/call-queue-events', '/call-queue-discipline', '/daily-plans'] },
   { id: 'admin', label: 'مدیریت و تنظیمات', icon: SlidersHorizontal, hrefs: ['/users', '/sales-teams', '/sales-team-admin', '/sales-admin', '/settings/notifications', '/settings/assistants', '/settings/default-owner', '/settings/links', '/call-queue-events', '/settings/call-queue', '/settings/releases'] },
 ];
@@ -320,6 +322,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const mpMe = useMyWorkMe(Boolean(user) && mpOn).data;
   const shMeNav = useShMe(Boolean(user)).data; // social-hub v1.1
   const dcMeNav = useDcMe(user?.role === 'admin').data; // t1050 «تعریف مدارک»
+  const annMeNav = useAnnMe(Boolean(user)).data; // t1113 «اعلام عمومی»
   const basePageTitle = isAdminUser && (location === '/my-wallet' || location.startsWith('/my-wallet/')) ? 'کیف پول کارشناس‌ها' : location === '/settings/links' && !lpMe?.enabled ? 'تنظیمات' /* links v1.0 off: same title as before */ : location === '/sales-teams' && mtMe?.readonly ? 'تیم من' : titleFor(location);
   
   // SALES-SHELL v2 (per-user flag.sales_shell_v2.user.<id>; ALL OFF by default): no sidebar, bottom dock / tab bar.
@@ -369,6 +372,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     if (item.mpWork) return Boolean(mpOn && mpMe?.canView);
     if (item.sh) return Boolean(shMeNav?.enabled && shMeNav.manager);
     if (item.dc) return Boolean(dcMeNav?.enabled && dcMeNav.canManage);
+    if (item.ann) return Boolean(annMeNav?.enabled && annMeNav.canPublish);
     if (item.ct) return Boolean(ctCfg?.enabled && (ctCfg.manager || ctCfg.viewer)); // t742s2933: plain admin keeps the report (read-only)
     if (item.cq === 'discipline') return Boolean(cqCfg?.manager && cqCfg.flags.discipline);
     // R2 «پنل محدود»: only «صف تماس من» and «یادآورها» stay in the menu.

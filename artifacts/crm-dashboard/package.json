@@ -8,6 +8,7 @@
     "build": "vite build --config vite.config.ts && node scripts/dashboard-no-landline-fixture.mjs",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:t1113-plan-docs-map": "node --experimental-strip-types scripts/plan-docs-map-fixture.mjs",
     "test:releases-model": "node --experimental-strip-types scripts/releases-model-fixture.mjs",
     "test:t1069-dark-theme": "node --experimental-strip-types scripts/t1069-dark-theme-fixture.mjs",
     "gen:dark-theme": "node scripts/gen-dark-theme.mjs",

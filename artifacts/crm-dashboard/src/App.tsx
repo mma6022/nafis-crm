@@ -15,6 +15,7 @@ import '@/features/social-monitor-reports.css';
 import { usePageAccessMe, paDecide } from '@/features/page-access/api';
 import { VoipProvider } from '@/components/voip/VoipProvider';
 import { AfterCallPopup } from '@/components/voip/AfterCallPopup';
+import { NewsPopupHost } from '@/features/news-popup/NewsPopupHost'; // t1113 «خبر فوری» / «اعلام عمومی» popup queue (both flags OFF → renders nothing)
 import { S132bLayer } from '@/features/voip-call/S132bLayer'; // SIMOTEL-132 B: renders nothing unless flag.simotel132b is on
 import { VoipDock } from '@/components/voip/VoipDock';
 import { PageLoaderBridge, PageLoaderSuspense } from '@/lib/page-loader/PageLoaderBridge';
@@ -65,6 +66,7 @@ const Calls = lazy(() => import('@/pages/Calls'));
 const Consultations = lazy(() => import('@/pages/Consultations'));
 const CallbackRequests = lazy(() => import('@/pages/CallbackRequests'));
 const LoanPlans = lazy(() => import('@/pages/LoanPlans'));
+const AnnouncementsPage = lazy(() => import('@/features/news-popup/AnnouncementsPage')); // t1113 «اعلام عمومی» (flag.crm_announcements_v1, announcements.publish)
 const DocumentCatalogPage = lazy(() => import('@/features/document-catalog/CatalogPage')); // t1050 (flag.bale_doc_tagging_v1)
 const LoanApplications = lazy(() => import('@/pages/LoanApplications'));
 const LoanApplicationDetail = lazy(() => import('@/pages/LoanApplicationDetail'));
@@ -178,9 +180,12 @@ function HomeRoute() {
       return <Redirect to={firstAllowed?.[1] ?? '/login'} />;
     }
     return (
-      <CrmShell>
-        <Dashboard />
-      </CrmShell>
+      <>
+        <NewsPopupHost />
+        <CrmShell>
+          <Dashboard />
+        </CrmShell>
+      </>
     );
   }
   
@@ -281,6 +286,7 @@ function AppWithRoutes() {
             
             <Route>
               <ProtectedRoute>
+                <NewsPopupHost />
                 <RoutedErrorBoundary>
                   <CrmShell>
                     <Switch>
@@ -302,6 +308,7 @@ function AppWithRoutes() {
                       <Route path="/consultations"><PermissionRoute permission="consultations.view"><Consultations /></PermissionRoute></Route>
                       <Route path="/callback-requests"><PermissionRoute permission="callbacks.view"><CallbackRequests /></PermissionRoute></Route>
                     <Route path="/loan-plans"><PermissionRoute permission="loan_plans.view"><LoanPlans /></PermissionRoute></Route>
+                    <Route path="/announcements"><PermissionRoute permission="announcements.publish"><AnnouncementsPage /></PermissionRoute></Route>
                     <Route path="/document-catalog"><AdminOnlyRoute><DocumentCatalogPage /></AdminOnlyRoute></Route>
                     <Route path="/loan-applications"><PermissionRoute permission="loan_applications.view"><FilesGate><LoanApplications /></FilesGate></PermissionRoute></Route>
                     <Route path="/loan-applications/:id"><PermissionRoute permission="loan_applications.view"><LoanApplicationDetail /></PermissionRoute></Route>

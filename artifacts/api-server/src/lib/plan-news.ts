@@ -47,12 +47,12 @@ export type PnChange = { key: string; label: string; before: string; after: stri
 
 const faDigits = (v: string | number) => String(v).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[+d]);
 const money = (v: unknown) => (v == null || v === "" ? "" : /^\d+$/.test(String(v)) ? `${faDigits(Number(v).toLocaleString("en-US").replace(/,/g, "٬"))} تومان` : String(v));
-function optLabel(fieldKeys: string[], value: unknown): string {
+function optLabel(fieldKeys: string[], value: unknown, fallback: Record<string, string> = {}): string {
   const v = String(value ?? "").trim(); if (!v) return "";
   try {
     const r = queryRow<{ l: string }>(`SELECT label_fa l FROM consult_options WHERE field_key IN (${fieldKeys.map(() => "?").join(",")}) AND option_value=? LIMIT 1`, [...fieldKeys, v]);
-    return r?.l ?? v;
-  } catch { return v; }
+    return r?.l ?? fallback[v] ?? v;
+  } catch { return fallback[v] ?? v; }
 }
 const listOf = (v: unknown): string[] => {
   if (Array.isArray(v)) return v.map(String);
@@ -106,13 +106,13 @@ export function planSnapshot(plan: any): PnField[] {
   put("name", "نام طرح", plan.name);
   put("active", "وضعیت", plan.active ? "فعال" : "غیرفعال");
   put("loanType", "نوع طرح", optLabel(["loan_type"], plan.loanType));
-  put("processMode", "روش اجرا", optLabel(["process_mode"], plan.processMode));
+  put("processMode", "روش اجرا", optLabel(["process_mode"], plan.processMode, { in_person: "حضوری", remote: "غیرحضوری", both: "هردو" }));
   put("bankName", "بانک", plan.bankName);
   put("platformName", "پلتفرم", plan.platformName);
   put("principalAmount", "مبلغ طرح", money(plan.principalAmount));
   put("annualInterest", "نرخ سود سالانه", plan.annualInterest ? `${faDigits(plan.annualInterest)}٪` : "");
   put("filingFeeToman", "هزینه ثابت تشکیل پرونده", money(plan.filingFeeToman));
-  put("grantDays", "زمان انجام", optLabel(["need_days"], plan.grantDays));
+  put("grantDays", "زمان انجام", optLabel([], plan.grantDays, { under_7: "زیر ۷ روز", "7_to_10": "بین ۷ تا ۱۰ روز", "10_to_15": "۱۰ تا ۱۵ روز" }));
   const terms = (plan.installmentTerms ?? []) as Array<{ installments: number; prepaymentPercent: number; deductionPercent: number; depositPercent: number }>;
   put("installmentTerms", "اقساط و درصدها", terms.map((t) => `${faDigits(t.installments)} ماهه: پیش‌پرداخت ${faDigits(t.prepaymentPercent)}٪، کسر ${faDigits(t.deductionPercent)}٪، واریزی ${faDigits(t.depositPercent)}٪`).join("\n"), true);
   let tpl = "";

@@ -27,6 +27,9 @@ import { EmptyState, Modal } from '@/components/DataTools';
 import { CHECK_KIND_LABEL, encodeSide, NO_REQUIREMENTS, requirementsText, sideRequirements, type SideRequirements } from '@/lib/plan-requirements';
 import { BalePlanFileBadge, BalePlanFileBox } from '@/features/bale/BalePlanFilePanel';
 import { PlanDocsBox } from '@/features/document-catalog/PlanDocsBox'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
+import { PlanDocsStep } from '@/features/document-catalog/PlanDocsStep'; // t1113: wizard «مدارک» step reads «تعریف مدارک»
+import { useDcMe, type DcType, type PlanReq } from '@/features/document-catalog/api';
+import { emptySel, legacyToSelection, selectionFromItems, selectionToItems, selectionToLegacy, type PlanSel } from '@/features/document-catalog/plan-docs-map';
 import { BwsPlanTermsBox } from '@/features/bale-workspace/PlanTermsBox'; // «فضای کار بله» و (flag.bale_workspace_v1; nothing while OFF)
 import { PlanRateAlerts, PlanRateFacts, planRateKeys } from '@/features/plan-rates/PlanRatePanel';
 import { faPercent, processModeLabel } from '@/lib/plan-list-format';
@@ -370,6 +373,28 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
   const [form, setForm] = useState<BaseForm>(blankForm);
   const [terms, setTerms] = useState<InstallmentTermForm[]>([]);
   const [documents, setDocuments] = useState<string[]>([]);
+  // t1113: «مدارک» from «تعریف مدارک» (flag.bale_doc_tagging_v1, admins). Untouched docs on an existing plan are saved exactly as loaded.
+  const dcMe = useDcMe();
+  const catalogOn = Boolean(dcMe.data?.enabled && dcMe.data.canManage);
+  const dcTypesQ = useQuery({ queryKey: ['dc-list'], enabled: catalogOn, queryFn: () => api.get<{ canManage: boolean; types: DcType[] }>('/document-catalog') });
+  const dcPlanQ = useQuery({ queryKey: ['dc-plan', plan?.id ?? 0], enabled: catalogOn && Boolean(plan?.id), retry: false, queryFn: () => api.get<{ items: PlanReq[] }>(`/document-catalog/plans/${plan?.id}`) });
+  const [docSel, setDocSel] = useState<PlanSel>(emptySel());
+  const [legacyKept, setLegacyKept] = useState<string[]>([]);
+  const [docsTouched, setDocsTouched] = useState(false);
+  const [docsReady, setDocsReady] = useState(false);
+  const docsInitFor = useRef('');
+  useEffect(() => {
+    if (!catalogOn || !dcTypesQ.data || (plan?.id && !dcPlanQ.data && !dcPlanQ.isError)) return;
+    const tag = String(plan?.id ?? 'new');
+    if (docsInitFor.current === tag) return;
+    docsInitFor.current = tag;
+    const known = new Set(dcTypesQ.data.types.map((t) => t.key));
+    const mapped = legacyToSelection(plan?.requiredDocuments ?? [], known);
+    const items = dcPlanQ.data?.items ?? [];
+    setDocSel(items.length ? selectionFromItems(items) : mapped.sel);
+    setLegacyKept(mapped.unmatched);
+    setDocsTouched(false); setDocsReady(true);
+  }, [catalogOn, dcTypesQ.data, dcPlanQ.data, dcPlanQ.isError, plan?.id, plan?.requiredDocuments]);
   const [conditions, setConditions] = useState<ConditionForm[]>([]);
   const [step, setStep] = useState<PlanStepKey>('basics');
   const [route, setRoute] = useState(0);
@@ -536,7 +561,9 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
         deductionPercent: Number(term.deductionPercent || 0),
         depositPercent: Number(term.depositPercent || 0),
       })),
-      requiredDocuments: documents,
+      requiredDocuments: catalogOn && docsReady && (docsTouched || !plan) ? selectionToLegacy(docSel, legacyKept) : documents,
+      ...(catalogOn && docsReady && (docsTouched || (!plan && Object.keys(docSel.borrower).length + Object.keys(docSel.guarantor).length > 0))
+        ? { catalogDocuments: selectionToItems(docSel, (dcTypesQ.data?.types ?? []).map((t) => t.key)) } : {}),
       conditions: conditions.map((condition, index) => {
         const customer = encodeSide(condition.customer);
         const guarantor = encodeSide(condition.needsGuarantor ? condition.guarantor : NO_REQUIREMENTS);
@@ -674,7 +701,13 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
 
         {current.key === 'docs' ? <div className="pc-body">
           <div className="field full"><label>قالب قرارداد</label><select value={form.contractTemplateId} onChange={(e) => setForm({ ...form, contractTemplateId: e.target.value })} required><option value="">انتخاب قالب قرارداد</option>{templates.map(tpl => <option key={tpl.id} value={tpl.id}>{tpl.name}</option>)}</select></div>
-          <div className="field"><label>لیست مدارک مورد نیاز</label><DictionaryChips selected={documents} options={optionsFor(options, 'required_document')} onChange={setDocuments} testId="required-documents" /></div>
+          <div className="field full pds-field"><label>لیست مدارک مورد نیاز{catalogOn ? <span className="pc-hint"> از «تعریف مدارک»</span> : null}</label>
+            {catalogOn ? (docsReady && dcTypesQ.data
+              ? <PlanDocsStep types={dcTypesQ.data.types} sel={docSel} onSel={(next) => { setDocSel(next); setDocsTouched(true); }} legacy={legacyKept}
+                  legacyLabel={(key) => labelsFor([key], optionsFor(options, 'required_document'))[0] ?? key} onDropLegacy={(key) => { setLegacyKept(legacyKept.filter((k) => k !== key)); setDocsTouched(true); }} />
+              : <div className="subtle-note" data-testid="plan-docs-loading">در حال خواندن «تعریف مدارک»…</div>)
+              : <DictionaryChips selected={documents} options={optionsFor(options, 'required_document')} onChange={setDocuments} testId="required-documents" />}
+          </div>
           <div className="field"><label>توضیحات طرح</label><textarea value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} data-testid="textarea-plan-notes" /></div>
         </div> : null}
 
@@ -698,7 +731,10 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
           </dl></div>) : <div className="pc-review-card"><header><strong>مسیرها</strong><button type="button" onClick={() => goStep('applicant')}>ویرایش</button></header><p className="subtle-note">بدون مسیر؛ شرایط کلی طرح بررسی می‌شود.</p></div>}
           <div className="pc-review-card"><header><strong>مدارک و قرارداد</strong><button type="button" onClick={() => goStep('docs')}>ویرایش</button></header><dl>
             <dt>قالب قرارداد</dt><dd>{templates.find((tpl) => String(tpl.id) === form.contractTemplateId)?.name || '—'}</dd>
-            <dt>مدارک</dt><dd>{documents.length ? labelsFor(documents, optionsFor(options, 'required_document')).join('، ') : '—'}</dd>
+            {catalogOn && docsReady && dcTypesQ.data ? <>
+              {(['borrower', 'guarantor'] as const).map((party) => <><dt>مدارک {party === 'borrower' ? 'متقاضی' : 'ضامن'}</dt><dd>{dcTypesQ.data!.types.filter((t) => docSel[party][t.key]).map((t) => `${t.name} (${docSel[party][t.key] === 'req' ? 'الزامی' : 'اختیاری'})`).join('، ') || '—'}</dd></>)}
+              {legacyKept.length ? <><dt>مدارک قدیمی</dt><dd>{labelsFor(legacyKept, optionsFor(options, 'required_document')).join('، ')}</dd></> : null}
+            </> : <><dt>مدارک</dt><dd>{documents.length ? labelsFor(documents, optionsFor(options, 'required_document')).join('، ') : '—'}</dd></>}
           </dl></div>
         </div> : null}
       </form>

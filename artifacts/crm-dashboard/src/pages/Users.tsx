@@ -369,6 +369,7 @@ const permissionLabels: Record<string, string> = {
   'callbacks.view': 'مشاهده درخواست‌های تماس سایت',
   'callbacks.manage': 'پیگیری درخواست‌های تماس (وضعیت، «به من تخصیص بده»، یادداشت، تبدیل)',
   'callbacks.assign': 'تخصیص درخواست تماس به دیگران (مدیر)',
+  'announcements.publish': 'انتشار «اعلام عمومی» (پنجره‌ی خبر فوری برای کاربران انتخابی)',
   'dashboard.view': 'مشاهده داشبورد',
   'customers.view': 'مشاهده مشتریان',
   'customers.create': 'ثبت مشتری',
