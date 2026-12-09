@@ -11,6 +11,7 @@ type BotRow = { id: number; user_id: number; [k: string]: unknown };
 type ChatRow = { id: number; owner_id?: number; customer_id?: number | null; [k: string]: unknown };
 import { LOAN_STAGE_LABELS } from "./manager-work";
 import { normalizeMobile } from "./ics24";
+import { ltrNumber, stripBidiMarks } from "./ltr-number";
 import { planChoiceLabel, planLabelForCustomer, publicBankNames } from "./plan-label";
 import { aiAutoOffIfNoKey, aiEnabled } from "./ai-master";
 import {
@@ -68,14 +69,14 @@ export const CB_TEXTS = {
   creditOtp: "کد یک‌بارمصرف به شماره‌تان پیامک شد. کد را اینجا وارد کنید؛ در پیام‌ها تکرار نمی‌شود.",
   /* t1068: Shahkar (national ID ↔ mobile) runs BEFORE the OTP is sent. */
   creditShahkarOk: "تطابق کد ملی و شماره‌ی موبایل تأیید شد.",
-  creditConsentTo: (m: string) => `کد به شماره‌ی ${m} پیامک می‌شود. اگر این شماره درست نیست، قبل از ارسال آن را ویرایش کنید.`,
+  creditConsentTo: (m: string) => `کد به شماره‌ی ${ltrNumber(m)} پیامک می‌شود. اگر این شماره درست نیست، قبل از ارسال آن را ویرایش کنید.`,
   creditMismatch: (m: string) =>
-    `کد ملی با شماره‌ی موبایل ${m} تطابق ندارد؛ یعنی این شماره به نام صاحب این کد ملی ثبت نشده است. شماره‌ی موبایل یا کد ملی را اصلاح کنید و دوباره امتحان کنید.`,
+    `کد ملی با شماره‌ی موبایل ${ltrNumber(m)} تطابق ندارد؛ یعنی این شماره به نام صاحب این کد ملی ثبت نشده است. شماره‌ی موبایل یا کد ملی را اصلاح کنید و دوباره امتحان کنید.`,
   creditAskMobile: "شماره‌ی موبایل درست را بفرستید؛ شماره باید به نام خودتان ثبت شده باشد. مثال: ۰۹۱۲۳۴۵۶۷۸۹",
   creditInvalidMobile: "شماره‌ی موبایل معتبر نیست. شماره را ۱۱ رقمی و با ۰۹ شروع کنید. مثال: ۰۹۱۲۳۴۵۶۷۸۹",
   creditEditNid: "کد ملی را دوباره می‌گیریم و بعد تطابق آن با شماره‌ی موبایل را بررسی می‌کنیم.",
   creditNeedNid: "برای بررسی تطابق با شماره‌ی موبایل، کد ملی‌تان را یک بار دیگر می‌گیریم.",
-  creditOtpTo: (m: string) => `کد به شماره‌ی ${m} فرستاده شد. اگر پیامک نرسید، چند لحظه صبر کنید و «ارسال مجدد کد» را بزنید یا شماره را ویرایش کنید.`,
+  creditOtpTo: (m: string) => `کد به شماره‌ی ${ltrNumber(m)} فرستاده شد. اگر پیامک نرسید، چند لحظه صبر کنید و «ارسال مجدد کد» را بزنید یا شماره را ویرایش کنید.`,
   creditOtpFormat: "کد پیامکی فقط رقم است (۴ تا ۸ رقم). کد را بفرستید؛ اگر پیامک نرسیده، «ارسال مجدد کد» را بزنید.",
   creditOtpWrong: (left: number) => `کد درست نبود. دوباره بفرستید (${faDigits(left)} فرصت دیگر).`,
   creditResent: "کد دوباره فرستاده شد.",
@@ -1101,7 +1102,8 @@ export const CB_START_RE = /^\/start(?:@[A-Za-z0-9_]+)?(?:[\s_]\S*)?$/i;
 export async function cbHandleInbound(ctx: InboundCtx): Promise<CbReply | null> {
   ensureCustomerBaleSchema();
   if (!cbAnyFlagOn()) return null;
-  const t = (ctx.text || "").trim();
+  // t1139: drop bidi marks (LRM …) a customer may paste back with a wrapped number; ZWNJ in button labels is kept.
+  const t = stripBidiMarks(ctx.text || "").trim();
   const at = ctx.at ?? nowIso();
   ctx.at = at;
 
