@@ -1,0 +1,69 @@
+/* t1106 (Mohammad via Armita, Dec 8): «گفتگوها» (Bale bot inbox) list rows in the DARK theme only.
+   Every rule is scoped to html[data-theme="dark"]; the light theme is untouched.
+   Root cause: t1068 (inbox-t1068.css) paints every row #fff and the selected row #fff !important, and the manually
+   marked-unread row #FDE4E4 — none of it scoped to light. The committed dark-generated.css has no rule from
+   inbox-t1068.css, so read rows and the selected row stayed white under the dark theme's light ink (names invisible).
+   The older unread pink (.bbt .cv-r.un #FEF2F2 in bale-bot.css) WAS remapped by the generator to maroon #342021, and
+   that html-scoped rule outranks t1068's white for .un → brown/maroon unread rows. */
+
+/* ---- normal / read row ---- */
+html[data-theme="dark"] .bbt .cvl .cv-r,
+html[data-theme="dark"] .bbt .cvl .cv-r.un{background:rgba(255,255,255,.03);box-shadow:none}
+html[data-theme="dark"] .bbt .cvl .cv-r .nmr,
+html[data-theme="dark"] .bbt .cvl .cv-r .nmr .nm{color:#E8ECF8}
+html[data-theme="dark"] .bbt .cvl .cv-r .tm,
+html[data-theme="dark"] .bbt .cvl .cv-r .pv,
+html[data-theme="dark"] .bbt .cvl .cv-r.un .pv,
+html[data-theme="dark"] .bbt .cvl .cv-r.mu .pv{color:#A9B3D1}
+
+/* ---- unread (new messages .un, or manually «علامت خوانده‌نشده» .mu): faint gold + 3px gold bar on the start (right) edge ---- */
+html[data-theme="dark"] .bbt .cvl .cv-r.un,
+html[data-theme="dark"] .bbt .cvl .cv-r.mu,
+html[data-theme="dark"] .bbt .cvl .cv-r.mu.un{background:rgba(212,175,55,.08);box-shadow:inset -3px 0 0 #D4AF37}
+html[data-theme="dark"] .bbt .cvl .cv-r.un .nmr .nm,
+html[data-theme="dark"] .bbt .cvl .cv-r.mu .nmr .nm{font-weight:800}
+
+/* ---- hover ---- */
+html[data-theme="dark"] .bbt .cvl .cv-r:hover,
+html[data-theme="dark"] .bbt .cvl .cv-r.un:hover,
+html[data-theme="dark"] .bbt .cvl .cv-r.mu:hover,
+html[data-theme="dark"] .bbt .cvl .cv-r.mu.un:hover{background:rgba(255,255,255,.06)}
+
+/* ---- selected (open row): beats t1068's #fff !important ---- */
+html[data-theme="dark"] .bbt .cvl .cv-r.sel,
+html[data-theme="dark"] .bbt .cvl .cv-r.sel:hover,
+html[data-theme="dark"] .bbt .cvl .cv-r[aria-current=true],
+html[data-theme="dark"] .bbt .cvl .cv-r.sel[aria-current=true],
+html[data-theme="dark"] .bbt .cvl .cv-r.un.sel,
+html[data-theme="dark"] .bbt .cvl .cv-r.mu.sel,
+html[data-theme="dark"] .bbt .cvl .cv-r.un[aria-current=true],
+html[data-theme="dark"] .bbt .cvl .cv-r.un.sel[aria-current=true],
+html[data-theme="dark"] .bbt .cvl .cv-r.un.sel[aria-current=true]:hover,
+html[data-theme="dark"] .bbt .cvl .cv-r.mu.sel[aria-current=true]{background:rgba(91,110,225,.18)!important;box-shadow:inset 0 0 0 1px rgba(140,160,255,.35)!important}
+/* ≥1024 «open bracket» around the selected row: same border colour as the selected border */
+@media (min-width:1024px){
+  html[data-theme="dark"] .bbt .cvl .cv-r.sel::before{border-color:rgba(140,160,255,.35);border-inline-end-width:0}
+}
+
+/* ---- chips, tags, #ID badge in the rows: dark glass ---- */
+html[data-theme="dark"] .bbt .cvl .cv-r .cid,
+html[data-theme="dark"] .bbt .cvl .cv-r .chip,
+html[data-theme="dark"] .bbt .cvl .cv-r .exc,
+html[data-theme="dark"] .bbt .cvl .cv-r .cv-bots,
+html[data-theme="dark"] .bbt .cvl .cv-r .bc-own,
+html[data-theme="dark"] .bbt .cvl .cv-r .ct-root .ct-tg{background:rgba(255,255,255,.06)!important;color:#E8ECF8!important;border:1px solid rgba(255,255,255,.12)!important}
+/* keep a status hue on the chip itself (never on the whole row): awaiting number / lead / other expert */
+html[data-theme="dark"] .bbt .cvl .cv-r .chip.mut{color:#F5B54A!important;border-color:rgba(245,181,74,.35)!important}
+html[data-theme="dark"] .bbt .cvl .cv-r .chip.ld{color:#A9B5FF!important;border-color:rgba(169,181,255,.35)!important}
+html[data-theme="dark"] .bbt .cvl .cv-r .chip.s,
+html[data-theme="dark"] .bbt .cvl .cv-r .chip.r{color:#FF9A9A!important;border-color:rgba(255,107,107,.35)!important}
+
+/* ---- row menu («…») button + popup, and the unread-counter ring that was white ---- */
+html[data-theme="dark"] .bbt .cvl .cv-rmb,
+html[data-theme="dark"] .bbt .cvl .cv-rm{background:#1c2232;border-color:rgba(255,255,255,.12);color:#E8ECF8}
+html[data-theme="dark"] .bbt .cvl .cv-rm button{color:#E8ECF8}
+html[data-theme="dark"] .bbt .cvl .cv-rm button:hover{background:rgba(255,255,255,.06)}
+html[data-theme="dark"] .bbt.bw-fh .cvl .cv-r .ub,
+html[data-theme="dark"] .bbt.bw-fh .cvl .cv-r.un .ub,
+html[data-theme="dark"] .bbt.bw-fh .cvl .cv-r.sel .ub{box-shadow:0 0 0 2px #1c2232!important}
+html[data-theme="dark"] .bbt .cvl .cv-r .mud{box-shadow:0 0 0 2px #1c2232}
