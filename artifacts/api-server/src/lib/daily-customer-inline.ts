@@ -23,6 +23,7 @@ import { crmDb, execute, queryRow, queryRows } from "./crm-db";
 import { dpToday } from "./daily-plan";
 import { callHistory, currentFileAnswers } from "./history-a";
 import { listCustomerCases } from "./multi-case";
+import { caseDisplayLabel } from "./plan-label";
 import { getWalletSummaryReadOnly } from "./wallets";
 import { JOB_LABELS } from "./plan-profile-match";
 import { inquiryGuarantorCondBits } from "./inquiry-yes-no";
@@ -311,13 +312,10 @@ const STAGE_ACTION: Record<string, string> = {
   customer_documents_upload: "بارگذاری مدارک",
 };
 
-function planLabel(bankName: string | null | undefined, planName: string | null | undefined): string {
+function planLabel(bankName: string | null | undefined, planName: string | null | undefined, snapshotPlanName?: string | null): string {
   // t853u: internal CRM (today box / cases) shows loan_plans.name; bank-based label only if the name is empty.
-  const name = String(planName ?? "").trim();
-  if (name) return name;
-  const bank = String(bankName ?? "").trim();
-  if (bank) return `لندتک / ${bank}`;
-  return "لندتک";
+  // t1137 (Mohammad): shared case label — loan_plans.name, else the case's snapshot plan name, else the old «لندتک / {بانک}».
+  return caseDisplayLabel({ planName, snapshotPlanName, bankName });
 }
 
 function caseHref(id: number, _stage: string | null, _customerId: number): string {
@@ -335,7 +333,7 @@ export function dciCases(customerId: number, opts?: { includeCancelled?: boolean
       const life = psCaseLife(c.status, stage);
       return {
         id: c.id,
-        plan: planLabel(c.bankName, c.planName),
+        plan: planLabel(c.bankName, c.planName, c.snapshotPlanName),
         amount: c.requestedAmount ?? null,
         months: c.durationMonths ?? null,
         stage,

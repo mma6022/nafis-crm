@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { hasPlanSnapshotColumn, snapshotPlanNameSql } from "../lib/plan-label";
 import { customerSearchSql } from "../lib/customer-id-search";
 import { callReportDateBounds } from "../lib/call-report-filters";
 import { conditionAcceptsCreditRank } from "../lib/credit-rank-eligibility";
@@ -231,7 +232,7 @@ function shape(r: any, actor: AuthUser): any {
     salespersonIdSnapshot: r.salesperson_id_snapshot == null ? null : Number(r.salesperson_id_snapshot),
     salespersonNameSnapshot: r.salesperson_name_snapshot ?? null,
     planId: Number(r.plan_id ?? (Array.isArray(planIds) ? planIds[0] : r.plan_ids)), planIds: Array.isArray(planIds) ? planIds : [Number(r.plan_id ?? r.plan_ids)],
-    planName: r.plan_name ?? null, planBankName: r.plan_bank_name ?? null, fromBale: isFromBaleApp(Number(r.id)), consultationId: Number(r.consultation_id),
+    planName: r.plan_name ?? null, snapshotPlanName: r.snapshot_plan_name ?? null, planBankName: r.plan_bank_name ?? null, fromBale: isFromBaleApp(Number(r.id)), consultationId: Number(r.consultation_id),
      requestedAmount: r.requested_amount, requestedDurationMonths: Number(r.requested_duration_months ?? r.duration_months), approvedAmount: r.approved_amount ?? null, netAmount: r.net_amount ?? null,
       approvedAmountSource: r.approved_amount_source ?? null,
       approvedAmountGenerationId: r.approved_amount_generation_id == null ? null : Number(r.approved_amount_generation_id),
@@ -1486,7 +1487,7 @@ router.get("/loan-applications", requirePermission("loan_applications.view"), (r
     COALESCE((SELECT MAX(julianday(h.created_at)) FROM loan_application_stage_history h WHERE h.application_id=a.id),0),
     COALESCE((SELECT MAX(julianday(n.created_at)) FROM loan_application_notes n WHERE n.application_id=a.id),0),
     COALESCE((SELECT MAX(julianday(e.created_at)) FROM site_notification_events e WHERE e.resource_type='loan' AND e.resource_id=a.id),0))`;
-  const rows = queryRows<any>(`SELECT a.*,c.name customer_name,cs.name customer_salesperson_name,p.name plan_name, p.bank_name plan_bank_name ${source} ORDER BY ${loanRank.sql}${activity} DESC,a.id DESC LIMIT ? OFFSET ?`, [...params, ...loanRank.params, limit, (page - 1) * limit]);
+  const rows = queryRows<any>(`SELECT a.*,c.name customer_name,cs.name customer_salesperson_name,p.name plan_name, p.bank_name plan_bank_name, ${snapshotPlanNameSql("a", hasPlanSnapshotColumn())} snapshot_plan_name ${source} ORDER BY ${loanRank.sql}${activity} DESC,a.id DESC LIMIT ? OFFSET ?`, [...params, ...loanRank.params, limit, (page - 1) * limit]);
   const items = rows.map((row) => shape(row, u));
   if (req.query.mode === "board") {
     const board: Record<string, any[]> = {};
@@ -1512,7 +1513,7 @@ router.get("/loan-applications/attribution-review", requirePermission("loan_appl
   const rows = queryRows<any>(`SELECT a.id,a.customer_id,a.consultation_id,a.requested_by_user_id,a.created_at,a.stage,a.status,a.requested_amount,a.approved_amount,
     a.salesperson_id_snapshot,a.salesperson_name_snapshot,c.name customer_name,c.salesperson_id current_salesperson_id,
     s.name current_salesperson_name,u.username requester_username,u.full_name requester_name,u.salesperson_id requester_current_salesperson_id,
-    p.name plan_name, p.bank_name plan_bank_name
+    p.name plan_name, p.bank_name plan_bank_name, ${snapshotPlanNameSql("a", hasPlanSnapshotColumn())} snapshot_plan_name
     FROM loan_applications a
     JOIN customers c ON c.id=a.customer_id
     LEFT JOIN salespersons s ON s.id=c.salesperson_id
@@ -1522,7 +1523,7 @@ router.get("/loan-applications/attribution-review", requirePermission("loan_appl
     ORDER BY a.id DESC LIMIT 20 OFFSET ?`, [(page - 1) * 20]);
   const items = rows.map((r) => ({
     id: r.id, customerId: r.customer_id, customerName: r.customer_name, consultationId: r.consultation_id,
-    planName: r.plan_name, planBankName: r.plan_bank_name ?? null, fromBale: isFromBaleApp(Number(r.id)), createdAt: r.created_at, stage: r.stage, status: r.status,
+    planName: r.plan_name, snapshotPlanName: r.snapshot_plan_name ?? null, planBankName: r.plan_bank_name ?? null, fromBale: isFromBaleApp(Number(r.id)), createdAt: r.created_at, stage: r.stage, status: r.status,
     requestedAmount: r.requested_amount, approvedAmount: r.approved_amount,
     salespersonId: r.salesperson_id_snapshot, salespersonName: r.salesperson_name_snapshot,
     currentSalespersonId: r.current_salesperson_id, currentSalespersonName: r.current_salesperson_name,

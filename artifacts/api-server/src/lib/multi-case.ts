@@ -25,6 +25,7 @@
  */
 import { crmDb, execute, executeChanges, queryRow, queryRows } from "./crm-db";
 import { smcCanViewCustomer, type SmcResource } from "./smc-access-scope";
+import { snapshotPlanNameSql } from "./plan-label";
 
 export const MC_FLAG = "flag.multi_case_v1";
 
@@ -383,8 +384,9 @@ export function listCustomerCases(customerId: number) {
   const hasRequestedMonths = columnExists("loan_applications", "requested_duration_months");
   const months = hasMonths && hasRequestedMonths ? "COALESCE(a.duration_months, a.requested_duration_months)"
     : hasMonths ? "a.duration_months" : hasRequestedMonths ? "a.requested_duration_months" : "NULL";
-  return queryRows<{ id: number; plan_id: number | null; plan_name: string | null; bank_name: string | null; stage: string | null; status: string; open: number; requested_amount: string | null; months: number | null }>(
-    `SELECT a.id, a.plan_id, lp.name AS plan_name, ${bank} AS bank_name, a.stage, a.status,
+  const snap = columnExists("loan_applications", "plan_snapshot_json") ? snapshotPlanNameSql("a") : "NULL";
+  return queryRows<{ id: number; plan_id: number | null; plan_name: string | null; snapshot_plan_name: string | null; bank_name: string | null; stage: string | null; status: string; open: number; requested_amount: string | null; months: number | null }>(
+    `SELECT a.id, a.plan_id, lp.name AS plan_name, ${snap} AS snapshot_plan_name, ${bank} AS bank_name, a.stage, a.status,
        ${amount} AS requested_amount, ${months} AS months,
        CASE WHEN ${OPEN_SQL} THEN 1 ELSE 0 END AS open
      FROM loan_applications a LEFT JOIN loan_plans lp ON lp.id=a.plan_id
@@ -394,6 +396,7 @@ export function listCustomerCases(customerId: number) {
     id: Number(row.id),
     planId: row.plan_id == null ? null : Number(row.plan_id),
     planName: row.plan_name ?? null,
+    snapshotPlanName: row.snapshot_plan_name ?? null,
     bankName: row.bank_name ?? null,
     stage: row.stage ?? null,
     status: row.status,

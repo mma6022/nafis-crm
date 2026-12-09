@@ -1,3 +1,5 @@
+import { queryRows } from "./crm-db";
+
 /** Multi-word bank names that must never be split on the " - " list joiner
  *  used in some loan_plans.bank_name values. */
 const SINGLE_BANK_NAMES = ["اقتصاد نوین", "های بانک", "بانک ملی", "بانک ملت", "بانک سامان"];
@@ -59,3 +61,42 @@ export function internalPlanLabel(planName: string | null | undefined, bankName:
   return planLabelForCustomer(bankName);
 }
 
+
+/** t1137 (Mohammad): wherever a CASE is shown for follow-up or in a customer's case list (Bale «پیگیری پرونده‌ی تسهیلات»,
+ *  the today customer card's case list, the «پرونده‌های من» list…), the label is the case's loan plan name — loan_plans.name via the
+ *  case's plan id, else the name frozen in the case's plan snapshot — instead of the provider/bank label «لندتک / {بانک}».
+ *  Only a case with no plan name at all keeps the old «لندتک / {بانک}» label. Display only: never writes loan_plans or snapshots.
+ *  Plan-CHOICE lists (top-3 plans to apply for) and the contract sign reminder are not case lists and are unchanged. */
+export function caseDisplayLabel(c: {
+  planName?: string | null;
+  plan_name?: string | null;
+  snapshotPlanName?: string | null;
+  snapshot_plan_name?: string | null;
+  bankName?: string | null;
+  bank_name?: string | null;
+} | null | undefined): string {
+  const name = String(c?.planName ?? c?.plan_name ?? "").trim();
+  if (name) return name;
+  const snap = String(c?.snapshotPlanName ?? c?.snapshot_plan_name ?? "").trim();
+  if (snap) return snap;
+  return planLabelForCustomer(c?.bankName ?? c?.bank_name);
+}
+
+/** SQL fragment: the plan name stored in a case's plan_snapshot_json (NULL when absent/invalid or when the column does not exist).
+ *  `alias` = loan_applications alias. */
+export function snapshotPlanNameSql(alias = "a", hasColumn = true): string {
+  if (!hasColumn) return "NULL";
+  const col = `${alias}.plan_snapshot_json`;
+  return `CASE WHEN json_valid(${col}) THEN json_extract(${col}, '$.name') END`;
+}
+
+let _hasSnapshotCol: boolean | null = null;
+/** Whether loan_applications.plan_snapshot_json exists (cached). */
+export function hasPlanSnapshotColumn(): boolean {
+  if (_hasSnapshotCol == null) {
+    try {
+      _hasSnapshotCol = queryRows<{ name: string }>("PRAGMA table_info(loan_applications)").some((c) => c.name === "plan_snapshot_json");
+    } catch { _hasSnapshotCol = false; }
+  }
+  return _hasSnapshotCol;
+}
