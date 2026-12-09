@@ -32,8 +32,8 @@ export function emptyHint(i: EmptyHintInput): EmptyHint {
   const fl = filterLabel(i.filter, i.contactFeature);
   if (fl) parts.push(`وضعیت «${fl}»`);
   if (i.expert) parts.push(`کارشناس «${i.expertName || 'انتخاب‌شده'}»`);
-  if (i.tagsActive) parts.push('صافی برچسب');
-  if (i.star !== '') parts.push('صافی ستاره');
+  if (i.tagsActive) parts.push("فیلتر برچسب");
+  if (i.star !== '') parts.push("فیلتر ستاره");
   const searchInAll = q && fl && i.search ? i.search.all : 0;
   return { parts, searchInAll, narrowed: parts.length > 0 };
 }

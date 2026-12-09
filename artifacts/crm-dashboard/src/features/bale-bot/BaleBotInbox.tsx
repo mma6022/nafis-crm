@@ -269,7 +269,7 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
   const showExperts = me.view === 'all' || (data?.experts?.length ?? 0) > 0;
   return <section className="pane lst" aria-label="گفتگوها" ref={secRef} onScrollCapture={onScrollCap}>
     {me.view === 'own' && me.bot?.status === 'err' ? <div className="offb" role="alert"><I n="alert" /><div><b>ربات شما قطع است</b><span>بله توکن ربات را قبول نکرد و پیام تازه نمی‌رسد. پیام‌های این مدت فقط ۲۴ ساعت روی بله می‌ماند؛ به مدیر سیستم بگویید توکن را عوض کند.</span></div></div> : null}
-    <div className="lh"><div className="r1"><h2>گفتگوهای بله</h2>{fh && me.view === 'own' && u ? <button className="btn lk sm" type="button" title={`ble.ir/${u}`} aria-label={`کپی لینک ربات من، ble.ir/${u}`} onClick={() => copyText(`https://ble.ir/${u}`, toast)}><I n="copy" />لینک ربات من</button> : null}{me.canManage ? <Link className="btn lk sm" href="/bale-bot/admin"><I n="shield" />ربات‌ها</Link> : null}</div>
+    <div className="lh"><div className="r1">{fh && me.view === 'own' && u ? <button className="btn lk sm" type="button" title={`ble.ir/${u}`} aria-label={`کپی لینک ربات من، ble.ir/${u}`} onClick={() => copyText(`https://ble.ir/${u}`, toast)}><I n="copy" />لینک ربات من</button> : null}{me.canManage ? <Link className="btn lk sm" href="/bale-bot/admin"><I n="shield" />ربات‌ها</Link> : null}</div>
       {fh ? (showExperts ? <ExpertDropdown experts={data?.experts ?? []} value={expert} onChange={setExpert} /> : null)
         : showExperts ? <div className="mgf" role="radiogroup" aria-label="کارشناس">
         <button className="fb" type="button" role="radio" aria-checked={expert === ''} onClick={() => setExpert('')}>همه‌ی کارشناس‌ها</button>
@@ -348,10 +348,10 @@ function EmptyList({ data, q, filter, expert, tagFilter, star, contactFeature, o
   const h = emptyHint({ q, filter, expert, expertName: data?.experts.find((e) => e.id === expert)?.name, tagsActive: tagFilter.none || tagFilter.ids.length > 0, star, contactFeature, search: data?.counts.search });
   if (!h.narrowed) return <div className="lempty"><b>گفتگویی پیدا نشد</b></div>;
   return <div className="lempty" data-testid="bb-empty-hint"><b>گفتگویی پیدا نشد</b>
-    <span className="leh-why">صافی‌های فعال: {h.parts.join('، ')}. شمارنده‌ها کل گفتگوها را نشان می‌دهند، نه فقط همین صافی‌ها را.</span>
+    <span className="leh-why">فیلترهای فعال: {h.parts.join('، ')}.</span>
     <span className="leh-act">
-      {h.searchInAll > 0 ? <button className="btn gh sm" type="button" onClick={onAll} data-testid="bb-empty-all">در «همه» {fa(h.searchInAll)} مورد پیدا شد، نمایش بده</button> : null}
-      <button className="btn gh sm" type="button" onClick={onClear} data-testid="bb-empty-clear">پاک کردن صافی‌ها</button>
+      {h.searchInAll > 0 ? <button className="btn gh sm" type="button" onClick={onAll} data-testid="bb-empty-all">نمایش {fa(h.searchInAll)} مورد در همه‌ی گفتگوها</button> : null}
+      <button className="btn gh sm" type="button" onClick={onClear} data-testid="bb-empty-clear">پاک کردن فیلترها</button>
     </span></div>;
 }
 
