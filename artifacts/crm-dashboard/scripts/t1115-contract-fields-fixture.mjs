@@ -172,4 +172,13 @@ t('r2: shared diagnostics inline button icon-only under 600px', () => {
   assert.match(css, /@media \(max-width: 599px\) \{\s*\.modal \.modal-head \.diag-inline \{ width: 44px; height: 44px;/);
 });
 
+// r3 — admin edit labels all match the safte label size (16px / 600); wizard «قبلی» uses text arrow «→» (U+2192).
+t('r3: admin edit field labels 16px/600; wizard «قبلی» text arrow →', () => {
+  const css = read('src/features/contract-manual-fields/contract-manual-fields.css');
+  assert.match(css, /\.cf-admin label\[style\]:not\(:has\(> input\[type="checkbox"\]\)\),\s*\.cf-admin div\[style\] > span:first-child:not\(\.cf-unit\) \{\s*font-size: 16px !important; font-weight: 600 !important;/);
+  const wiz = read('src/components/loan-applications/CreateWizard.tsx');
+  assert.equal((wiz.match(/<span className="lwz-prev-arrow" aria-hidden="true">\u2192<\/span>\s*قبلی/g) || []).length, 5);
+  assert.doesNotMatch(wiz, /<ChevronRight size=\{18\} \/>\s*قبلی/);
+});
+
 console.log(`t1115 fixture: ${n}/${n} passed`);

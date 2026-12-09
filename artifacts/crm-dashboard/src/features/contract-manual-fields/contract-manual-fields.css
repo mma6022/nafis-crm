@@ -88,3 +88,12 @@ html[data-theme="dark"] .form-footer.cf-issue-footer > .btn.cf-issue-cancel { bo
 /* t1115 r2 — admin «ثبت ویرایش»: filled primary when enabled; the .fdv1 / dark `button{background:none}` resets would otherwise strip it. */
 .cf-admin [data-testid="admin-edit-submit"].btn-primary:not(:disabled) { background: #3f5fb4 !important; border: 1px solid #3f5fb4 !important; color: #fff !important; min-height: 44px; }
 .cf-admin [data-testid="admin-edit-submit"].btn-primary:disabled { min-height: 44px; cursor: not-allowed; }
+
+/* t1115 r3 — admin «ویرایش اطلاعات پرونده»: every field label the same size as the safte (manual contract) labels (16px, weight 600).
+   Header eyebrow «مدیر» and the dialog title are untouched. */
+.cf-admin label[style]:not(:has(> input[type="checkbox"])),
+.cf-admin div[style] > span:first-child:not(.cf-unit) {
+  font-size: 16px !important; font-weight: 600 !important;
+}
+/* t1115 r3 — wizard «قبلی»: text arrow «→» (U+2192), pairs with «ادامه ←». */
+.lwz .lwz-prev-arrow { display: inline-block; font-size: 18px; line-height: 1; margin-inline-end: 2px; }

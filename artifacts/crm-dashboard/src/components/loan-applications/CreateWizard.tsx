@@ -1192,7 +1192,7 @@ function StepFilingFee({ customer, selectedPlan, feeChargeId, setFeeChargeId, on
       </>
     )}
     <div className="form-footer">
-      <button type="button" className="btn btn-ghost" onClick={onPrev}><ChevronRight size={18} /> قبلی</button>
+      <button type="button" className="btn btn-ghost" onClick={onPrev}><span className="lwz-prev-arrow" aria-hidden="true">→</span> قبلی</button>
       {!feeChargeId && !feeIsZero && <button type="button" className="btn btn-primary" disabled={!plan || (!affordable && !hasPendingKey) || pending} onClick={pay} data-testid="btn-pay-filing-fee">{pending ? 'در حال ثبت...' : hasPendingKey ? 'بازیابی نتیجه پرداخت و ادامه' : 'کسر هزینه و ادامه'}</button>}
       {(feeChargeId || feeIsZero) && <button type="button" className="btn btn-primary" onClick={() => { if (feeIsZero) onZeroFee?.(); onNext(); }} data-testid="btn-next-fee">ادامه <span className="lwz-next-arrow" aria-hidden="true">←</span></button>}
     </div>
@@ -1567,7 +1567,7 @@ function Step2ProfileAndCredit({ customer, onNext, onPrev, onCustomerUpdate, can
   };
   const prevButton = part === 0 && onExitToCustomer
     ? <button type="button" className="btn btn-ghost" onClick={onExitToCustomer} data-testid="btn-back-to-customer"><ChevronRight size={18} /> پرونده مشتری</button>
-    : <button type="button" className="btn btn-ghost" onClick={onPrev} data-testid="btn-prev-2"><ChevronRight size={18} /> قبلی</button>;
+    : <button type="button" className="btn btn-ghost" onClick={onPrev} data-testid="btn-prev-2"><span className="lwz-prev-arrow" aria-hidden="true">→</span> قبلی</button>;
   const fieldError = (key: string) => profileErrors[key] ? <small className="lwz-err" role="alert" id={`err-profile-${key}`}>{profileErrors[key]}</small> : null;
 
   return (
@@ -2064,7 +2064,7 @@ function Step3PlanAndTerms({ customer, selectedPlanId, selectedPlan, onSelectPla
 
       </div>
       <div className="form-footer">
-        {multiCase && part === 0 ? null : <button type="button" className="btn btn-ghost" onClick={onPrev} data-testid={part === 1 ? 'btn-prev-3' : 'btn-prev-3-0'}><ChevronRight size={18} /> قبلی</button>}
+        {multiCase && part === 0 ? null : <button type="button" className="btn btn-ghost" onClick={onPrev} data-testid={part === 1 ? 'btn-prev-3' : 'btn-prev-3-0'}><span className="lwz-prev-arrow" aria-hidden="true">→</span> قبلی</button>}
         {part === 0
           ? blockedCaseId
             ? <button type="button" className="btn pri" aria-disabled="true" tabIndex={-1} data-testid="btn-next-3-0" onClick={(event) => event.preventDefault()}>ادامه</button>
@@ -2183,7 +2183,7 @@ function Step4IdentityDocs({ customer, onNext, onPrev }: any) {
        </ul>
 
        <div className="form-footer">
-        <button type="button" className="btn btn-ghost" onClick={onPrev} data-testid="btn-prev-4"><ChevronRight size={18} /> قبلی</button>
+        <button type="button" className="btn btn-ghost" onClick={onPrev} data-testid="btn-prev-4"><span className="lwz-prev-arrow" aria-hidden="true">→</span> قبلی</button>
          <button type="button" className="btn btn-primary" onClick={continueToReview} disabled={Boolean(uploadingType)} data-testid="btn-next-4">ادامه <span className="lwz-next-arrow" aria-hidden="true">←</span></button>
       </div>
     </div>
@@ -2279,7 +2279,7 @@ function Step5Review({ customer, plan, amount, duration, onNext, onPrev, isPendi
               </button>}
           {multiCase && part === 1
             ? <button type="button" className="btn gh" onClick={() => onEdit?.(5)} disabled={isPending} data-testid="btn-edit-plan">ویرایش طرح</button>
-            : <button type="button" className="btn btn-ghost" onClick={onPrev} disabled={isPending} data-testid={part === 1 ? 'btn-prev-5' : 'btn-prev-5-0'}><ChevronRight size={18} /> قبلی</button>}
+            : <button type="button" className="btn btn-ghost" onClick={onPrev} disabled={isPending} data-testid={part === 1 ? 'btn-prev-5' : 'btn-prev-5-0'}><span className="lwz-prev-arrow" aria-hidden="true">→</span> قبلی</button>}
       </div>
     </div>
   );
