@@ -22,3 +22,14 @@
   .app-main .bbt.bw-on .pg.bbpg .bx:not(.np)>.pane.lst::after,
   .bbt.bw-on .bx:not(.np)>.pane.lst::after{inset-block-end:auto;height:0}
 }
+
+/* t1106 r4 (designer, optional, after approving ec0c1139): ≥1024 faint 1px divider between the list column and the chat column, replacing
+   the navy list/chat line removed in r3. It is the list pane's own border on its chat-facing edge (inline-end) — part of the pane box,
+   outside the rows — so rows cannot cover or cut it: it runs unbroken past the selected row and cannot box rows 1–3. The selected row's
+   bracket stays the only frame. Light rgba(18,27,63,.08); dark rgba(255,255,255,.08) (replaces the dark pane's 1px #2C3659 there). */
+@media (min-width:1024px){
+  .app-main .bbt.bw-on .pg.bbpg .bx>.pane.lst,
+  .bbt.bw-on .bx>.pane.lst{border-inline-end:1px solid rgba(18,27,63,.08)}
+  html[data-theme="dark"] .app-main .bbt.bw-on .pg.bbpg .bx>.pane.lst,
+  html[data-theme="dark"] .bbt.bw-on .bx>.pane.lst{border-inline-end:1px solid rgba(255,255,255,.08)}
+}

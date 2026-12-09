@@ -117,6 +117,10 @@ for (const theme of ['dark', 'light']) for (const darkFirst of [true, false]) fo
     out.layout = lay;
     const lst = document.querySelector('.bx>.pane.lst'); const la = getComputedStyle(lst, '::after');
     out.divider = { h: la.height, content: la.content };
+    const lb = getComputedStyle(lst); const lr = lst.getBoundingClientRect();
+    out.lstBorder = { w: lb.borderLeftWidth, c: lb.borderLeftColor, inlineEndIsLeft: getComputedStyle(lst).direction === 'rtl', lstLeft: lr.left };
+    const sr = document.querySelector('li.cv-r.sel').getBoundingClientRect();
+    out.selLeft = sr.left;
     out.frames = [...document.querySelectorAll('li.cv-r')].map((r) => { const b = getComputedStyle(r, '::before'); const cs = getComputedStyle(r);
       return { sel: r.classList.contains('sel'), before: b.content, bt: b.borderTopWidth, br: b.borderRightWidth, bb: b.borderBottomWidth, outline: cs.outlineStyle, shadow: cs.boxShadow }; });
     return out;
@@ -193,6 +197,17 @@ for (const theme of ['dark', 'light']) for (const order of ['darkFirst', 'darkLa
   ok(X.divider.h === '0px', `${theme} list/chat divider height ${X.divider.h} (${order})`);
   const framed = X.frames.map((f, i) => (f.before !== 'none' && f.bt !== '0px') || f.outline !== 'none' ? i + 1 : null).filter(Boolean);
   ok(framed.length === 1 && X.frames[framed[0] - 1].sel, `${theme} rows with a bracket/outline: [${framed.join(',')}] — only the selected row (${order})`);
+}
+console.log('\n== r4: ≥1024 faint 1px divider on the list pane\'s chat-facing edge (plain border, unbroken past the selected row)');
+const normc = (c) => c.replace(/\s+/g, '').replace(/0\./g, '.');
+for (const order of ['darkFirst', 'darkLast']) {
+  const L = results[`light|${order}|fix`].extra, D = results[`dark|${order}|fix`].extra;
+  ok(L.lstBorder.w === '1px' && normc(L.lstBorder.c) === 'rgba(18,27,63,.08)', `light list/chat divider ${L.lstBorder.w} ${L.lstBorder.c} (${order})`);
+  ok(D.lstBorder.w === '1px' && normc(D.lstBorder.c) === 'rgba(255,255,255,.08)', `dark list/chat divider ${D.lstBorder.w} ${D.lstBorder.c} (${order})`);
+  for (const [t, X] of [['light', L], ['dark', D]]) {
+    ok(X.divider.h === '0px', `${t} old navy ::after divider still collapsed (${X.divider.h}) (${order})`);
+    ok(X.selLeft >= X.lstBorder.lstLeft + 1 - 0.01, `${t} selected row starts inside the pane border (row left ${X.selLeft}, pane left ${X.lstBorder.lstLeft}) → cannot cover/cut the divider (${order})`);
+  }
 }
 console.log(`\nt1106 fixture: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
