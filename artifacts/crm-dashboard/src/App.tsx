@@ -12,6 +12,8 @@ import LoginPage from '@/pages/Login';
 import { baleNavVisible } from '@/features/bale/api';
 import { sfScope } from '@/features/smart-filing/access';
 import '@/features/social-monitor-reports.css';
+import { startModalOpenWatcher } from '@/lib/modal-open-signal'; // t1113 r2
+import '@/lib/modal-open-dock.css';
 import { usePageAccessMe, paDecide } from '@/features/page-access/api';
 import { VoipProvider } from '@/components/voip/VoipProvider';
 import { AfterCallPopup } from '@/components/voip/AfterCallPopup';
@@ -407,6 +409,7 @@ function AppWithRoutes() {
 }
 
 function App() {
+  useEffect(() => startModalOpenWatcher(), []);
   return (
     <QueryClientProvider client={queryClient}>
       <WouterRouter base={basePath}>

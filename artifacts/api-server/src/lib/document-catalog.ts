@@ -478,8 +478,9 @@ export function missingRequiredCatalogDocs(appId: number, from: string, to: stri
   if (!dcOn()) return [];
   const fi = DC_STAGE_ORDER.indexOf(from), ti = DC_STAGE_ORDER.indexOf(to);
   if (fi < 0 || ti < 0 || ti <= fi) return []; // returns / corrections / unknown stages are never gated
-  const up = DC_STAGE_ORDER.indexOf("customer_documents_upload"), gu = DC_STAGE_ORDER.indexOf("guarantor_registration");
-  if (fi < up) return [];
+  const gu = DC_STAGE_ORDER.indexOf("guarantor_registration");
+  // t1113 r2 (Mohammad, «گزینه یک»): a file still being registered («پیش‌نویس» and the steps before «بارگذاری مدارک») is locked too;
+  // leaving those steps forward needs the plan's required borrower docs. Files whose plan has no catalog selection are unaffected (list is empty).
   ensureDcSchema();
   const a = queryRow<any>(`SELECT a.id,a.customer_id,COALESCE(a.plan_id, CASE WHEN json_valid(a.plan_ids) THEN CAST(json_extract(a.plan_ids,'$[0]') AS INTEGER) ELSE CAST(a.plan_ids AS INTEGER) END) plan_id FROM loan_applications a WHERE a.id=? AND a.deleted_at IS NULL`, [appId]);
   if (!a?.plan_id) return [];

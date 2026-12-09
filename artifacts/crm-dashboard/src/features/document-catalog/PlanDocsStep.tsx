@@ -2,6 +2,7 @@
    An even grid of equal-size selectable cards, grouped (هویتی / مدارک و اسناد / اطلاعات تایپی), with a متقاضی | ضامن switch.
    Old plans' hardcoded keys that have no catalog twin are shown as «قدیمی» chips (removable on purpose, never dropped silently). */
 import { useState } from 'react';
+import { docDisplayName } from '@/lib/doc-display-name';
 import { Check, FileText, Image as ImageIcon, IdCard, Keyboard, Paperclip, X } from 'lucide-react';
 import { faNum, kindLabel, type DcKind, type DcType } from './api';
 import type { Need, Party, PlanSel } from './plan-docs-map';
@@ -41,10 +42,10 @@ export function PlanDocsStep({ types, sel, onSel, legacy, legacyLabel, onDropLeg
           return <li key={t.key} className={`pds-card${on ? ' on' : ''}${t.active ? '' : ' off'}`} data-testid={`pds-card-${party}-${t.key}`}>
             <button type="button" className="pds-pick" aria-pressed={on} onClick={() => toggle(t)}>
               <span className="pds-ic"><Ic size={18} /></span>
-              <span className="pds-tx"><b>{t.name}</b><small>{kindLabel(t)}{t.active ? '' : '، غیرفعال'}</small></span>
+              <span className="pds-tx"><b>{docDisplayName(t.name)}</b><small>{kindLabel(t)}{t.active ? '' : '، غیرفعال'}</small></span>
               <span className="pds-ck" aria-hidden="true">{on ? <Check size={14} /> : null}</span>
             </button>
-            {on ? <span className="pds-seg" role="radiogroup" aria-label={`${t.name}: الزامی یا اختیاری`}>
+            {on ? <span className="pds-seg" role="radiogroup" aria-label={`${docDisplayName(t.name)}: الزامی یا اختیاری`}>
               {([['req', 'الزامی'], ['opt', 'اختیاری']] as const).map(([k, l]) => <button type="button" key={k} role="radio" aria-checked={need === k} className={need === k ? `is-on s-${k}` : ''} onClick={() => setNeed(t, k)} data-testid={`pds-need-${party}-${t.key}-${k}`}>{l}</button>)}
             </span> : <span className="pds-seg idle">انتخاب نشده</span>}
           </li>; })}</ul>

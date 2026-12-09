@@ -45,3 +45,12 @@ html[data-theme="dark"] .pds-seg button+button{border-inline-start-color:rgba(25
 html[data-theme="dark"] .pds-seg button.is-on.s-req{background:#E8ECF8;color:#0B1450}
 html[data-theme="dark"] .pds-chip button{background:rgba(255,255,255,.14)}
 html[data-theme="dark"] .pds-legacy{background:rgba(212,175,55,.1)}
+
+/* t1113 r2 — plan wizard modal is wider on desktop so four document cards fit (design: min(880px, 92vw)). */
+.modal.modal-plan-wizard{width:min(880px,92vw)}
+@media (min-width:1101px){.modal.modal-plan-wizard .pds-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+/* t1113 r2 — «الزامی / اختیاری» segmented control, dark theme: gold tint when active, quiet text when not (light stays navy). */
+html[data-theme="dark"] .pds-seg button{background:transparent;color:rgba(255,255,255,.6)}
+html[data-theme="dark"] .pds-seg button.is-on.s-req{background:rgba(212,175,55,.18);color:#F2D27A;box-shadow:inset 0 0 0 1px rgba(212,175,55,.45)}
+html[data-theme="dark"] .pds-seg button.is-on.s-opt{background:rgba(212,175,55,.18);color:#F2D27A;box-shadow:inset 0 0 0 1px rgba(212,175,55,.45)}

@@ -29,6 +29,8 @@ import { BalePlanFileBadge, BalePlanFileBox } from '@/features/bale/BalePlanFile
 import { PlanDocsBox } from '@/features/document-catalog/PlanDocsBox'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
 import { PlanDocsStep } from '@/features/document-catalog/PlanDocsStep'; // t1113: wizard «مدارک» step reads «تعریف مدارک»
 import { useDcMe, type DcType, type PlanReq } from '@/features/document-catalog/api';
+import { docDisplayName } from '@/lib/doc-display-name';
+import { faTomanAmount } from '@/lib/fa-amount';
 import { emptySel, legacyToSelection, selectionFromItems, selectionToItems, selectionToLegacy, type PlanSel } from '@/features/document-catalog/plan-docs-map';
 import { BwsPlanTermsBox } from '@/features/bale-workspace/PlanTermsBox'; // «فضای کار بله» و (flag.bale_workspace_v1; nothing while OFF)
 import { PlanRateAlerts, PlanRateFacts, planRateKeys } from '@/features/plan-rates/PlanRatePanel';
@@ -245,7 +247,7 @@ export default function LoanPlans() {
       <div className="plan-list">
         {plans.length ? plans.map((plan) => { const active = (plan as PlanWithStatus).active !== false; return <div className={`plan-card ${selectedId === plan.id ? 'selected' : ''}`} key={plan.id} onClick={() => setSelectedId(plan.id)} data-testid={`card-loan-plan-${plan.id}`}>
           <div className="plan-card-head"><div><h3>{plan.name}</h3><p>{plan.bankName || 'بانک مشخص نشده'}{plan.platformName ? ` · ${plan.platformName}` : ''}</p></div><span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}><BalePlanFileBadge planId={plan.id} /><span className={`inline-badge ${active ? 'active' : 'inactive'}`}>{active ? 'فعال' : 'غیرفعال'}</span></span></div>
-          <div className="plan-facts"><div className="plan-fact">سقف تسهیلات<strong>{plan.principalAmount ? `${plan.principalAmount} تومان` : '—'}</strong></div><div className="plan-fact">سود سالانه<strong>{faPercent(plan.annualInterest)}</strong></div><div className="plan-fact">اقساط<strong>{plan.installmentTerms?.map((term) => term.installments).join('، ') || plan.installments || '—'}</strong></div></div>
+          <div className="plan-facts"><div className="plan-fact">سقف تسهیلات<strong>{plan.principalAmount ? faTomanAmount(plan.principalAmount) : '—'}</strong></div><div className="plan-fact">سود سالانه<strong>{faPercent(plan.annualInterest)}</strong></div><div className="plan-fact">اقساط<strong>{plan.installmentTerms?.map((term) => term.installments).join('، ') || plan.installments || '—'}</strong></div></div>
         </div>; }) : <div className="panel"><EmptyState title="طرحی در این فیلتر نیست" description="یک طرح تازه ایجاد کنید یا فیلتر را روی همه طرح‌ها بگذارید." /></div>}
       </div>
       <PlanDetail plan={selected} loading={Boolean(selectedId) && detail.isLoading} onEdit={() => selected && setEditing(selected)} />
@@ -282,7 +284,7 @@ function PlanDetail({ plan, loading, onEdit }: { plan: LoanPlan | null; loading:
         return <div className="condition-item" key={condition.id}>
           <strong>مسیر {faDigits(index + 1)}</strong>
           <ul>
-             {condition.maxPrincipal ? <li>سقف مبلغ: {condition.maxPrincipal} تومان</li> : null}
+             {condition.maxPrincipal ? <li>سقف مبلغ: {faTomanAmount(condition.maxPrincipal)}</li> : null}
             {condition.installmentOptions?.length ? <li>اقساط مجاز: {condition.installmentOptions.join('، ')}</li> : null}
             {invalidRouteOptions(condition.installmentOptions, plan.installmentTerms).length ? <li className="condition-warning" data-testid={`warning-condition-options-${condition.id}`}>⚠ اقساط {monthsText(invalidRouteOptions(condition.installmentOptions, plan.installmentTerms))} در اقساط این طرح نیست و نادیده گرفته می‌شود؛ پیش از ذخیره‌ی دوباره‌ی طرح اصلاحش کنید.</li> : null}
             {customerRanks.length ? <li>رتبه مشتری: <GradeChipList values={customerRanks} testId={`text-condition-customer-ranks-${condition.id}`} /></li> : null}
@@ -642,7 +644,7 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
 
   const noRoute = <div className="empty-state compact-empty" data-testid="status-no-routes"><p>این طرح مسیری ندارد. بدون مسیر، شرایط کلی طرح بررسی می‌شود. برای افزودن شرط، «مسیر تازه» را بزنید.</p></div>;
 
-  return <Modal title={plan ? `ویرایش طرح — ${plan.name}` : 'طرح تسهیلاتی تازه'} eyebrow="کاتالوگ تأمین مالی" onClose={onClose} testId="loan-plan-form">
+  return <Modal title={plan ? `ویرایش طرح — ${plan.name}` : 'طرح تسهیلاتی تازه'} eyebrow="کاتالوگ تأمین مالی" onClose={onClose} testId="loan-plan-form" size="plan">
     <div className="pc-wizard">
       <div className="pc-sub">{loanTypeLabel ? <LockBadge>{loanTypeLabel}</LockBadge> : null}<span>{conditions.length ? `${faDigits(conditions.length)} مسیر` : 'بدون مسیر'}</span></div>
       <WizardProgress title={current.title} index={stepIndex} total={steps.length} testId="plan-wizard-progress" />
@@ -732,7 +734,7 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
           <div className="pc-review-card"><header><strong>مدارک و قرارداد</strong><button type="button" onClick={() => goStep('docs')}>ویرایش</button></header><dl>
             <dt>قالب قرارداد</dt><dd>{templates.find((tpl) => String(tpl.id) === form.contractTemplateId)?.name || '—'}</dd>
             {catalogOn && docsReady && dcTypesQ.data ? <>
-              {(['borrower', 'guarantor'] as const).map((party) => <><dt>مدارک {party === 'borrower' ? 'متقاضی' : 'ضامن'}</dt><dd>{dcTypesQ.data!.types.filter((t) => docSel[party][t.key]).map((t) => `${t.name} (${docSel[party][t.key] === 'req' ? 'الزامی' : 'اختیاری'})`).join('، ') || '—'}</dd></>)}
+              {(['borrower', 'guarantor'] as const).map((party) => <><dt>مدارک {party === 'borrower' ? 'متقاضی' : 'ضامن'}</dt><dd>{dcTypesQ.data!.types.filter((t) => docSel[party][t.key]).map((t) => `${docDisplayName(t.name)} (${docSel[party][t.key] === 'req' ? 'الزامی' : 'اختیاری'})`).join('، ') || '—'}</dd></>)}
               {legacyKept.length ? <><dt>مدارک قدیمی</dt><dd>{labelsFor(legacyKept, optionsFor(options, 'required_document')).join('، ')}</dd></> : null}
             </> : <><dt>مدارک</dt><dd>{documents.length ? labelsFor(documents, optionsFor(options, 'required_document')).join('، ') : '—'}</dd></>}
           </dl></div>

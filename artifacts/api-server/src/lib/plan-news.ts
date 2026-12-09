@@ -47,6 +47,13 @@ export type PnChange = { key: string; label: string; before: string; after: stri
 
 const faDigits = (v: string | number) => String(v).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[+d]);
 const money = (v: unknown) => (v == null || v === "" ? "" : /^\d+$/.test(String(v)) ? `${faDigits(Number(v).toLocaleString("en-US").replace(/,/g, "٬"))} تومان` : String(v));
+/** Built-in Persian labels for plan enums (used when consult_options has no row for the value). */
+const LOAN_TYPE_FA: Record<string, string> = { score: "وام امتیازی (نقدی)", goods: "وام خرید کالا", cash: "نقدی", cash_and_goods: "نقدی و خرید کالا", credit: "اعتباری" };
+/** Catalog document names are shown without a hyphen separator: «شناسنامه - صفحه اول» → «شناسنامه، صفحه‌ی اول». Display only; document_catalog rows are not changed. */
+export function docDisplayName(name: string): string {
+  return String(name ?? "").replace(/\s+-\s+/g, "، ").replace(/صفحه (اول|دوم|سوم|چهارم)/g, "صفحه‌ی $1");
+}
+
 function optLabel(fieldKeys: string[], value: unknown, fallback: Record<string, string> = {}): string {
   const v = String(value ?? "").trim(); if (!v) return "";
   try {
@@ -68,7 +75,7 @@ function documentLines(planId: number, legacy: string[]): { borrower: string[]; 
   try {
     for (const r of queryRows<{ key: string; name_fa: string }>("SELECT key,name_fa FROM document_catalog")) names.set(r.key, r.name_fa);
     for (const r of queryRows<{ party: string; doc_key: string; required: number }>("SELECT party,doc_key,required FROM loan_plan_document_requirements WHERE plan_id=? ORDER BY party, sort_order, id", [planId]))
-      out[r.party === "guarantor" ? "guarantor" : "borrower"].push(`${names.get(r.doc_key) ?? r.doc_key} (${r.required ? "الزامی" : "اختیاری"})`);
+      out[r.party === "guarantor" ? "guarantor" : "borrower"].push(`${docDisplayName(names.get(r.doc_key) ?? r.doc_key)} (${r.required ? "الزامی" : "اختیاری"})`);
   } catch { /* catalog tables absent */ }
   out.legacy = legacy.map((k) => optLabel(["required_document"], k));
   return out;
@@ -105,7 +112,7 @@ export function planSnapshot(plan: any): PnField[] {
   const put = (key: string, label: string, value: unknown, long = false) => { f.push({ key, label, value: value == null ? "" : String(value).trim(), long }); };
   put("name", "نام طرح", plan.name);
   put("active", "وضعیت", plan.active ? "فعال" : "غیرفعال");
-  put("loanType", "نوع طرح", optLabel(["loan_type"], plan.loanType));
+  put("loanType", "نوع طرح", optLabel(["loan_type"], plan.loanType, LOAN_TYPE_FA));
   put("processMode", "روش اجرا", optLabel(["process_mode"], plan.processMode, { in_person: "حضوری", remote: "غیرحضوری", both: "هردو" }));
   put("bankName", "بانک", plan.bankName);
   put("platformName", "پلتفرم", plan.platformName);
