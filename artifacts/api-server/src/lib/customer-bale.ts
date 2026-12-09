@@ -12,6 +12,10 @@ type ChatRow = { id: number; owner_id?: number; customer_id?: number | null; [k:
 import { LOAN_STAGE_LABELS } from "./manager-work";
 import { normalizeMobile } from "./ics24";
 import { planChoiceLabel, planLabelForCustomer, publicBankNames } from "./plan-label";
+import {
+  STEP3_V2_FLAG, STEP3_V2_PAGE_SIZE, STEP3_V2_TEXTS, STEP3_KB_PREFIX, step3BuildOffers, step3IsButton, step3Keyboard, step3KeyboardKey,
+  step3MatchTyped, step3PageText, step3ParseKeyboardKey, step3ParseState, step3SelectedText, type Step3Offer, type Step3State,
+} from "./bale-step3-plans";
 import { aiAutoOffIfNoKey, aiEnabled } from "./ai-master";
 import {
   CB_IDENTITY_STEPS_TEXTS, extractIdentity, formatJalaliConfirm, isNo, isYes, parseNationalId, normalizeDigits as normalizeDigitsFa,
@@ -188,6 +192,10 @@ export function cbAdminFlagOn(): boolean {
 }
 export function cbIdentityStepsOn(): boolean {
   return setting(CB_IDENTITY_STEPS_FLAG) === "1";
+}
+/** t1146: step 3 (plan list) v2 layout. Absent or any value other than '1' is OFF → today's step 3 exactly. */
+export function cbStep3V2On(): boolean {
+  return setting(STEP3_V2_FLAG) === "1";
 }
 
 export function cbSetAdminFlag(on: boolean, at = nowIso()): void {
@@ -373,6 +381,9 @@ export function ensureCustomerBaleSchema(): void {
   try { execute("ALTER TABLE customer_bale_kb ADD COLUMN scope TEXT"); } catch { /* already there */ }
   try { execute("ALTER TABLE customer_bale_filings ADD COLUMN identity_draft_json TEXT"); } catch { /* already there */ }
   try { execute("ALTER TABLE customer_bale_filings ADD COLUMN credit_draft_json TEXT"); } catch { /* already there */ }
+  // t1146 (additive, nullable; only written while flag.bale_step3_plans_v2 is ON): step-3 page state + the term the customer chose.
+  try { execute("ALTER TABLE customer_bale_filings ADD COLUMN plan_state_json TEXT"); } catch { /* already there */ }
+  try { execute("ALTER TABLE customer_bale_filings ADD COLUMN plan_term_months INTEGER"); } catch { /* already there */ }
   schemaReady = true;
   try { ensureSharedCustomerBot(); } catch { /* bale_bots may not exist until ensureBaleBotSchema */ }
 }
@@ -430,7 +441,7 @@ export function last30DaysTehranWindow(now = new Date()): { start: string; end: 
 
 /* ---------------- queue ---------------- */
 
-export type CbKeyboard = "cb_menu" | "cb_back" | "cb_docs" | "cb_otp" | "cb_credit_consent" | "cb_credit_mismatch" | "cb_identity" | "cb_identity_confirm" | "contact" | null;
+export type CbKeyboard = "cb_menu" | "cb_back" | "cb_docs" | "cb_otp" | "cb_credit_consent" | "cb_credit_mismatch" | "cb_identity" | "cb_identity_confirm" | "contact" | `cb_plans2:${string}` | null;
 
 export function cbQueueText(chat: { id: number }, bot: { id: number; user_id: number }, text: string, keyboard: CbKeyboard = null, at = nowIso()): number | null {
   if (!bcMaySendFromBot(bot as BotRow)) {
@@ -473,6 +484,10 @@ export function cbReplyMarkup(keyboard: string | null): Record<string, unknown> 
   if (keyboard === "cb_credit_mismatch") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.editMobile }, { text: CB_BTNS.editNid }], [{ text: CB_TEXTS.backMenu }]] };
   if (keyboard === "cb_identity") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.continue }]] };
   if (keyboard === "cb_identity_confirm") return { resize_keyboard: true, keyboard: [[{ text: CB_IDENTITY_STEPS_TEXTS.yes }, { text: CB_IDENTITY_STEPS_TEXTS.no }]] };
+  if (keyboard && keyboard.startsWith(STEP3_KB_PREFIX)) { // t1146: step-3 v2 plan keyboard (plan names are in the stored keyboard key)
+    const k = step3ParseKeyboardKey(keyboard);
+    return k ? step3Keyboard(k.labels, k.withMore, CB_TEXTS.backMenu) : cbBackKeyboard();
+  }
   return null;
 }
 
@@ -581,11 +596,15 @@ export function cbCustomerRank(customerId: number): string | null {
   return (r.credit_rank || r.credit_grade || r.intake_credit_rank || "").trim() || null;
 }
 
-export function cbTop3Plans(customerId: number, now = new Date()): { id: number; label: string; bankName: string; n: number }[] {
+type EligiblePlanRow = { id: number; name: string | null; bank_name: string; n: number; principal_amount: unknown; installment_terms: unknown };
+
+/** Active plans with cases in the rolling 30 days, most cases first, that match the customer's credit rank — today's step-3 eligibility and
+ *  ordering, shared by the classic list (limit 3) and the t1146 v2 list (no limit, paged by 3). */
+function cbEligiblePlanRows(customerId: number, now = new Date(), limit?: number): EligiblePlanRow[] {
   const w = last30DaysTehranWindow(now);
   const rank = cbCustomerRank(customerId);
   const rows = queryRows(
-    `SELECT p.id, p.name, p.bank_name, COUNT(*) AS n
+    `SELECT p.id, p.name, p.bank_name, p.principal_amount, p.installment_terms, COUNT(*) AS n
      FROM loan_applications a
      JOIN loan_plans p ON p.id = a.plan_id
      WHERE a.deleted_at IS NULL AND p.active = 1
@@ -593,8 +612,8 @@ export function cbTop3Plans(customerId: number, now = new Date()): { id: number;
      GROUP BY p.id
      ORDER BY n DESC, p.id ASC`,
     [w.start, w.end],
-  ) as { id: number; name: string | null; bank_name: string; n: number }[];
-  const out: { id: number; label: string; bankName: string; n: number }[] = [];
+  ) as EligiblePlanRow[];
+  const out: EligiblePlanRow[] = [];
   for (const r of rows) {
     const conds = queryRows(
       "SELECT customer_ranks FROM loan_plan_conditions WHERE plan_id=?",
@@ -602,10 +621,35 @@ export function cbTop3Plans(customerId: number, now = new Date()): { id: number;
     ) as { customer_ranks: string }[];
     const ok = !conds.length || conds.some((c) => rankMatches(c.customer_ranks, rank));
     if (!ok) continue;
-    out.push({ id: r.id, label: planChoiceLabel(r.name, r.bank_name), bankName: String(r.bank_name ?? "").trim(), n: r.n });
-    if (out.length >= 3) break;
+    out.push(r);
+    if (limit != null && out.length >= limit) break;
   }
   return out;
+}
+
+export function cbTop3Plans(customerId: number, now = new Date()): { id: number; label: string; bankName: string; n: number }[] {
+  return cbEligiblePlanRows(customerId, now, 3).map((r) => ({ id: r.id, label: planChoiceLabel(r.name, r.bank_name), bankName: String(r.bank_name ?? "").trim(), n: r.n }));
+}
+
+/* ---------------- t1146: step 3 v2 (flag.bale_step3_plans_v2) ---------------- */
+
+/** All offers (name, net payout, term) in today's eligibility + ordering. Plans whose net payout cannot be computed are left out. */
+export function cbStep3Offers(customerId: number, now = new Date()): Step3Offer[] {
+  return step3BuildOffers(cbEligiblePlanRows(customerId, now));
+}
+
+/** One page of the v2 plan list. offset ≥ list length (or an empty list) → the «no more» reply with only the reject / back buttons. */
+export function cbStep3PageReply(f: FilingRow, customerId: number, offset: number, now = new Date()): CbReply {
+  const offers = cbStep3Offers(customerId, now);
+  const page = offers.slice(offset, offset + STEP3_V2_PAGE_SIZE);
+  if (!page.length) {
+    return { text: STEP3_V2_TEXTS.noMore, keyboard: step3KeyboardKey([], false) as CbKeyboard, plan2: { filingId: f.id, state: { v: 2, mode: "end", offset, shown: [] } } };
+  }
+  return {
+    text: step3PageText(stepLine(3), page),
+    keyboard: step3KeyboardKey(page.map((o) => o.label), true) as CbKeyboard,
+    plan2: { filingId: f.id, state: { v: 2, mode: "page", offset, shown: page } },
+  };
 }
 
 export function cbOpenSamePlan(customerId: number, planId: number): number | null {
@@ -644,6 +688,8 @@ export type FilingRow = {
   created_at: string;
   identity_draft_json?: string | null;
   credit_draft_json?: string | null;
+  plan_state_json?: string | null;
+  plan_term_months?: number | null;
 };
 
 export function cbActiveFiling(chatRow: number): FilingRow | null {
@@ -940,7 +986,7 @@ export function cbCreateHandoff(opts: { chatRow: number; customerId?: number; ow
 
 /* ---------------- inbound conversational engine ---------------- */
 
-export type CbReply = { text: string; keyboard: CbKeyboard; extras?: string[]; buttons?: string[]; wait?: { title: string; next: string }; card?: string };
+export type CbReply = { text: string; keyboard: CbKeyboard; extras?: string[]; buttons?: string[]; wait?: { title: string; next: string }; card?: string; plan2?: { filingId: number; state: Step3State } };
 
 
 type IdentityDraft = { nid?: string; birth?: string; year?: number; month?: number; day?: number; sub?: "nid" | "birth" | "confirm" };
@@ -1023,6 +1069,13 @@ function filingPrompt(f: FilingRow, customerId: number): CbReply {
     return { text: head(2) + CB_TEXTS.creditConsent, keyboard: "cb_credit_consent", extras: [CB_TEXTS.creditConsentTo(cbMaskMobile(creditMobile(f, customerId)))], buttons: [CB_BTNS.sendCode, CB_BTNS.editMobile, CB_BTNS.editNid] };
   }
   if (f.step <= 3 && (f.credit_status === "ok" || f.credit_status === "fail_continue") && !f.plan_id) {
+    if (cbStep3V2On()) {
+      // The page the customer is on (state is only stored when a page was really sent); a fresh start after «end» / «rejected» / no state.
+      const st = step3ParseState(f.plan_state_json);
+      const offset = st && st.mode === "page" ? st.offset : 0;
+      const r = cbStep3PageReply(f, customerId, offset);
+      return r.plan2?.state.mode === "end" && offset > 0 ? cbStep3PageReply(f, customerId, 0) : r;
+    }
     const plans = cbTop3Plans(customerId);
     const card = plans.map((p) => p.label).join("\n");
     return { text: head(3) + CB_TEXTS.plans, keyboard: "cb_back", card };
@@ -1083,9 +1136,12 @@ function send(ctx: InboundCtx, r: CbReply) {
   const parts = [r.text, ...(r.extras ?? [])];
   if (r.wait) parts.splice(1, 0, `${r.wait.title}\n${r.wait.next}`);
   if (r.card) parts.push(r.card);
+  let queued = false;
   for (let i = 0; i < parts.length; i++) {
-    cbQueueText(ctx.chat, ctx.bot, parts[i], i === parts.length - 1 ? r.keyboard : null, ctx.at);
+    if (cbQueueText(ctx.chat, ctx.bot, parts[i], i === parts.length - 1 ? r.keyboard : null, ctx.at) != null) queued = true;
   }
+  // t1146: remember the step-3 page the customer is now looking at (written only when the page was really queued).
+  if (r.plan2 && queued) executeChanges("UPDATE customer_bale_filings SET plan_state_json=? WHERE id=?", [JSON.stringify(r.plan2.state), r.plan2.filingId]);
   return r;
 }
 
@@ -1456,6 +1512,43 @@ function sendPromptOnce(ctx: InboundCtx, f: FilingRow, customerId: number): CbRe
   return send(ctx, r);
 }
 
+/** t1146: customer input at step 3 with the v2 list (text only; photos / empty text keep the classic path). */
+async function handleStep3V2(ctx: InboundCtx, f: FilingRow, t: string): Promise<CbReply | null> {
+  const at = ctx.at!;
+  const customerId = ctx.customerId!;
+  const st = step3ParseState(f.plan_state_json);
+  // No list was shown with the new buttons yet (e.g. the flag was turned on mid-way), or the customer left via «هیچ‌کدوم رو نمی‌خوام»: show the list again.
+  if (!st || st.mode === "rejected") return sendPromptOnce(ctx, f, customerId);
+  const kb = (): CbKeyboard => (st.mode === "end" ? step3KeyboardKey([], false) : step3KeyboardKey(st.shown.map((o) => o.label), true)) as CbKeyboard;
+
+  if (step3IsButton(t, STEP3_V2_TEXTS.btnNone)) {
+    // Not a cancel: the filing / request stays open; the expert sees «طرح رد شد» in the customer's Bale timeline.
+    cbQueueSys(ctx.chat, STEP3_V2_TEXTS.rejectEvent, at);
+    return send(ctx, { text: STEP3_V2_TEXTS.rejected, keyboard: "cb_menu", plan2: { filingId: f.id, state: { v: 2, mode: "rejected", offset: st.offset, shown: [] } } });
+  }
+  if (step3IsButton(t, STEP3_V2_TEXTS.btnMore)) {
+    return send(ctx, cbStep3PageReply(f, customerId, st.offset + STEP3_V2_PAGE_SIZE));
+  }
+  if (t === CB_BTNS.otherPlan) return send(ctx, filingPrompt(f, customerId));
+
+  const pick = st.mode === "page" ? step3MatchTyped(st.shown, t) : null;
+  if (!pick) return send(ctx, { text: STEP3_V2_TEXTS.pressButton, keyboard: kb() });
+
+  // The plan must still be offered (active); otherwise the list is refreshed instead of recording a stale choice.
+  if (!cbStep3Offers(customerId).some((o) => o.id === pick.id && o.months === pick.months)) return send(ctx, cbStep3PageReply(f, customerId, 0));
+  const open = cbOpenSamePlan(customerId, pick.id);
+  if (open) {
+    return send(ctx, { text: stepLine(3) + "\n" + CB_TEXTS.samePlanHead + "\n" + CB_TEXTS.samePlan(open), keyboard: kb(), buttons: [CB_BTNS.otherPlan, CB_BTNS.viewFile] });
+  }
+  f.plan_id = pick.id; f.step = 4; f.docs_json = JSON.stringify(cbDocList().map((name) => ({ name, sent: false }))); f.doc_index = 0;
+  saveFiling(f, at);
+  executeChanges("UPDATE customer_bale_filings SET plan_term_months=?, plan_state_json=NULL WHERE id=?", [pick.months, f.id]);
+  f.plan_term_months = pick.months; f.plan_state_json = null;
+  try { shOnPlanLinked(customerId, pick.id, new Date(), { chatRow: ctx.chat.id, botId: ctx.bot.id }); } catch { /* social-hub off or unread */ }
+  send(ctx, { text: step3SelectedText(pick), keyboard: null });
+  return send(ctx, filingPrompt(f, customerId));
+}
+
 async function handleFilingInput(ctx: InboundCtx, f: FilingRow, t: string): Promise<CbReply | null> {
   const at = ctx.at!;
   const customerId = ctx.customerId!;
@@ -1485,6 +1578,11 @@ async function handleFilingInput(ctx: InboundCtx, f: FilingRow, t: string): Prom
   if (f.step <= 2 && f.identity_status === "ok" && f.credit_status !== "ok") {
     const r = await handleCreditStep(ctx, f, t);
     if (r) return r;
+  }
+
+  // t1146: step 3 v2 (flag.bale_step3_plans_v2). Flag OFF → this block is skipped and the classic step 3 below runs unchanged.
+  if (f.step <= 3 && !f.plan_id && (f.credit_status === "ok" || f.credit_status === "fail_continue") && t && cbStep3V2On()) {
+    return await handleStep3V2(ctx, f, t);
   }
 
   if (f.step <= 3 && !f.plan_id) {
@@ -1541,7 +1639,8 @@ export function cbCreateApplicationFromFiling(f: FilingRow, at = nowIso()): numb
     ?? null) : null;
   const plan = f.plan_id ? queryRow("SELECT * FROM loan_plans WHERE id=?", [f.plan_id]) as any : null;
   const amount = plan?.principal_amount ?? 0;
-  const duration = plan?.installments ?? null;
+  // t1146: a customer who chose a term in the v2 list gets exactly that term on the case (classic filings keep the plan's whole term list).
+  const duration = f.plan_term_months ? f.plan_term_months : (plan?.installments ?? null);
   const consultationId = execute(
     "INSERT INTO consultation_forms(customer_id,requested_amount,extra_notes,updated_at) VALUES(?,?,?,?)",
     [f.customer_id, amount, "ثبت از ربات بله", at],
