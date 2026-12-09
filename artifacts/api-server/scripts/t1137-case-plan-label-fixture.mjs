@@ -48,18 +48,20 @@ cb.ensureCustomerBaleSchema();
 console.log("\n== t1137 case plan label fixture ==\n");
 
 // ---------- shared helpers ----------
-await check("API caseDisplayLabel: plan name → snapshot name → old «لندتک / بانک»", () => {
+await check("API caseDisplayLabel: plan name → snapshot name → «بدون طرح» (never «لندتک»)", () => {
   assert.equal(pl.caseDisplayLabel({ planName: "ستاره آبی", bankName: "اقتصاد نوین" }), "ستاره آبی");
   assert.equal(pl.caseDisplayLabel({ plan_name: "طرح مروارید", snapshot_plan_name: "x", bank_name: "تجارت" }), "طرح مروارید");
   assert.equal(pl.caseDisplayLabel({ planName: "  ", snapshotPlanName: "ترنم", bankName: "ملت" }), "ترنم");
-  assert.equal(pl.caseDisplayLabel({ planName: null, snapshotPlanName: null, bankName: "اقتصاد نوین" }), "لندتک / اقتصاد نوین");
-  assert.equal(pl.caseDisplayLabel({ bankName: null }), "لندتک");
+  assert.equal(pl.caseDisplayLabel({ planName: null, snapshotPlanName: null, bankName: "اقتصاد نوین" }), "بدون طرح");
+  assert.equal(pl.caseDisplayLabel({ bankName: null }), "بدون طرح");
 });
 await check("UI caseDisplayLabel (multi-case lists, «پرونده‌های من»): same rule", () => {
   assert.equal(ui.caseDisplayLabel({ planId: 4, planName: "ستاره آبی", bankName: "اقتصاد نوین" }), "ستاره آبی");
   assert.equal(ui.caseDisplayLabel({ planName: "", snapshotPlanName: "ترنم", bankName: "ملت" }), "ترنم");
-  assert.equal(ui.caseDisplayLabel({ bankName: "مسکن" }), "لندتک / مسکن");
-  assert.equal(ui.caseDisplayLabel({}), ui.MULTI_CASE_PLAN_UNKNOWN);
+  assert.equal(ui.caseDisplayLabel({ bankName: "مسکن" }), "بدون طرح");
+  assert.equal(ui.caseDisplayLabel({}), "بدون طرح");
+  // plan-CHOICE label keeps its own bank fallback (not a case list)
+  assert.equal(ui.multiCasePlanLabel({ bankName: "مسکن" }), "لندتک / مسکن");
 });
 
 // ---------- synthetic data ----------
@@ -101,8 +103,8 @@ await check("Bale tracking list (cbListCasesForCustomer): each case shows its pl
   assert.equal(by[cA], planName(4));
   assert.equal(by[cB], planName(7));
   assert.equal(by[cC], "سپهر قدیمی");
-  assert.equal(by[cD], "لندتک / بانک نامشخص" === by[cD] ? by[cD] : pl.planLabelForCustomer(null));
-  for (const id of [cA, cB, cC]) assert.ok(!String(by[id]).includes(OLD), `case ${id} still has ${OLD}`);
+  assert.equal(by[cD], "بدون طرح");
+  for (const id of [cA, cB, cC, cD]) assert.ok(!String(by[id]).includes("لندتک"), `case ${id} still has لندتک`);
 });
 
 await check("Bale «پیگیری پرونده‌ی تسهیلات» reply: rendered cards use plan names", async () => {
@@ -118,14 +120,19 @@ await check("Bale «پیگیری پرونده‌ی تسهیلات» reply: rende
   assert.ok(!/لندتک \/ گردشگری/.test(all), "old label for plan 7");
 });
 
-await check("Bale «جزئیات» reply for one case: plan name", async () => {
-  execute("DELETE FROM bale_bot_messages WHERE chat_row=?", [chat.id]);
-  const details = cb.CB_BTNS.details;
-  await cb.cbHandleInbound(ctx(details));
-  const all = outs().join("\n");
-  assert.ok(all.includes("مرحله‌ی فعلی"), "detail card");
-  assert.ok(!all.includes("لندتک / اقتصاد نوین") && !/لندتک \/ گردشگری/.test(all), "no old label in details");
-});
+let detailTexts = [];
+for (const cid of [cA, cD]) {
+  await check(`Bale «جزئیات #${cid}» reply: ${cid === cD ? "no-plan case → «بدون طرح», never «لندتک»" : "plan name"}`, async () => {
+    execute("DELETE FROM bale_bot_messages WHERE chat_row=?", [chat.id]);
+    await cb.cbHandleInbound(ctx(`#${cid}`));
+    const all = outs().join("\n");
+    detailTexts.push({ caseId: cid, replies: outs() });
+    assert.ok(all.includes("مرحله‌ی فعلی"), "detail card");
+    assert.ok(!all.includes("لندتک"), "no «لندتک» in details");
+    if (cid === cD) assert.equal(all.split("\n")[0].trim(), "بدون طرح");
+    else assert.equal(all.split("\n")[0].trim(), planName(4));
+  });
+}
 
 // ---------- today customer card case list ----------
 await check("today customer card case list (dciCases): plan names", () => {
@@ -146,9 +153,31 @@ await check("multi-case customer cases (listCustomerCases): planName + snapshotP
   assert.equal(by[cC], "سپهر قدیمی");
 });
 
+await check("today card (dciCases) + multi-case list: no-plan case → «بدون طرح», nothing contains «لندتک»", () => {
+  const d = Object.fromEntries(dci.dciCases(cust, { includeCancelled: true }).map((r) => [r.id, r.plan]));
+  assert.equal(d[cD], "بدون طرح");
+  const m = Object.fromEntries(mc.listCustomerCases(cust).map((r) => [r.id, ui.caseDisplayLabel(r)]));
+  assert.equal(m[cD], "بدون طرح");
+  for (const v of [...Object.values(d), ...Object.values(m)]) assert.ok(!String(v).includes("لندتک"), `label ${v}`);
+});
+
+await check("today card prefix: «طرح » is not added to «بدون طرح» (never «طرح بدون طرح»)", () => {
+  assert.equal(ui.withPlanPrefix("بدون طرح"), "بدون طرح");
+  assert.equal(ui.withPlanPrefix("ستاره آبی"), "طرح ستاره آبی");
+  const d = dci.dciCases(cust, { includeCancelled: true }).map((r) => ui.withPlanPrefix(r.plan));
+  assert.ok(d.includes("بدون طرح"));
+  assert.ok(!d.some((v) => v.includes("طرح بدون طرح") || v.includes("لندتک")), JSON.stringify(d));
+});
+
+await check("/loan-applications label rule (UI publicPlan = caseDisplayLabel): no plan → «بدون طرح»", () => {
+  assert.equal(ui.caseDisplayLabel({ planName: null, snapshotPlanName: null, bankName: "صادرات" }), "بدون طرح");
+  assert.equal(ui.caseDisplayLabel({ planName: "", snapshotPlanName: "سپهر قدیمی", bankName: "صادرات" }), "سپهر قدیمی");
+});
+
 await check("no network calls", () => { assert.equal(netCalls, 0); });
 
 fs.mkdirSync("/var/tmp/t1137/out", { recursive: true });
 fs.writeFileSync("/var/tmp/t1137/out/bale-track-reply.json", JSON.stringify({ menu: cb.CB_TEXTS.menuTrack, replies: trackTexts }, null, 2));
+fs.writeFileSync("/var/tmp/t1137/out/bale-details-reply.json", JSON.stringify(detailTexts, null, 2));
 console.log(`\n${passed} passed, ${failures.length} failed`);
 process.exit(failures.length ? 1 : 0);

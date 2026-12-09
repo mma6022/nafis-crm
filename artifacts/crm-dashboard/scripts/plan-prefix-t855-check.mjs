@@ -33,8 +33,8 @@ for (const [file, re] of [
   ["features/daily-customer-inline/DailyCustomerInline.tsx", /withPlanPrefix\(f\.plan\)/],
   ["components/multi-case/McCustomerCases.tsx", /withPlanPrefix\(label\)/],
   ["pages/LoanApplicationDetail.tsx", /withPlanPrefix\(planHeading\)/],
-  ["components/multi-case/CaseContextPicker.tsx", /withPlanPrefix\(multiCasePlanLabel\(row\)\)/],
-  ["components/loan-applications/CreateWizard.tsx", /withPlanPrefix\(multiCasePlanLabel\(\{ planId: openCase\.planId/],
+  ["components/multi-case/CaseContextPicker.tsx", /withPlanPrefix\((multiCasePlanLabel|caseDisplayLabel)\(row\)\)/],
+  ["components/loan-applications/CreateWizard.tsx", /withPlanPrefix\((multiCasePlanLabel|caseDisplayLabel)\(\{ planId: openCase\.planId/],
   ["features/sales-manager-console/sections/Steps.tsx", /withPlanPrefix\(p\.name\)/],
 ]) {
   const s = src(file);

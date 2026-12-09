@@ -65,7 +65,8 @@ export function internalPlanLabel(planName: string | null | undefined, bankName:
 /** t1137 (Mohammad): wherever a CASE is shown for follow-up or in a customer's case list (Bale «پیگیری پرونده‌ی تسهیلات»,
  *  the today customer card's case list, the «پرونده‌های من» list…), the label is the case's loan plan name — loan_plans.name via the
  *  case's plan id, else the name frozen in the case's plan snapshot — instead of the provider/bank label «لندتک / {بانک}».
- *  Only a case with no plan name at all keeps the old «لندتک / {بانک}» label. Display only: never writes loan_plans or snapshots.
+ *  t1137 r2 (Armita): a case with no plan name and no snapshot name shows «بدون طرح» — never «لندتک» or «لندتک / بانک».
+ *  Display only: never writes loan_plans or snapshots.
  *  Plan-CHOICE lists (top-3 plans to apply for) and the contract sign reminder are not case lists and are unchanged. */
 export function caseDisplayLabel(c: {
   planName?: string | null;
@@ -79,8 +80,12 @@ export function caseDisplayLabel(c: {
   if (name) return name;
   const snap = String(c?.snapshotPlanName ?? c?.snapshot_plan_name ?? "").trim();
   if (snap) return snap;
-  return planLabelForCustomer(c?.bankName ?? c?.bank_name);
+  // t1137 r2 (Armita, required): never «لندتک» / «لندتک / بانک» for a case — no plan name and no snapshot → «بدون طرح».
+  return CASE_NO_PLAN_LABEL;
 }
+
+/** Shown for a case that has neither a plan name nor a snapshot plan name. */
+export const CASE_NO_PLAN_LABEL = "بدون طرح";
 
 /** SQL fragment: the plan name stored in a case's plan_snapshot_json (NULL when absent/invalid or when the column does not exist).
  *  `alias` = loan_applications alias. */

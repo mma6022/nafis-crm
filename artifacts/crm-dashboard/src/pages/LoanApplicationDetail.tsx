@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { CERTIFICATE_INACTIVE_MESSAGE } from '@/lib/contract-send-errors.mjs';
 import { useMultiCaseCase, useMultiCaseStatus } from '@/lib/multi-case';
-import { multiCasePlanLabel, withPlanPrefix } from '@/lib/multi-case-plan-label';
+import { withPlanPrefix, caseDisplayLabel } from '@/lib/multi-case-plan-label';
 import { documentFileAccept } from '@/lib/document-upload-type';
 import { Link, useLocation, useParams } from 'wouter';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -267,7 +267,7 @@ export default function LoanApplicationDetail() {
   });
   // FILE-DETAIL v1: per-user flag (flag.file_detail_v1.user.N, missing = off); old page stays the default.
   const fdV1 = useFileDetailV1Flag(!isNaN(appId));
-  const planHeading = mcOn ? multiCasePlanLabel({ planId: mcCase.data?.case?.planId ?? app?.planId, bankName: mcCase.data?.case?.bankName, planName: mcCase.data?.case?.planName ?? app?.planName }) : (app?.planName || 'ناشناس');
+  const planHeading = mcOn ? caseDisplayLabel({ planId: mcCase.data?.case?.planId ?? app?.planId, bankName: mcCase.data?.case?.bankName, planName: mcCase.data?.case?.planName ?? app?.planName }) : (app?.planName || 'ناشناس');
   const caseOpen = app?.status !== 'rejected';
   const fileCanEdit = (app as { canEdit?: boolean } | undefined)?.canEdit !== false;
   // t1068: level «نوشتن» = notes only; stage actions, status and document uploads are shown locked (see LockedAction below).

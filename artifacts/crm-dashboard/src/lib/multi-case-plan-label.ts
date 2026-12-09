@@ -32,6 +32,8 @@ export const MULTI_CASE_POPULAR_LINE = "پراستفاده در ۳۰ روز گذ
 export function withPlanPrefix(label: string | null | undefined): string {
   const s = String(label ?? "").trim();
   if (!s) return "طرح";
+  // t1137 r2 (Armita): the no-plan case label is shown as-is — never «طرح بدون طرح».
+  if (s === CASE_NO_PLAN_LABEL) return s;
   return /^طرح(?=[\s\u200c]|$)/.test(s) ? s : `طرح ${s}`;
 }
 
@@ -60,6 +62,14 @@ export function multiCasePlanLabel(plan: {
   return banks ? `لندتک / ${banks}` : MULTI_CASE_PLAN_UNKNOWN;
 }
 
-/** t1137 (Mohammad): shared display label for a CASE (follow-up, customer's case lists): the loan plan name
- *  (loan_plans.name, else the case snapshot's plan name); the old «لندتک / {بانک}» only when the case has no plan name at all. */
-export const caseDisplayLabel = multiCasePlanLabel;
+/** Shown for a case that has neither a plan name nor a snapshot plan name. */
+export const CASE_NO_PLAN_LABEL = "بدون طرح";
+
+/** t1137 (Mohammad) + r2 (Armita, required): shared display label for a CASE (follow-up, customer's case lists): the loan plan name
+ *  (loan_plans.name, else the case snapshot's plan name); «بدون طرح» when the case has no plan name at all — never «لندتک» /
+ *  «لندتک / بانک». Plan-CHOICE tiles keep multiCasePlanLabel. */
+export function caseDisplayLabel(c: Parameters<typeof multiCasePlanLabel>[0]): string {
+  const label = multiCasePlanLabel(c);
+  if (label === MULTI_CASE_PLAN_UNKNOWN || /^لندتک(\s*\/|$)/.test(label)) return CASE_NO_PLAN_LABEL;
+  return label;
+}

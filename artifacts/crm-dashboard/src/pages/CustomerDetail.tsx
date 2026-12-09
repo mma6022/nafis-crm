@@ -40,7 +40,7 @@ import { useMultiCaseCustomer, useMultiCaseStatus } from '@/lib/multi-case';
 import { useDciStatus } from '@/features/daily-customer-inline/api';
 import { CaseContextPicker, isSampleCustomer, PhoneChip, type CaseChoice } from '@/components/multi-case/CaseContextPicker';
 import { McFlagPage, weekdayJalali } from '@/components/multi-case/McCustomerCases';
-import { multiCasePlanLabel } from '@/lib/multi-case-plan-label';
+import { caseDisplayLabel } from '@/lib/multi-case-plan-label';
 import { DRAFTS_KEY, canUseDrafts, draftHref, draftWait, draftsApi, fa as faDraft, tehranTime } from '@/lib/request-drafts';
 import { BUSINESS_STATUS_LABELS, WIZARD_DISPLAY_STEPS, WIZARD_TOTAL_STEPS, loanBusinessStatus, loanStageLabel } from '@/lib/loan-labels';
 import { ConfirmDialog, initialsOf, jalaliDate, PriorityLabel, relativeTime, Sheet, STATUS_LABEL, StatusPill } from './customers-ui';
@@ -842,7 +842,7 @@ function CustomerDetailFull() {
         <span className="ic" aria-hidden="true"><PhoneCall size={16} /></span>
         <div style={{ minWidth: 0 }}>
           <div className="who">{item.salespersonName || 'کارشناس تیم'}، {formatDateTime(item.createdAt)}</div>
-          <p className="tx"><b>{item.subject || 'تماس با مشتری'}</b>{multiOn ? (() => { const link = caseCtx.data?.calls.find((row) => row.id === item.id); if (!link) return null; const namedCase = caseCtx.data?.cases.find((row) => row.id === link.loanApplicationId); const named = link.loanApplicationId == null ? 'تماس عمومی' : `پرونده ${link.loanApplicationId.toLocaleString('fa-IR')}${namedCase ? ` — ${multiCasePlanLabel(namedCase)}` : ''}`; return <span className="muted"> · {named}</span>; })() : null}</p>
+          <p className="tx"><b>{item.subject || 'تماس با مشتری'}</b>{multiOn ? (() => { const link = caseCtx.data?.calls.find((row) => row.id === item.id); if (!link) return null; const namedCase = caseCtx.data?.cases.find((row) => row.id === link.loanApplicationId); const named = link.loanApplicationId == null ? 'تماس عمومی' : `پرونده ${link.loanApplicationId.toLocaleString('fa-IR')}${namedCase ? ` — ${caseDisplayLabel(namedCase)}` : ''}`; return <span className="muted"> · {named}</span>; })() : null}</p>
           <p className="tx q">{item.customerRequest || (item.subject?.endsWith(': در حال تماس') ? 'تماس در جریان است؛ وضعیت نهایی خودش ثبت می‌شود.' : 'درخواست مشتری ثبت نشده است.')}{item.expertNotes ? ` — ${item.expertNotes}` : ''}</p>
         </div>
       </li>)}</ol>

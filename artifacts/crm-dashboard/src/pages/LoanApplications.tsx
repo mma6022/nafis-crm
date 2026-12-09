@@ -74,9 +74,8 @@ const fromBaleAmount = (app: { fromBale?: boolean; requestedAmount?: string | nu
 type LoanRow = LoanApplication & { customerSalespersonName?: string | null; customerSubmitted?: boolean; fromBale?: boolean; planBankName?: string | null; snapshotPlanName?: string | null };
 // t1137 (Mohammad): every case shows its loan plan name — also cases that came from Bale, which used to show «لندتک / {بانک}».
 // Old bank label only when the case has no plan name; «بدون طرح» when there is neither.
-const publicPlan = (app: LoanRow) => (app.planName || '').trim() || (app.snapshotPlanName || '').trim()
-  ? caseDisplayLabel({ planName: app.planName, snapshotPlanName: app.snapshotPlanName })
-  : (app.fromBale && app.planBankName ? caseDisplayLabel({ bankName: app.planBankName }) : 'بدون طرح');
+// t1137 r2 (Armita): no plan name and no snapshot → «بدون طرح» for every case (Bale-origin too), never «لندتک / بانک».
+const publicPlan = (app: LoanRow) => caseDisplayLabel({ planName: app.planName, snapshotPlanName: app.snapshotPlanName });
 
 function turnLabel(app: LoanRow, bs: string) {
   if (bs === "completed" || bs === "canceled") return "—";
