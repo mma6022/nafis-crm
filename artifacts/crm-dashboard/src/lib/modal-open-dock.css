@@ -1,4 +1,4 @@
 /* t1113 r2 — while any modal / sheet is open (body.modal-open OR html[data-modal-open], set by lib/modal-open-signal.ts) the expert dock
    (feat/t1105-expert-dock: .xd-wrap, .xd-hd, .xd-more, .xd-scrim) steps aside so it never covers the modal's «بعدی» / «قبلی» buttons. */
-body.modal-open .xd-wrap, body.modal-open .xd-hd, body.modal-open .xd-more, body.modal-open .xd-scrim,
-html[data-modal-open] .xd-wrap, html[data-modal-open] .xd-hd, html[data-modal-open] .xd-more, html[data-modal-open] .xd-scrim { visibility: hidden !important; pointer-events: none !important; }
+body.modal-open .xd-wrap, body.modal-open .xd-hd, body.modal-open .xd-more, body.modal-open .xd-scrim, body.modal-open .gl-tabs,
+html[data-modal-open] .xd-wrap, html[data-modal-open] .xd-hd, html[data-modal-open] .xd-more, html[data-modal-open] .xd-scrim, html[data-modal-open] .gl-tabs { visibility: hidden !important; pointer-events: none !important; }
