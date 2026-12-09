@@ -1,0 +1,34 @@
+/* t1115: case-details dynamic contract manual fields — «تأیید مقادیر و صدور قرارداد اصلی» dialog and admin «ویرایش اطلاعات پرونده»
+   (the only places the case-details page shows the manual template fields such as «مبلغ سفته یا چک»). Each field is a glass box. */
+:root {
+  --nf-cfb-bg: #F6F7FB;
+  --nf-cfb-border: #E3E6EF;
+}
+html[data-theme="dark"] {
+  --nf-cfb-bg: rgba(255, 255, 255, .05);
+  --nf-cfb-border: rgba(255, 255, 255, .12);
+  --nf-cfb-label: rgba(255, 255, 255, .62);
+  --nf-cfb-value: #F2F4FA;
+  --nf-cfb-amount: #E9C46A;
+  --nf-cfb-amount-bg: rgba(212, 175, 55, .10);
+  --nf-cfb-amount-border: rgba(212, 175, 55, .35);
+}
+.field.lwz-cf.cf-case {
+  display: grid; gap: 6px; padding: 10px 14px; border-radius: 12px;
+  background: var(--nf-cfb-bg); border: 1px solid var(--nf-cfb-border);
+}
+.field.lwz-cf.cf-case .cf-input-wrap { display: flex; align-items: center; gap: 8px; }
+.field.lwz-cf.cf-case .cf-input-wrap > input { flex: 1 1 auto; min-width: 0; }
+.field.lwz-cf.cf-case .cf-unit { font-size: 13px; font-weight: 600; white-space: nowrap; }
+/* Both themes: the glass box is the field container, so the input inside has no border/background of its own (text colour unchanged in light). */
+.field.lwz-cf.cf-case .cf-input-wrap > input { background: transparent; border: 0; box-shadow: none; padding-inline: 0; outline: 0; }
+html[data-theme="dark"] .field.lwz-cf.cf-case,
+html[data-theme="dark"] .field.lwz-cf.cf-case > .lwz-cf-label { color: var(--nf-cfb-label) !important; font-weight: 600; }
+html[data-theme="dark"] .field.lwz-cf.cf-case .lwz-cf-paren { color: var(--nf-cfb-label); }
+html[data-theme="dark"] .field.lwz-cf.cf-case input {
+  background: transparent !important; border: 0 !important; box-shadow: none !important; padding-inline: 0; color: var(--nf-cfb-value) !important; font-weight: 600;
+}
+html[data-theme="dark"] .field.lwz-cf.cf-case:focus-within { border-color: rgba(212, 175, 55, .6); }
+html[data-theme="dark"] .field.lwz-cf.cf-case[data-amount="true"] { background: var(--nf-cfb-amount-bg); border-color: var(--nf-cfb-amount-border); }
+html[data-theme="dark"] .field.lwz-cf.cf-case[data-amount="true"] input,
+html[data-theme="dark"] .field.lwz-cf.cf-case[data-amount="true"] .cf-unit { color: var(--nf-cfb-amount) !important; }

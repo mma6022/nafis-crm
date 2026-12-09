@@ -93,4 +93,41 @@ t('digits-only non-amount values display Persian digits, free text unchanged', (
   assert.equal(formatPlainDisplay('AB12'), 'AB12');
 });
 
+// Case details: the dynamic manual contract fields appear in the «تأیید مقادیر و صدور قرارداد اصلی» dialog and the admin «ویرایش اطلاعات پرونده» dialog.
+t('case-details issue-contract dialog uses the shared manual field (raw value kept)', () => {
+  const src = read('src/pages/LoanApplicationDetail.tsx');
+  assert.match(src, /<ContractManualField key=\{item\.variable\} className="cf-case" unitSuffix item=\{item\}/);
+  assert.match(src, /testId=\{`confirm-contract-variable-\$\{item\.variable\}`\}/);
+  assert.match(src, /onChange=\{\(raw\) => setIssueValues\(\(current\) => \(\{ \.\.\.current, \[item\.variable\]: raw \}\)\)\}/);
+  assert.doesNotMatch(src, /<input data-testid=\{`confirm-contract-variable-/);
+});
+
+t('case-details admin edit dialog uses the shared manual field (raw value kept)', () => {
+  const src = read('src/components/loan-applications/AdminCaseCorrections.tsx');
+  assert.match(src, /<ContractManualField key=\{v\.variable\} className="cf-case" unitSuffix item=\{v\} testId=\{`admin-edit-manual-\$\{v\.variable\}`\}/);
+  assert.match(src, /onChange=\{raw => setManual\(m => \(\{ \.\.\.m, \[v\.variable\]: raw \}\)\)\}/);
+});
+
+t('case-details glass boxes: light tokens, dark tokens incl. gold amount highlight', () => {
+  const css = read('src/features/contract-manual-fields/contract-manual-fields.css');
+  assert.match(css, /--nf-cfb-bg: #F6F7FB;/);
+  assert.match(css, /--nf-cfb-border: #E3E6EF;/);
+  assert.match(css, /padding: 10px 14px; border-radius: 12px;/);
+  assert.match(css, /--nf-cfb-label: rgba\(255, 255, 255, \.62\);/);
+  assert.match(css, /--nf-cfb-value: #F2F4FA;/);
+  assert.match(css, /--nf-cfb-amount: #E9C46A;/);
+  assert.match(css, /--nf-cfb-amount-bg: rgba\(212, 175, 55, \.10\);/);
+  assert.match(css, /--nf-cfb-amount-border: rgba\(212, 175, 55, \.35\);/);
+  assert.match(css, /\.field\.lwz-cf\.cf-case\[data-amount="true"\]/);
+  // Light theme text colours are not overridden: value/label colour rules are dark-scoped only.
+  // Light theme text colours are not overridden: every value/label/amount colour rule sits in a dark-scoped block.
+  let selector = '';
+  for (const line of css.split('\n')) {
+    if (line.includes('{')) selector = line.split('{')[0].trim() || selector;
+    if (/color: var\(--nf-cfb-(value|label|amount)\)/.test(line)) assert.match(selector, /^html\[data-theme="dark"\]/, line);
+  }
+  const comp = read('src/features/contract-manual-fields/ContractManualField.tsx');
+  assert.match(comp, /import "\.\/contract-manual-fields\.css";/);
+});
+
 console.log(`t1115 fixture: ${n}/${n} passed`);

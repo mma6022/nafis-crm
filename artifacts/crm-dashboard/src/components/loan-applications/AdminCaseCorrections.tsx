@@ -1,3 +1,4 @@
+import { ContractManualField } from '@/features/contract-manual-fields/ContractManualField';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -391,9 +392,8 @@ export function AdminCaseCorrections({ applicationId }: { applicationId: number 
             {plan && plan.manualVariables.length > 0 && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
                 {plan.manualVariables.map(v => (
-                  <label key={v.variable} style={box}>{v.label}
-                    <input value={manual[v.variable] ?? ''} disabled={funded} onChange={e => setManual(m => ({ ...m, [v.variable]: e.target.value }))} data-testid={`admin-edit-manual-${v.variable}`} />
-                  </label>
+                  <ContractManualField key={v.variable} className="cf-case" unitSuffix item={v} testId={`admin-edit-manual-${v.variable}`}
+                    value={manual[v.variable] ?? ''} disabled={funded} onChange={raw => setManual(m => ({ ...m, [v.variable]: raw }))} />
                 ))}
               </div>
             )}

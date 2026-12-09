@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react';
+import "./contract-manual-fields.css";
 import {
   caretAfterSignificant, formatAmountDisplay, formatPlainDisplay, isContractAmountField, reconcileRaw, significantBefore, splitLabelParenthetical,
 } from './contract-manual-fields';
@@ -13,8 +14,12 @@ export function ContractManualLabel({ label }: { label: string }) {
  * One dynamic manual contract field (wizard step 9). `value` is the raw stored value (submitted unchanged in format);
  * amount fields show it grouped with «٬» and in Persian digits while typing.
  */
-export function ContractManualField({ item, value, onChange, disabled, missing, serverError }: {
+export function ContractManualField({ item, value, onChange, disabled, missing, serverError, testId, className, required, maxLength, unitSuffix }: {
   item: { variable: string; label: string }; value: string; onChange: (raw: string) => void; disabled?: boolean; missing?: boolean; serverError?: string;
+  /** t1115: reuse on the case-details contract manual fields (issue-contract / admin edit dialogs) with their own test ids. */
+  testId?: string; className?: string; required?: boolean; maxLength?: number;
+  /** t1115 case-details spec: show «تومان» after the value of amount fields (outside the input, never part of the value). */
+  unitSuffix?: boolean;
 }) {
   const amount = isContractAmountField(String(item.variable ?? ''), String(item.label ?? ''));
   const shown = amount ? formatAmountDisplay(value) : formatPlainDisplay(value);
@@ -37,8 +42,24 @@ export function ContractManualField({ item, value, onChange, disabled, missing, 
     onChange(nextRaw);
   };
   return (
-    <label className="field lwz-cf" data-amount={amount ? 'true' : undefined}>
+    <label className={`field lwz-cf${className ? ` ${className}` : ''}`} data-amount={amount ? 'true' : undefined}>
       <ContractManualLabel label={String(item.label ?? '')} />
+      {unitSuffix ? <span className="cf-input-wrap">
+        <input
+          ref={ref}
+          value={shown}
+          onChange={handle}
+          disabled={disabled}
+          inputMode={amount ? 'numeric' : undefined}
+          dir={amount ? 'ltr' : undefined}
+          style={amount ? { textAlign: 'right' } : undefined}
+          aria-invalid={Boolean(missing || serverError)}
+          required={required}
+          maxLength={maxLength}
+          data-testid={testId ?? `contract-variable-${item.variable}`}
+        />
+        {amount && shown.trim() !== '' && !/تومان/.test(String(item.label ?? '')) && <span className="cf-unit" aria-hidden="true">تومان</span>}
+      </span> : (
       <input
         ref={ref}
         value={shown}
@@ -48,8 +69,11 @@ export function ContractManualField({ item, value, onChange, disabled, missing, 
         dir={amount ? 'ltr' : undefined}
         style={amount ? { textAlign: 'right' } : undefined}
         aria-invalid={Boolean(missing || serverError)}
-        data-testid={`contract-variable-${item.variable}`}
+        required={required}
+        maxLength={maxLength}
+        data-testid={testId ?? `contract-variable-${item.variable}`}
       />
+      )}
       {missing && <small role="alert" className="lwz-err" data-testid={`error-contract-variable-${item.variable}`}>تکمیل این فیلد برای تولید قرارداد الزامی است.</small>}
       {serverError && <small role="alert" className="lwz-err" data-testid={`error-contract-variable-server-${item.variable}`}>{serverError}</small>}
     </label>

@@ -1,3 +1,4 @@
+import { ContractManualField } from '@/features/contract-manual-fields/ContractManualField';
 import React, { useState, useEffect } from 'react';
 import { CERTIFICATE_INACTIVE_MESSAGE } from '@/lib/contract-send-errors.mjs';
 import { useMultiCaseCase, useMultiCaseStatus } from '@/lib/multi-case';
@@ -1914,10 +1915,9 @@ function ContractSection({ appId, docs = [], currentPrimaryGenerationId, tomanRe
           }} style={{ display: 'grid', gap: 14 }}>
             <p style={{ margin: 0, fontSize: 13 }}>مقادیر دستی زیر در متن قرارداد درج می‌شوند. آن‌ها را بررسی کنید و در صورت نیاز پیش از صدور تغییر دهید.</p>
             {manualVariables.length === 0 && <p style={{ margin: 0, fontSize: 12 }}>این قالب مقدار دستی ندارد. شرایط قرارداد را پیش از صدور بررسی کنید.</p>}
-            {manualVariables.map(({ variable, label }) => <label key={variable} className="field">
-              <span>{label}</span>
-              <input data-testid={`confirm-contract-variable-${variable}`} value={issueValues[variable] ?? ''} maxLength={5000} required disabled={issuingPrimary} onChange={(event) => setIssueValues((current) => ({ ...current, [variable]: event.target.value }))} />
-            </label>)}
+            {manualVariables.map((item) => <ContractManualField key={item.variable} className="cf-case" unitSuffix item={item}
+              testId={`confirm-contract-variable-${item.variable}`} value={issueValues[item.variable] ?? ''} maxLength={5000} required disabled={issuingPrimary}
+              onChange={(raw) => setIssueValues((current) => ({ ...current, [item.variable]: raw }))} />)}
             {issueValidation && <p className="form-error" role="alert">{issueValidation}</p>}
             {primaryIssueError && <p className="form-error" role="alert">{primaryIssueError}</p>}
             <div className="form-footer">
