@@ -377,6 +377,88 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
     ok(h.gap != null && Math.abs(h.gap) < 2 && h.trailingSpace === false, 'r2 helper: no space before «؛»', JSON.stringify(h));
     await ctx.close();
   }
+
+  // r3) «گفتگو با مشتریان»: phones in the list, the header and the info panel in Persian digits grouped 4-3-4 (formatMobileGrouped),
+  //     LTR-isolated; a copy of the phone writes the raw Latin number; shared formatter itself unchanged.
+  {
+    const tmp3 = fs.mkdtempSync(path.join(os.tmpdir(), 't1138r3-'));
+    fs.writeFileSync(path.join(tmp3, 'entry.tsx'), `
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Router } from 'wouter';
+import { memoryLocation } from 'wouter/memory-location';
+import StaffChatPage from '@/chat/StaffChatPage';
+import { formatMobileGrouped } from '@/lib/phone';
+(window as any).__fmt = formatMobileGrouped;
+const { hook } = memoryLocation({ path: '/chat?customerId=5', static: true });
+const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={qc}><Router hook={hook}><StaffChatPage /></Router></QueryClientProvider>);
+`);
+    await esbuild.build({
+      entryPoints: [path.join(tmp3, 'entry.tsx')], bundle: true, outfile: path.join(tmp3, 'app.js'), format: 'iife', jsx: 'automatic',
+      alias: { '@': SRC }, absWorkingDir: dash, nodePaths: [path.join(dash, 'node_modules')], logLevel: 'error',
+      define: { 'import.meta.env.BASE_URL': '"/"', 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true', 'import.meta.env.MODE': '"production"', 'process.env.NODE_ENV': '"production"' },
+      loader: { '.png': 'dataurl', '.svg': 'dataurl', '.jpg': 'dataurl', '.woff2': 'dataurl', '.woff': 'dataurl' },
+    });
+    const chatSheets = ['index.css', 'theme/nafis-theme.css', 'theme/tokens.css', 'theme/theme-switch.css', 'chat/chat.css'];
+    const links3 = [...chatSheets, 'theme/dark-generated.css', 'theme/dark-manual.css'].filter((x) => fs.existsSync(path.join(SRC, x))).map((x) => `<style>${fs.readFileSync(path.join(SRC, x), 'utf8')}</style>`).join('\n');
+    fs.writeFileSync(path.join(tmp3, 'index.html'), `<!doctype html><html dir="rtl" lang="fa"><head><meta charset="utf-8">${links3}${fs.existsSync(path.join(tmp3, 'app.css')) ? '<link rel="stylesheet" href="/app.css">' : ''}</head><body><div id="root"></div><script src="/app.js"></script></body></html>`);
+    const srv3 = createServer((rq, rs) => {
+      const f = rq.url === '/app.js' ? 'app.js' : rq.url === '/app.css' ? 'app.css' : 'index.html';
+      rs.writeHead(200, { 'content-type': f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8' }); rs.end(fs.readFileSync(path.join(tmp3, f)));
+    }).listen(0, '127.0.0.1');
+    await new Promise((r) => srv3.once('listening', r));
+    const BASE3 = `http://127.0.0.1:${srv3.address().port}`;
+    const nowIso = new Date().toISOString();
+    const threads3 = [
+      { customerId: 5, name: 'مشتری نمونه', mobile: '09127000030', online: false, lastMessage: 'سلام', lastMessageAt: nowIso, unreadCount: 0 },
+      { customerId: 6, name: 'مشتری بدون پیام', mobile: '09351234567', online: false, lastMessage: null, lastMessageAt: null, unreadCount: 0 },
+    ];
+    const cmsgs = [{ id: 1, senderType: 'customer', kind: 'text', text: 'سلام', createdAt: nowIso, fileUrl: null }];
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'fa-IR', permissions: ['clipboard-read', 'clipboard-write'] });
+    await ctx.route((u) => !u.href.startsWith(BASE3), (r) => r.abort());
+    await ctx.route('**/api/**', async (r) => {
+      const p = new URL(r.request().url()).pathname.replace(/^.*\/api/, '');
+      const j = (data, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
+      if (p === '/chat/emoji-flag') return j({});
+      if (p === '/chat/threads') return j({ items: threads3, nextCursor: null });
+      if (/^\/chat\/5\/messages/.test(p)) return j({ items: cmsgs, nextCursor: null, lastReadId: null });
+      if (p === '/auth/session') return j({ user: { id: 42, role: 'admin', permissions: ['customers.view'], fullName: 'مدیر نمونه' } });
+      return j({});
+    });
+    const page = await ctx.newPage();
+    await page.goto(BASE3 + '/');
+    await page.waitForSelector('[data-testid=page-staff-chat]', { timeout: 20000 });
+    await page.waitForSelector('.nf-th .sub .ltr', { timeout: 15000 });
+    const WANT = '۰۹۱۲ ۷۰۰ ۰۰۳۰';
+    ok((await page.evaluate(() => window.__fmt('09127000030'))) === WANT, 'r3 fmt: formatMobileGrouped(09127000030) = «۰۹۱۲ ۷۰۰ ۰۰۳۰»');
+    const hdr = page.locator('.nf-th .sub .ltr').first();
+    ok((await hdr.innerText()).trim() === WANT, 'r3 header: phone in Persian digits, grouped', (await hdr.innerText()).trim());
+    const iso = await hdr.evaluate((el) => { const cs = getComputedStyle(el); return { dir: cs.direction, ub: cs.unicodeBidi, cls: el.className }; });
+    ok(iso.dir === 'ltr' && /isolate/.test(iso.ub), 'r3 header: LTR isolation kept', JSON.stringify(iso));
+    const row = page.locator('[data-testid="row-chat-6"] .r-prev .ltr');
+    ok((await row.count()) === 1 && (await row.innerText()).trim() === '۰۹۳۵ ۱۲۳ ۴۵۶۷', 'r3 list: phone preview in Persian digits, grouped', (await row.count()) ? (await row.innerText()).trim() : 'missing');
+    ok(!(await page.locator('.nf-chat').innerText()).match(/09\d{9}|۰۹\d{9}/), 'r3 page: no ungrouped / Latin 11-digit mobile shown');
+    // clipboard: select the header phone and copy → raw Latin
+    const clip = await page.evaluate(async () => {
+      const el = document.querySelector('.nf-th .sub .ltr'); const r = document.createRange(); r.selectNodeContents(el);
+      const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      let got = null; const h = (e) => { got = e.clipboardData ? e.clipboardData.getData('text/plain') : null; };
+      document.addEventListener('copy', h);
+      document.execCommand('copy');
+      document.removeEventListener('copy', h);
+      s.removeAllRanges();
+      return got;
+    });
+    ok(clip === '09127000030', 'r3 clipboard: copying the phone gives Latin digits', String(clip));
+    // info panel
+    await page.click('.nf-th button[aria-label="اطلاعات مشتری"].ib').catch(async () => { await page.click('button[aria-label="اطلاعات مشتری"]'); });
+    await page.waitForSelector('[data-testid=panel-chat-customer-info] .mo', { timeout: 5000 }).catch(() => {});
+    const info = page.locator('[data-testid=panel-chat-customer-info] .mo');
+    ok((await info.count()) === 1 && (await info.innerText()).trim() === WANT, 'r3 info panel: phone in Persian digits, grouped', (await info.count()) ? (await info.innerText()).trim() : 'missing');
+    await ctx.close();
+    srv3.close(); fs.rmSync(tmp3, { recursive: true, force: true });
+  }
   await browser.close();
 }
 server.close();

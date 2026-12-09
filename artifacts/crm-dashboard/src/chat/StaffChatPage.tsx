@@ -1,5 +1,5 @@
 import { CustomerName } from '@/components/customer/CustomerName';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowRight, Bug, ExternalLink, FileText, Info, MessageSquare, MoreVertical, RefreshCw, Search, UserRound, X } from 'lucide-react';
 import { Link, useLocation, useSearch } from 'wouter';
@@ -9,6 +9,21 @@ import { BUSINESS_STATUS_LABELS, loanBusinessStatus, loanStageLabel } from '@/li
 import { ChatPane, type ChatAdapter } from './ChatPane';
 import { CustomerAvatar, StaffAvatar, kindIcon, listTime } from './chat-ui';
 import type { ChatPage, ChatMessage } from '@/customer-portal/api';
+import { formatMobileGrouped } from '@/lib/phone';
+
+/* t1138 r3 (Armita, optional): «گفتگو با مشتریان» shows phones in Persian digits, grouped like the rest of the CRM
+   («۰۹۱۲ ۷۰۰ ۰۰۳۰», formatMobileGrouped) inside the existing LTR-isolated `.ltr` span. Stored data is untouched. The clipboard keeps
+   Latin digits: a copy whose selection lies wholly inside this span writes the raw stored number. Staff page only (portal unchanged). */
+function StaffPhone({ value, className = 'ltr' }: { value: string; className?: string }) {
+  const onCopy = (e: ClipboardEvent<HTMLSpanElement>) => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    if (!e.currentTarget.contains(sel.getRangeAt(0).commonAncestorContainer)) return;
+    e.clipboardData.setData('text/plain', value);
+    e.preventDefault();
+  };
+  return <span className={className} dir="ltr" onCopy={onCopy}>{formatMobileGrouped(value)}</span>;
+}
 
 type Thread = { customerId: number; name: string; mobile: string; online: boolean; lastMessage: string | null; lastMessageAt: string | null; unreadCount: number };
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -96,7 +111,7 @@ export default function StaffChatPage() {
       <CustomerAvatar customerId={t.customerId} name={t.name} online={t.online} />
       <span className="r-body">
         <span className="r-top"><span className="r-name"><CustomerName id={t.customerId} name={t.name} badgeTestId={`badge-chat-customer-id-${t.customerId}`} /></span>{t.lastMessageAt && <span className="r-time">{listTime(t.lastMessageAt)}</span>}</span>
-        <span className="r-bot"><span className="r-prev">{kind && kindIcon(kind)}<span>{t.lastMessage || <span className="ltr">{t.mobile}</span>}</span></span>
+        <span className="r-bot"><span className="r-prev">{kind && kindIcon(kind)}<span>{t.lastMessage || <StaffPhone value={t.mobile} />}</span></span>
           {t.unreadCount > 0 && <span className="r-badge" aria-label={`${t.unreadCount} پیام خوانده‌نشده`}>{t.unreadCount.toLocaleString('fa-IR')}</span>}</span>
       </span>
     </button>;
@@ -128,7 +143,7 @@ export default function StaffChatPage() {
             <CustomerAvatar customerId={sel!} name={current?.name} size={44} online={current?.online} />
             <span><span className="nm"><CustomerName id={sel} name={current?.name || 'مشتری'} /></span>
               <span className="sub">{latestLoan && <><span className="file"><FileText />پرونده #{faId(latestLoan.id)}</span><span className="sep">·</span></>}
-                {current?.online ? <span className="ok">آنلاین</span> : <span className="ltr">{current?.mobile}</span>}</span></span>
+                {current?.online ? <span className="ok">آنلاین</span> : <StaffPhone value={current?.mobile ?? ''} />}</span></span>
           </button>
           <button type="button" className={`ib d-only ${info ? 'on' : ''}`} onClick={() => setInfo(v => !v)} aria-label="اطلاعات مشتری" aria-pressed={info} data-testid="button-chat-info"><Info /></button>
           <div className="nf-menuw" ref={menuRef}>
@@ -150,7 +165,7 @@ export default function StaffChatPage() {
         <div className="ci-head">
           <CustomerAvatar customerId={sel} name={current?.name ?? customerQ.data?.name} size={64} online={current?.online} />
           <span className="nm"><CustomerName id={sel} name={current?.name ?? customerQ.data?.name ?? 'مشتری'} /></span>
-          {current?.mobile && <span className="mo ltr">{current.mobile}</span>}
+          {current?.mobile && <StaffPhone value={current.mobile} className="mo ltr" />}
           {current?.online && <span className="stt">آنلاین</span>}
         </div>
         {canCustomer && <div className="ci-acts"><Link href={`/customers/${sel}`} className="nf-btn s"><UserRound size={18} />صفحهٔ مشتری</Link></div>}
