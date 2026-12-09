@@ -319,6 +319,13 @@ export function extractIdentity(input: string, now = new Date()): ExtractedIdent
     else if (/\d{6,}/.test(normalizeIdentityText(input))) out.nidReason = loose.reason;
   }
 
+  // t1068: a message that IS a birth date («۱۳۷۰/۰۵/۱۰» = 8 digits) is padded to 10 digits above and about 1 in 11 of such dates passes the checksum,
+  // so the date used to replace the real national ID with a made-up one (e.g. 0013700510) and the identity / Shahkar check then ran on it.
+  if (out.nid && out.birth && normalizeIdentityText(input).replace(/\D/g, "").length < 10 && parseBirthDate(text, now).ok) {
+    delete out.nid;
+    delete out.nidReason;
+  }
+
   return out;
 }
 

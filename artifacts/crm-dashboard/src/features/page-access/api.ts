@@ -12,7 +12,7 @@ export type PaMe = {
 export type PaRole = { slug: string; name: string; members: number; default: PaLevel | null; grant: { id: number; level: PaLevel } | null };
 export type PaUserRow = {
   id: number; name: string; role: string; roleName: string; kind: "always" | "granted" | "blocked";
-  rowId?: number; level?: PaLevel; by?: string; at?: string; scope?: string | null; scopeWrite?: string | null;
+  rowId?: number; level?: PaLevel; by?: string; at?: string; scope?: string | null; scopeWrite?: string | null; scopeLevel?: string | null;
 };
 export type PaStatus = {
   key: string; label: string; grantable: PaGrantable; viewOnly: boolean; scope: "customers" | "loan_files" | null; scopeEnabled: boolean;
@@ -21,13 +21,13 @@ export type PaStatus = {
 export type PaSubjectRole = { slug: string; name: string; members: number; has: boolean; default: PaLevel | null; grant: { id: number; level: PaLevel } | null };
 export type PaSubjectUser = {
   id: number; name: string; role: string; roleName: string; trainee: boolean; locked: boolean;
-  has: PaLevel | null; blocked: number | null; fromRole: boolean; grantId: number | null; scope: "own" | "team" | "all" | null; scopeWrite?: "none" | "own" | "team" | "all" | null; scopeAvailable: boolean;
+  has: PaLevel | null; blocked: number | null; fromRole: boolean; grantId: number | null; scope: "own" | "team" | "all" | null; scopeWrite?: "none" | "own" | "team" | "all" | null; scopeLevel?: "read" | "write" | "edit" | null; scopeAvailable: boolean;
 };
 export type PaSubjects = { version: number; roles: PaSubjectRole[]; users: PaSubjectUser[] };
 export type PaHistSnap = { effect: "allow" | "deny" | null; level: PaLevel | null; scope: string | null };
 export type PaHistoryItem = {
   id: number; batch: string; at: string; actor: string; action: "grant" | "update" | "revoke" | "block" | "unblock" | "revert";
-  subjectKind: "role" | "user"; subjectName: string; subjectId: number | null; level: PaLevel | null; levelFa: string | null; scope: string | null; scopeWrite?: string | null;
+  subjectKind: "role" | "user"; subjectName: string; subjectId: number | null; level: PaLevel | null; levelFa: string | null; scope: string | null; scopeWrite?: string | null; scopeLevel?: string | null;
   reverted: boolean; revertOf: string | null; prior?: PaHistSnap | null; result?: PaHistSnap | null;
 };
 export type PaHistory = { items: PaHistoryItem[]; revertBatch: string | null; version: number };
@@ -55,7 +55,7 @@ export const paStatus = (key: string) => req<PaStatus>("GET", `/page-access/page
 export const paSubjects = (key: string) => req<PaSubjects>("GET", `/page-access/pages/${encodeURIComponent(key)}/subjects`);
 export const paHistory = (key: string) => req<PaHistory>("GET", `/page-access/pages/${encodeURIComponent(key)}/history`);
 type W = { ok: true; batch: string; status: PaStatus };
-export const paGrant = (key: string, b: { subjectKind: "role" | "user"; roleSlug?: string; userIds?: number[]; level: PaLevel; scope?: string | null; scopeWrite?: string | null; baseVersion: number }) =>
+export const paGrant = (key: string, b: { subjectKind: "role" | "user"; roleSlug?: string; userIds?: number[]; level: PaLevel; scope?: string | null; scopeWrite?: string | null; scopeLevel?: string | null; baseVersion: number }) =>
   req<W>("POST", `/page-access/pages/${encodeURIComponent(key)}/grants`, b);
 export const paBlock = (key: string, userId: number, baseVersion: number) => req<W>("POST", `/page-access/pages/${encodeURIComponent(key)}/blocks`, { userId, baseVersion });
 export const paRemove = (key: string, rowId: number, baseVersion: number) => req<W>("POST", `/page-access/pages/${encodeURIComponent(key)}/rows/${rowId}/remove`, { baseVersion });

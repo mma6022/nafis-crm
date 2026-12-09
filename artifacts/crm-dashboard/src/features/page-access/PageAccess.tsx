@@ -30,11 +30,18 @@ const SCOPE_FA: Record<string, [string, string, string]> = {
   all: ["همه", "همه‌ی مشتری‌های سامانه.", "همه‌ی مشتری‌ها"],
 };
 const WRITE_FA: Record<"none" | "own" | "team" | "all", [string, string, string]> = {
-  none: ["فقط مشاهده", "حتی پروندهٔ خودش را هم فقط می‌بیند؛ ویرایش و یادداشت ندارد.", "فقط مشاهده"],
-  own: ["فقط خودش", "ویرایش و یادداشت فقط روی مشتری‌های خودش.", "ویرایش فقط خودش"],
-  team: ["تیمش", "ویرایش و یادداشت روی مشتری‌های تیم فروش خودش.", "ویرایش تیمش"],
-  all: ["همه", "ویرایش و یادداشت روی همه‌ی مشتری‌های سامانه.", "ویرایش همه"],
+  none: ["هیچ‌کدام", "حتی پروندهٔ خودش را هم فقط می‌بیند؛ نوشتن و ویرایش ندارد.", "نوشتن: هیچ‌کدام"],
+  own: ["فقط خودش", "نوشتن و ویرایش فقط روی مشتری‌های خودش.", "نوشتن فقط خودش"],
+  team: ["تیمش", "کار روی مشتری‌های تیم فروش خودش؛ چه کاری، پایین مشخص می‌شود.", "نوشتن روی تیمش"],
+  all: ["همه", "کار روی همه‌ی مشتری‌های سامانه؛ چه کاری، پایین مشخص می‌شود.", "نوشتن روی همه"],
 };
+type AccLvl = "read" | "write" | "edit";
+const LVL_FA: Record<AccLvl, [string, string]> = {
+  read: ["فقط خواندن", "فقط می‌بیند؛ همان «فقط خودش» است و دامنهٔ نوشتن را به «فقط خودش» برمی‌گرداند."],
+  write: ["نوشتن", "یادداشت، ثبت تماس، یادآور و پیام اضافه می‌کند؛ چیزی را ویرایش نمی‌کند."],
+  edit: ["ویرایش", "علاوه بر نوشتن، مشخصات، وضعیت و مدارک را هم عوض می‌کند."],
+};
+const covers = (w: "none" | "own" | "team" | "all") => w === "team" || w === "all";
 const capWrite = (view: "own" | "team" | "all", write: "none" | "own" | "team" | "all"): "none" | "own" | "team" | "all" => {
   if (write === "none") return "none";
   const rank = { none: 0, own: 1, team: 2, all: 3 };
@@ -107,6 +114,7 @@ export function PageAccessSheet({ page, onClose, initial, sections, onPick, onBa
   const [level, setLevel] = useState<PaLevel>("view");
   const [scope, setScope] = useState<"own" | "team" | "all">("own");
   const [scopeWrite, setScopeWrite] = useState<"none" | "own" | "team" | "all">("own");
+  const [scopeLevel, setScopeLevel] = useState<AccLvl>("write");
   const [q, setQ] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
@@ -140,12 +148,21 @@ export function PageAccessSheet({ page, onClose, initial, sections, onPick, onBa
   const selRole = subj.data?.roles.find((r) => r.slug === role) ?? null;
   const scopeOn = Boolean(s?.scopeEnabled && mode === "user" && selUsers.some((u) => u.scopeAvailable));
   const viewOnly = page.grantable === "view";
+  const lvlHead = `سطح روی ${s?.scope === "loan_files" ? "پرونده‌های" : "مشتریان"} دیگران`;
+  // «فقط دیدن»: the write reach and the level are not chosen (and not sent); the summary only talks about what is seen.
+  const writeOpen = level !== "view";
+  const scopeTail = (): string => {
+    if (!scopeOn) return ".";
+    if (!writeOpen) return `؛ مشاهده ${SCOPE_FA[scope]![2]}.`;
+    const w = capWrite(scope, scopeWrite);
+    return `؛ مشاهده ${SCOPE_FA[scope]![2]}، ${WRITE_FA[w]![2]}${covers(w) ? `، ${lvlHead}: ${LVL_FA[scopeLevel][0]}` : ""}.`;
+  };
 
   // Step 3 defaults: an existing grant's level is editable (one person / one role) — preselect it; otherwise «فقط دیدن».
   const enterStep3 = () => {
     const one = mode === "user" && selUsers.length === 1 ? selUsers[0]! : null;
     setLevel(viewOnly ? "view" : one?.has ?? (mode === "role" ? selRole?.grant?.level ?? "view" : "view"));
-    setScope(one?.scope ?? "own"); setScopeWrite(capWrite(one?.scope ?? "own", one?.scopeWrite ?? "own")); setSaveErr(null); setView("step3");
+    setScope(one?.scope ?? "own"); setScopeWrite(capWrite(one?.scope ?? "own", one?.scopeWrite ?? "own")); setScopeLevel(one && covers(one.scopeWrite ?? "own") && one.scopeLevel ? one.scopeLevel : "write"); setSaveErr(null); setView("step3");
   };
 
   const who = (): ReactNode => mode === "role" ? <>{selRole?.name}</>
@@ -156,14 +173,14 @@ export function PageAccessSheet({ page, onClose, initial, sections, onPick, onBa
     const verb = level === "view" ? "را فقط می‌بیند" : chg ? "را می‌بیند و آن را تغییر می‌دهد" : "را می‌بیند و با آن کار می‌کند";
     const plural = mode === "user" && selUsers.length > 1;
     const v = plural ? verb.replace("می‌بیند", "می‌بینند").replace("می‌کند", "می‌کنند") : verb;
-    return <>{who()} صفحه‌ی {page.label} {v}{scopeOn ? `؛ مشاهده ${SCOPE_FA[scope]![2]}، ویرایش و یادداشت: ${WRITE_FA[scopeWrite]![2]}.` : "."}{viewOnly && page.key === "contracts" ? " محتوا و قالب‌ها تغییر نمی‌کنند." : ""}</>;
+    return <>{who()} صفحه‌ی {page.label} {v}{scopeTail()}{viewOnly && page.key === "contracts" ? " محتوا و قالب‌ها تغییر نمی‌کنند." : ""}</>;
   };
   const summaryText = (): string => {
     const w = mode === "role" ? selRole?.name ?? "" : selUsers.length === 1 ? `${selUsers[0]!.name} #${fa(selUsers[0]!.id)}` : `${fa(selUsers.length)} نفر`;
     if (mode === "block") return `صفحه‌ی ${page.label} برای ${w} بسته شد.`;
     const plural = mode === "user" && selUsers.length > 1;
     const v = level === "view" ? (plural ? "را فقط می‌بینند" : "را فقط می‌بیند") : (CHANGE_PAGES.has(page.key) ? (plural ? "را می‌بینند و آن را تغییر می‌دهند" : "را می‌بیند و آن را تغییر می‌دهد") : plural ? "را می‌بینند و با آن کار می‌کنند" : "را می‌بیند و با آن کار می‌کند");
-    return `${w} صفحه‌ی ${page.label} ${v}${scopeOn ? `؛ مشاهده ${SCOPE_FA[scope]![2]}، ویرایش و یادداشت: ${WRITE_FA[scopeWrite]![2]}.` : "."}`;
+    return `${w} صفحه‌ی ${page.label} ${v}${scopeTail()}`;
   };
 
   const apply = async () => {
@@ -172,7 +189,7 @@ export function PageAccessSheet({ page, onClose, initial, sections, onPick, onBa
       const text = summaryText();
       const r = mode === "block" ? await paBlock(page.key, users[0]!, s.version)
         : mode === "role" ? await paGrant(page.key, { subjectKind: "role", roleSlug: role!, level, baseVersion: s.version })
-        : await paGrant(page.key, { subjectKind: "user", userIds: users, level, scope: scopeOn ? scope : null, scopeWrite: scopeOn ? capWrite(scope, scopeWrite) : null, baseVersion: s.version });
+        : await paGrant(page.key, { subjectKind: "user", userIds: users, level, scope: scopeOn ? scope : null, scopeWrite: scopeOn ? (writeOpen ? capWrite(scope, scopeWrite) : scopeWrite === "none" ? "none" : "own") : null, scopeLevel: scopeOn && writeOpen && covers(capWrite(scope, scopeWrite)) ? scopeLevel : null, baseVersion: s.version });
       refresh(r.status); setDone(text); setView("success");
     } catch (e) {
       if (!onConflict(e)) setSaveErr(e instanceof PaError && e.message ? e.message : "دسترسی ذخیره نشد. چیزی تغییر نکرد.");
@@ -240,7 +257,7 @@ export function PageAccessSheet({ page, onClose, initial, sections, onPick, onBa
             {s.users.map((u) => u.kind === "granted" ? (
               <div className="pgac-row" key={`g${u.id}`} data-testid={`pa-user-${u.id}`}>
                 <div className="pgac-who"><b>{u.name} <Cid id={u.id} /><span className="pgac-src direct">اعطا شده</span></b>
-                  <p>اعطا شده توسط {u.by}، {jDay(u.at)} · {u.roleName} · {levelFa(page, u.level ?? "view")}{u.scope ? ` · مشاهده ${SCOPE_FA[u.scope]?.[2] ?? ""}` : ""}{u.scopeWrite ? ` · ویرایش ${WRITE_FA[u.scopeWrite as keyof typeof WRITE_FA]?.[2] ?? u.scopeWrite}` : ""}</p></div>
+                  <p>اعطا شده توسط {u.by}، {jDay(u.at)} · {u.roleName} · {levelFa(page, u.level ?? "view")}{u.scope ? ` · مشاهده ${SCOPE_FA[u.scope]?.[2] ?? ""}` : ""}{u.scopeWrite ? ` · ${WRITE_FA[u.scopeWrite as keyof typeof WRITE_FA]?.[2] ?? u.scopeWrite}` : ""}{u.scopeLevel && (u.scopeWrite === "team" || u.scopeWrite === "all") ? ` · سطح ${LVL_FA[u.scopeLevel as AccLvl]?.[0] ?? u.scopeLevel}` : ""}</p></div>
                 {confirmRow === u.rowId ? <ConfirmLine text={`برداشتن دسترسی ${u.name} از این صفحه؟`} busy={saving} onNo={() => setConfirmRow(null)} onYes={() => void removeRow(u.rowId!, u.name, false)} yes="برداشتن" />
                   : <div className="pgac-row-acts"><button type="button" className="pgac-btn danger" onClick={() => setConfirmRow(u.rowId!)}>برداشتن دسترسی</button></div>}
               </div>
@@ -325,9 +342,17 @@ export function PageAccessSheet({ page, onClose, initial, sections, onPick, onBa
         {scopeOn ? <><h3 className="pgac-scope-h">مشاهده کدام مشتری‌ها؟</h3><div className="pgac-levels" role="radiogroup" aria-label="مشاهده کدام مشتری‌ها؟">
           {(["own", "team", "all"] as const).map((k) => <LevelBtn key={k} on={scope === k} onClick={() => { setScope(k); setScopeWrite((w) => capWrite(k, w)); }} title={SCOPE_FA[k]![0]} text={SCOPE_FA[k]![1]} />)}
         </div>
-        <h3 className="pgac-scope-h">ویرایش و یادداشت</h3><div className="pgac-levels" role="radiogroup" aria-label="ویرایش و یادداشت">
+        <h3 className="pgac-scope-h">نوشتن روی کدام مشتری‌ها؟</h3>
+        {writeOpen ? <div className="pgac-levels" role="radiogroup" aria-label="نوشتن روی کدام مشتری‌ها؟">
           {writeChoices(scope).map((k) => <LevelBtn key={k} on={scopeWrite === k} onClick={() => setScopeWrite(k)} title={WRITE_FA[k]![0]} text={WRITE_FA[k]![1]} />)}
-        </div></> : null}
+        </div> : <p className="pgac-grey" data-testid="pa-write-off"><Lock size={14} aria-hidden="true" /> با «فقط دیدن» نوشتن ندارد؛ برای نوشتن «{levelFa(page, "manage")}» را انتخاب کنید.</p>}
+        <h3 className="pgac-scope-h">{lvlHead}</h3>
+        {!writeOpen ? <p className="pgac-grey" data-testid="pa-level-off"><Lock size={14} aria-hidden="true" /> با «فقط دیدن» سطحی ندارد؛ چیزی ثبت یا عوض نمی‌کند.</p>
+          : !covers(capWrite(scope, scopeWrite)) ? <p className="pgac-grey" data-testid="pa-level-off"><Lock size={14} aria-hidden="true" /> اول دامنه را تیمش یا همه کنید.</p>
+          : <div className="pgac-levels" role="radiogroup" aria-label={lvlHead} data-testid="pa-access-level">
+          {(["read", "write", "edit"] as const).map((k) => <LevelBtn key={k} on={scopeLevel === k} onClick={() => { if (k === "read") setScopeWrite("own"); setScopeLevel(k); }} title={LVL_FA[k][0]} text={LVL_FA[k][1]} />)}
+        </div>}
+        </> : null}
         </div>;
       sum = <div className="pgac-summary" data-pa-summary>{summary()}</div>;
       foot = <><button type="button" className="pgac-btn gh" disabled={saving} onClick={() => setView("step2")}>قبلی</button><button type="button" className="pgac-btn pri" disabled={saving} onClick={() => void apply()} data-testid="pa-apply">{saving ? <><span className="pgac-spinner" aria-hidden="true" />در حال اعمال…</> : "تأیید و اعمال"}</button></>;
@@ -402,7 +427,7 @@ function histWhat(it: PaHistoryItem): string {
   if (it.action === "block") return "بسته شد";
   if (it.action === "unblock") return "باز شد";
   if (it.action === "revert") return "تغییر قبلی برگشت";
-  return `${it.levelFa ?? ""}${it.scope ? ` · مشاهده ${SCOPE_FA[it.scope]?.[2] ?? ""}` : ""}${it.scopeWrite ? ` · ویرایش ${WRITE_FA[it.scopeWrite as keyof typeof WRITE_FA]?.[2] ?? it.scopeWrite}` : ""}`;
+  return `${it.levelFa ?? ""}${it.scope ? ` · مشاهده ${SCOPE_FA[it.scope]?.[2] ?? ""}` : ""}${it.scopeWrite ? ` · ${WRITE_FA[it.scopeWrite as keyof typeof WRITE_FA]?.[2] ?? it.scopeWrite}` : ""}${it.scopeLevel && (it.scopeWrite === "team" || it.scopeWrite === "all") ? ` · سطح ${LVL_FA[it.scopeLevel as AccLvl]?.[0] ?? it.scopeLevel}` : ""}`;
 }
 function revertText(it: PaHistoryItem): string {
   switch (it.action) {

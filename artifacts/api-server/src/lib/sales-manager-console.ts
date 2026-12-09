@@ -17,6 +17,7 @@ import { crmDb, execute, executeChanges, queryRow, queryRows, runImmediateTransa
 import { dqBlocks, dqQueue, type DqItem, type DqKind } from "./dci-queue";
 import { withPlanPrefix } from "./plan-label";
 import { bvaSalespersonIds } from "./bale-view-as";
+import { effectiveAccessLevel, isAccessLevel, SMC_ACCESS_LEVELS, type SmcAccessLevel } from "./smc-access-scope";
 
 export const SMC_FLAG = "flag.sales_manager_console_v1";
 export const SMC_NEVER_USER = 29;
@@ -126,7 +127,10 @@ export type DailyOp = { op: "add" | "remove" | "move" | "restore"; expertId: str
 export type DailyDoc = { blocks: { global: Block[] | null; team: Record<string, Block[]>; expert: Record<string, Block[]> }; ops?: DailyOp[] };
 export type Level = "locked" | "own" | "team" | "all";
 export type WriteLevel = "none" | "own" | "team" | "all";
-export type AccessPolicy = { customers: Level; loan_files: Level; customers_write?: WriteLevel; loan_files_write?: WriteLevel };
+/** t1068: what the expert may do on cases they do not own, once the write reach is team|all: read | write (add entries) | edit. Missing = legacy → edit on team|all (today's behaviour). */
+export type AccessLevel = SmcAccessLevel;
+export const ACCESS_LEVELS: AccessLevel[] = SMC_ACCESS_LEVELS;
+export type AccessPolicy = { customers: Level; loan_files: Level; customers_write?: WriteLevel; loan_files_write?: WriteLevel; customers_level?: AccessLevel; loan_files_level?: AccessLevel };
 export type AccessDoc = { policies: Record<string, AccessPolicy> };
 export const WRITE_LEVELS: WriteLevel[] = ["none", "own", "team", "all"];
 /** Missing write key defaults to "own" (today's behaviour). Write never exceeds view (locked view still allows own). */
@@ -149,11 +153,15 @@ export function normalizeAccessDoc(d: AccessDoc): AccessDoc {
     const customers = v?.customers;
     const loan_files = v?.loan_files;
     if (!customers || !loan_files) { policies[id] = v; continue; }
-    policies[id] = {
-      customers, loan_files,
-      customers_write: capWriteLevel(customers, v.customers_write),
-      loan_files_write: capWriteLevel(loan_files, v.loan_files_write),
-    };
+    let cw = capWriteLevel(customers, v.customers_write), lw = capWriteLevel(loan_files, v.loan_files_write);
+    // t1068: a level «فقط خواندن» on a team|all write reach is the same as write reach «own»: store it that way and drop the level.
+    if (v.customers_level === "read" && (cw === "team" || cw === "all")) cw = "own";
+    if (v.loan_files_level === "read" && (lw === "team" || lw === "all")) lw = "own";
+    const next: AccessPolicy = { customers, loan_files, customers_write: cw, loan_files_write: lw };
+    // a stored level only matters (and is only kept) while the write reach covers other people's cases; a legacy policy without one stays without one.
+    if (isAccessLevel(v.customers_level) && (cw === "team" || cw === "all")) next.customers_level = v.customers_level;
+    if (isAccessLevel(v.loan_files_level) && (lw === "team" || lw === "all")) next.loan_files_level = v.loan_files_level;
+    policies[id] = next;
   }
   return { policies };
 }
@@ -403,6 +411,9 @@ export function validateAccess(d: AccessDoc): VErr[] {
     for (const key of ["customers_write", "loan_files_write"] as const) {
       if (v[key] != null && !WRITE_LEVELS.includes(v[key]!)) e.push({ section: "access", field: k, message: "سطح ویرایش معتبر نیست." });
     }
+    for (const key of ["customers_level", "loan_files_level"] as const) {
+      if (v[key] != null && !ACCESS_LEVELS.includes(v[key]!)) e.push({ section: "access", field: k, message: "سطح دسترسی روی پرونده‌های دیگران معتبر نیست." });
+    }
   }
   return e;
 }
@@ -524,7 +535,8 @@ export function planChips(): { key: string; name: string }[] {
 
 /* ---------------- summaries (full Persian sentences for the history) ---------------- */
 export const LEVEL_FA: Record<Level, string> = { locked: "قفل", own: "فقط خودش", team: "تیمش", all: "همه" };
-export const WRITE_LEVEL_FA: Record<WriteLevel, string> = { none: "فقط مشاهده", own: "فقط خودش", team: "تیمش", all: "همه" };
+export const WRITE_LEVEL_FA: Record<WriteLevel, string> = { none: "هیچ‌کدام", own: "فقط خودش", team: "تیمش", all: "همه" };
+export const ACCESS_LEVEL_FA: Record<AccessLevel, string> = { read: "فقط خواندن", write: "نوشتن (یادداشت و ثبت)", edit: "ویرایش" };
 export const validFa = (v: Validity) => v.mode === "forever" ? "همیشه معتبر"
   : v.hours === 24 * 7 ? "یک هفته" : v.hours === 24 * 30 ? "یک ماه" : v.hours === 24 * 365 ? "یک سال"
   : v.hours % 24 === 0 && v.hours > 24 ? `${fa(v.hours / 24)} روز` : `${fa(v.hours)} ساعت`;
@@ -565,6 +577,10 @@ export function summarize(section: Section, before: any, after: any): string[] {
       if (!p || pw !== cw) out.push(`${expertName(t, id)}، ویرایش و یادداشت مشتریان: ${WRITE_LEVEL_FA[cw]}`);
       const lw = capWriteLevel(v.loan_files, v.loan_files_write), plw = capWriteLevel(p?.loan_files, p?.loan_files_write);
       if (!p || plw !== lw) out.push(`${expertName(t, id)}، ویرایش و یادداشت پرونده‌ها: ${WRITE_LEVEL_FA[lw]}`);
+      const cl = effectiveAccessLevel(cw, v.customers_level), pcl = effectiveAccessLevel(pw, p?.customers_level);
+      if (cl !== pcl || (cl !== "read" && !p)) out.push(`${expertName(t, id)}، سطح روی مشتریان دیگران: ${ACCESS_LEVEL_FA[cl]}`);
+      const ll = effectiveAccessLevel(lw, v.loan_files_level), pll = effectiveAccessLevel(plw, p?.loan_files_level);
+      if (ll !== pll || (ll !== "read" && !p)) out.push(`${expertName(t, id)}، سطح روی پرونده‌های دیگران: ${ACCESS_LEVEL_FA[ll]}`);
     }
   } else if (section === "valid") {
     const b = before as ValidDoc, a = after as ValidDoc;
@@ -1174,12 +1190,19 @@ export function overlayExpertQueue(u: AuthUser, body: any, now = new Date()): an
   if (!ov.length && !model) return body;
   const nBlocks = Array.isArray(body.blocks) ? body.blocks.length : 4;
   let items: any[] = [...body.items];
+  // t1121: explicit place the manager gave a row (move with `sort`), same rule as arrangeQueue; last move wins.
+  const sortOf = new Map<any, number>();
   for (const o of ov) {
     const idx = items.findIndex((x) => x.customer_id === o.customer_id && !x.done);
     const it = idx >= 0 ? items[idx] : null;
     if (it?.urgent) continue;
     if (o.action === "remove" && it) { items.splice(idx, 1); continue; }
-    if (o.action === "move" && it) { if (o.block_idx != null) it.blockIdx = Math.min(Math.max(0, o.block_idx), nBlocks - 1); it.smc_manual = true; continue; }
+    if (o.action === "move" && it) {
+      if (o.block_idx != null) it.blockIdx = Math.min(Math.max(0, o.block_idx), nBlocks - 1);
+      it.smc_manual = true;
+      if (o.sort != null) sortOf.set(it, Number(o.sort));
+      continue;
+    }
     if (o.action === "add" && !it) {
       const c = queryRow<{ name: string }>("SELECT name FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [o.customer_id]);
       if (!c) continue;
@@ -1197,13 +1220,38 @@ export function overlayExpertQueue(u: AuthUser, body: any, now = new Date()): an
     let rest = inB.filter((x) => !x.done && !x.urgent && !x.current);
     if (model) rest = rest.map((x, i) => ({ x, i, s: x.smc_manual ? Infinity : scoreRow({ customerId: x.customer_id, type: KIND_KEY[x.kind as DqKind] ?? "fu" } as QRow, model, cache, now) }))
       .sort((p, q) => q.s - p.s || p.i - q.i).map((p) => p.x);
+    if (sortOf.size) {
+      // t1121: rows the manager placed explicitly (sort) take that place inside the block, as in the manager's own list.
+      const placed = rest.filter((x) => sortOf.has(x)).sort((x, y) => sortOf.get(x)! - sortOf.get(y)!);
+      const free = rest.filter((x) => !sortOf.has(x));
+      for (const f of placed) free.splice(Math.min(free.length, Math.max(0, Math.floor(sortOf.get(f)!))), 0, f);
+      rest = free;
+    }
     sorted.push(...fixed, ...rest);
   }
   sorted.push(...items.filter((x) => x.blockIdx == null || x.blockIdx >= nBlocks));
   items = sorted;
+  // t1121: the engine chose «current» before the manager's rows were applied. If that item was removed (or is gone), pick again with the
+  // engine's own rule: first open non-urgent item of the reference block, else first open item. «جاری» / currentId never point at a removed row.
+  let currentId: string | null = body.currentId ?? null;
+  if (ov.length) {
+    const ref = Number.isInteger(body.refBlock) ? Number(body.refBlock) : 0;
+    const stillThere = currentId != null && items.some((x) => x.id === currentId && !x.done);
+    if (!stillThere) {
+      for (const x of items) { x.current = false; x.next = false; }
+      let ci = items.findIndex((x) => x.blockIdx === ref && !x.done && !x.urgent);
+      if (ci < 0) ci = items.findIndex((x) => !x.done);
+      currentId = ci >= 0 ? String(items[ci].id) : null;
+      if (ci >= 0) {
+        items[ci].current = true;
+        const nx = items.slice(ci + 1).find((x) => !x.done);
+        if (nx) nx.next = true;
+      }
+    }
+  }
   items.forEach((x, i) => { x.turn = i + 1; });
   const counts: Record<string, number> = { ...(body.counts ?? {}) };
   for (const k of Object.keys(counts)) counts[k] = 0;
   for (const x of items) if (!x.done) counts[x.kind] = (counts[x.kind] ?? 0) + 1;
-  return { ...body, items, counts, openCount: items.filter((x) => !x.done).length, smc: { manual: ov.length, model: model?.name ?? null } };
+  return { ...body, items, counts, openCount: items.filter((x) => !x.done).length, currentId, smc: { manual: ov.length, model: model?.name ?? null } };
 }

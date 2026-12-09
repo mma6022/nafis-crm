@@ -1,8 +1,9 @@
 import { CalendarDays, Check, ChevronDown, ClipboardList, Download, Edit3, FileText, PhoneCall, Plus, Search, SlidersHorizontal, UserRound, X } from 'lucide-react';
 import { announceCallSaved } from '@/features/call-queue/api';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation } from 'wouter';
+import { useLocation, useSearch } from 'wouter';
+import { useGlassOn } from '@/features/glass-ui/api';
 import { useTableState } from '@/hooks/use-table-state';
 import { useQueryClient } from '@tanstack/react-query';
 import { getCustomer, useGetAuthSession, getGetAuthSessionQueryKey, type CustomerDetail, listCalls, useListCalls, useCreateCall, useCreateConsultation, useListSalespersons, getListCallsQueryKey, getListRemindersQueryKey, getListCustomersQueryKey, getListConsultationsQueryKey, type CallInput, type CallRecord, type ConsultationInput } from '@workspace/api-client-react';
@@ -49,16 +50,31 @@ function periodBounds(f: Filters): { from?: string; to?: string; bad?: boolean }
   return {};
 }
 
+// t1082 «ظاهر شیشه‌ای» (flag.crm_glass_ui_v1 ON only): «تماس‌های موبایل» is a third tab here (HANDOFF §6.1), the tab lives in the URL (?tab=manual|recordings|mobile).
+const MobileCallsTab = lazy(() => import('./MobileCalls'));
+type CallsTab = 'manual' | 'recordings' | 'mobile';
+const CALLS_TABS: CallsTab[] = ['manual', 'recordings', 'mobile'];
+
 export default function Calls() {
-  const [tab, setTab] = useTableState<'manual' | 'recordings'>('calls.tab', 'manual');
+  const [tab0, setTab0] = useTableState<'manual' | 'recordings'>('calls.tab', 'manual');
+  const glassOn = useGlassOn();
+  const search = useSearch();
+  const [, navigate] = useLocation();
+  const urlTab = new URLSearchParams(search).get('tab') as CallsTab | null;
+  const tab: CallsTab = glassOn ? (urlTab && CALLS_TABS.includes(urlTab) ? urlTab : 'manual') : tab0;
+  const setTab = (t: CallsTab) => {
+    if (!glassOn) { if (t !== 'mobile') setTab0(t); return; }
+    const q = new URLSearchParams(search); q.set('tab', t); navigate(`/calls?${q.toString()}`);
+  };
   const desktop = useMinWidth(981);
   return <section className={`clx${tab === 'manual' && !desktop ? ' has-mbar' : ''}`} data-testid="page-calls">
     {desktop ? <div className="clx-intro"><div /><span id="clx-new-slot" /></div> : null}
     <div className="clx-seg" role="tablist" aria-label="نوع گزارش تماس">
       <button type="button" role="tab" aria-selected={tab === 'manual'} onClick={() => setTab('manual')} data-testid="tab-manual">تماس‌های ثبت‌شده</button>
       <button type="button" role="tab" aria-selected={tab === 'recordings'} onClick={() => setTab('recordings')} data-testid="tab-recordings">گزارش مرکز تماس</button>
+      {glassOn ? <button type="button" role="tab" aria-selected={tab === 'mobile'} onClick={() => setTab('mobile')} data-testid="tab-mobile">تماس‌های موبایل</button> : null}
     </div>
-    {tab === 'recordings' ? <RecordedCallsPanel /> : <ManualCalls desktop={desktop} />}
+    {tab === 'mobile' ? <Suspense fallback={<SkeletonPanel rows={4} />}><MobileCallsTab /></Suspense> : tab === 'recordings' ? <RecordedCallsPanel /> : <ManualCalls desktop={desktop} />}
   </section>;
 }
 

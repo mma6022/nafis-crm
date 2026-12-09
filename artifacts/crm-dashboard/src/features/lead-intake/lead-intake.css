@@ -28,3 +28,6 @@
 .li-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .li-table th, .li-table td { padding: 6px 8px; border-bottom: 1px solid var(--csx-line, #e3e6ea); text-align: right; }
 .li-scroll { overflow-x: auto; }
+/* t1068 (Mohammad): after a new customer is registered, «رفتن به پرونده مشتری». */
+.li-sum-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.li-sum-acts .csx-primary, .li-sum-acts .csx-ghost { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; flex: 1 1 160px; }

@@ -33,6 +33,56 @@ export const crmDb = new DatabaseSync(databasePath);
 crmDb.exec("PRAGMA busy_timeout=5000");
 crmDb.exec("PRAGMA journal_mode=WAL");
 crmDb.exec("PRAGMA synchronous=NORMAL");
+// t1068 perf: 32 MB page cache for this connection (default is 2 MB). Live read ~1 GB of the 117 MB file from
+// the OS cache per 20 s Simotel sync through pread(); hot pages now stay in process. Connection-local, not
+// persisted, does not touch journal_mode.
+crmDb.exec("PRAGMA cache_size=-32768");
+
+/* t1068 perf: reuse prepared statements. Re-preparing the same SQL on every call cost ~5 µs each and
+ * hot paths run thousands per request (the Bale chat list ran ~11k flag reads per poll). Bounded LRU so
+ * dynamic IN (?,?,…) lists cannot grow it without limit. Statements are only used through .all/.run here,
+ * synchronously, so a cached statement is never shared by two callers at once. SQLite re-prepares a cached
+ * statement by itself after a schema change. */
+const STMT_CACHE_MAX = 600;
+const stmtCache = new Map<string, ReturnType<typeof crmDb.prepare>>();
+function stmt(sql: string): ReturnType<typeof crmDb.prepare> {
+  let st = stmtCache.get(sql);
+  if (st) { stmtCache.delete(sql); stmtCache.set(sql, st); return st; }
+  st = crmDb.prepare(sql);
+  stmtCache.set(sql, st);
+  if (stmtCache.size > STMT_CACHE_MAX) stmtCache.delete(stmtCache.keys().next().value as string);
+  return st;
+}
+
+/* t1068 perf: flag reads («SELECT value FROM call_queue_settings WHERE key=?») are memoized only for the
+ * current synchronous run (cleared on the next microtask), and dropped as soon as anything is written on this
+ * connection (total_changes() moves) or a transaction rolls back. A flag flipped by flagqr.py or an admin
+ * request is therefore seen by the very next request, exactly as before; one request just stops re-reading
+ * the same row thousands of times. */
+const FLAG_SQL = "SELECT value FROM call_queue_settings WHERE key=?";
+let flagMemo: Map<string, unknown[]> | null = null;
+let flagMemoChanges = -1;
+function clearFlagMemo(): void { flagMemo = null; }
+function totalChanges(): number {
+  return Number((stmt("SELECT total_changes() n").get() as { n: number }).n);
+}
+function flagRead(key: string): unknown[] {
+  const changes = totalChanges();
+  if (!flagMemo || flagMemoChanges !== changes) {
+    if (!flagMemo) queueMicrotask(clearFlagMemo);
+    flagMemo = new Map();
+    flagMemoChanges = changes;
+  }
+  let rows = flagMemo.get(key);
+  if (!rows) {
+    __sqlQueryCount++;
+    rows = stmt(FLAG_SQL).all(key) as unknown[];
+    flagMemo.set(key, rows);
+  }
+  // Callers get their own array of their own row objects, so nobody can mutate the memo.
+  return rows.map((r) => ({ ...(r as object) }));
+}
+
 // Existing databases may already contain triggers using these functions before
 // the migration below updates customers. Register them before any SQL executes.
 registerCustomerIdentityFunctions(crmDb);
@@ -1571,8 +1621,9 @@ export function queryRows<T>(
   sql: string,
   params: SqlValue[] = [],
 ): T[] {
+  if (sql === FLAG_SQL && params.length === 1) return flagRead(String(params[0])) as T[];
   __sqlQueryCount++;
-  return crmDb.prepare(sql).all(...params) as unknown as T[];
+  return stmt(sql).all(...params) as unknown as T[];
 }
 
 export function queryRow<T>(
@@ -1587,7 +1638,7 @@ export function execute(
   params: SqlValue[] = [],
 ): number {
   __sqlQueryCount++;
-  const result = crmDb.prepare(sql).run(...params);
+  const result = stmt(sql).run(...params);
   return Number(result.lastInsertRowid);
 }
 
@@ -1596,7 +1647,7 @@ export function executeChanges(
   params: SqlValue[] = [],
 ): number {
   __sqlQueryCount++;
-  const result = crmDb.prepare(sql).run(...params);
+  const result = stmt(sql).run(...params);
   return Number(result.changes);
 }
 
@@ -1608,6 +1659,7 @@ export function runTransaction<T>(operation: () => T): T {
     return result;
   } catch (error) {
     crmDb.exec("ROLLBACK");
+    clearFlagMemo();
     throw error;
   }
 }
@@ -1621,6 +1673,7 @@ export function runImmediateTransaction<T>(operation: () => T): T {
     return result;
   } catch (error) {
     crmDb.exec("ROLLBACK");
+    clearFlagMemo();
     throw error;
   }
 }
@@ -1648,3 +1701,34 @@ crmDb.exec(`
   CREATE INDEX IF NOT EXISTS idx_customer_profile_documents_latest
     ON customer_profile_documents(customer_id, document_type, is_latest);
 `);
+
+/* t1068 perf: additive indexes for the hottest scans found on a copy of live (EXPLAIN QUERY PLAN):
+ *  - test-customer filter (every report row): EXISTS on public_leads / callback_requests by customer_id
+ *  - sales-performance call rows: latest qualification per call log; click call per event
+ *  - Simotel 20 s sync: "WHERE external_id=? OR recording_provider_id=?" scanned the whole events table
+ *    per CDR row; the click-call filter ORs event_id / cuid / leg_cuid.
+ * CREATE INDEX IF NOT EXISTS only (no table or data change). A missing table or column skips that index. */
+export const PERF_INDEXES: Array<{ name: string; table: string; cols: string[] }> = [
+  { name: "idx_public_leads_customer_utm", table: "public_leads", cols: ["customer_id", "utm_source"] },
+  { name: "idx_callback_requests_customer_utm", table: "callback_requests", cols: ["customer_id", "utm_source"] },
+  { name: "idx_tsq_call_log", table: "team_sales_qualifications", cols: ["call_log_id", "id"] },
+  { name: "idx_voip_click_event", table: "voip_click_calls", cols: ["event_id"] },
+  { name: "idx_voip_click_cuid", table: "voip_click_calls", cols: ["cuid"] },
+  { name: "idx_voip_click_leg_cuid", table: "voip_click_calls", cols: ["leg_cuid"] },
+  { name: "idx_after_call_recording_provider", table: "voip_after_call_events", cols: ["recording_provider_id"] },
+];
+export function ensurePerfIndexes(db: DatabaseSync = crmDb): string[] {
+  const made: string[] = [];
+  for (const ix of PERF_INDEXES) {
+    try {
+      const have = new Set((db.prepare(`SELECT name FROM pragma_table_info('${ix.table}')`).all() as { name: string }[]).map((r) => r.name));
+      if (!ix.cols.every((c) => have.has(c))) continue;
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name=?").get(ix.name)) continue;
+      db.exec(`CREATE INDEX IF NOT EXISTS ${ix.name} ON ${ix.table}(${ix.cols.join(",")})`);
+      made.push(ix.name);
+    } catch (err) {
+      logger.warn({ err: err instanceof Error ? err.message : String(err), index: ix.name }, "perf index not created");
+    }
+  }
+  return made;
+}

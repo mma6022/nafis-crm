@@ -325,7 +325,27 @@ function reportSpSql(db: DatabaseSync): { log: string; logParams: (string | numb
   };
 }
 
+/* t1068 perf: one «عملکرد من» request built the same call-row set 3–4 times (summary, KPIs, unique callers,
+ * team rank), ~0.4 s each on live. Memoize per database for the current synchronous run only (cleared on the
+ * next microtask) and only while nothing was written on that connection, so the next request (and any fixture
+ * that inserts between two reports) always reads fresh rows. Callers get their own array copy. */
+const callRowsMemo = new WeakMap<DatabaseSync, { changes: number; rows: Map<string, CallFact[]> }>();
 export function performanceCallRows(db: DatabaseSync, fromIso: string, toIso: string, excludeTest: boolean): CallFact[] {
+  let changes = -1;
+  try { changes = Number((db.prepare("SELECT total_changes() n").get() as { n: number }).n); } catch { /* no memo */ }
+  const key = `${fromIso}|${toIso}|${excludeTest ? 1 : 0}`;
+  let memo = callRowsMemo.get(db);
+  if (memo && memo.changes !== changes) { callRowsMemo.delete(db); memo = undefined; }
+  const hit = changes >= 0 ? memo?.rows.get(key) : undefined;
+  if (hit) return hit.slice();
+  const rows = performanceCallRowsUncached(db, fromIso, toIso, excludeTest);
+  if (changes >= 0) {
+    if (!memo) { memo = { changes, rows: new Map() }; callRowsMemo.set(db, memo); queueMicrotask(() => callRowsMemo.delete(db)); }
+    memo.rows.set(key, rows);
+  }
+  return rows.slice();
+}
+function performanceCallRowsUncached(db: DatabaseSync, fromIso: string, toIso: string, excludeTest: boolean): CallFact[] {
   if (!has(db, "call_logs")) return [];
   const voip = has(db, "voip_after_call_events");
   const click = voip && has(db, "voip_click_calls") && cols(db, "voip_click_calls").has("billsec");

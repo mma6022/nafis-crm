@@ -12,6 +12,7 @@ import {
   ensurePaSchema, paActiveRows, paEffective, paFlagOn, paIsAdminLike, paLog, paRevert, paRevertable, paVersion, paWrite,
   PA_NEVER_USER_IDS, type PaChange, type PaLevel,
 } from "../lib/page-access";
+import { effectiveAccessLevel, isAccessLevel, type SmcAccessLevel } from "../lib/smc-access-scope";
 import { capWriteLevel, expertOfUser, getDrafts, loadDoc, metaOf, normalizeAccessDoc, smcFlagOn, summarize, type AccessDoc, type Level, type WriteLevel } from "../lib/sales-manager-console";
 
 const router = Router();
@@ -47,7 +48,7 @@ function roleDefault(p: PaPage, slug: string): PaLevel | null {
 
 /* ---------------- smc scope bridge («کدام مشتری‌ها؟») ---------------- */
 type Scope = "own" | "team" | "all";
-function scopeInfo(p: PaPage, userId: number): { expertId: string; level: Scope; writeLevel: WriteLevel } | null {
+function scopeInfo(p: PaPage, userId: number): { expertId: string; level: Scope; writeLevel: WriteLevel; accessLevel: SmcAccessLevel } | null {
   if (!p.scope || !smcFlagOn()) return null;
   try {
     const e = expertOfUser(loadDoc("teams"), userId); if (!e) return null;
@@ -56,11 +57,12 @@ function scopeInfo(p: PaPage, userId: number): { expertId: string; level: Scope;
     const view: Scope = lv === "team" || lv === "all" ? lv : "own";
     const writeKey = p.scope === "loan_files" ? "loan_files_write" : "customers_write";
     const writeLevel = capWriteLevel(lv ?? view, pol?.[writeKey]);
-    return { expertId: e.id, level: view, writeLevel };
+    const accessLevel = effectiveAccessLevel(writeLevel, pol?.[p.scope === "loan_files" ? "loan_files_level" : "customers_level"]);
+    return { expertId: e.id, level: view, writeLevel, accessLevel };
   } catch { return null; }
 }
 /** Writes the access section the same way «مدیریت فروش» does (version+1 + its own history row). Called inside our transaction. */
-function writeScopes(actor: AuthUser, resource: "customers" | "loan_files", sets: { expertId: string; level?: Scope | string | null; writeLevel?: WriteLevel | string | null }[], at: string): void {
+function writeScopes(actor: AuthUser, resource: "customers" | "loan_files", sets: { expertId: string; level?: Scope | string | null; writeLevel?: WriteLevel | string | null; accessLevel?: SmcAccessLevel | string | null }[], at: string): void {
   if (!sets.length) return;
   const before = loadDoc("access"); const after: AccessDoc = JSON.parse(JSON.stringify(before));
   const writeKey = resource === "loan_files" ? "loan_files_write" : "customers_write";
@@ -69,6 +71,7 @@ function writeScopes(actor: AuthUser, resource: "customers" | "loan_files", sets
     const next = { ...cur };
     if (s.level != null) next[resource] = s.level as Level;
     if (s.writeLevel != null) (next as any)[writeKey] = s.writeLevel as WriteLevel;
+    if (s.accessLevel != null && isAccessLevel(s.accessLevel)) (next as any)[resource === "loan_files" ? "loan_files_level" : "customers_level"] = s.accessLevel;
     after.policies[s.expertId] = next;
   }
   const normalized = normalizeAccessDoc(after);
@@ -100,7 +103,8 @@ function status(p: PaPage) {
     return { id: Number(x.subject_id), name: nameOf(u), role: u?.role ?? "", roleName: names.get(u?.role ?? "") ?? "", active: Boolean(u?.active),
       kind: x.effect === "deny" ? ("blocked" as const) : ("granted" as const), rowId: x.id, level: x.level, by: nameOf(by), at: x.updated_at ?? x.created_at,
       scope: x.effect === "allow" ? scopeInfo(p, Number(x.subject_id))?.level ?? null : null,
-      scopeWrite: x.effect === "allow" ? scopeInfo(p, Number(x.subject_id))?.writeLevel ?? null : null };
+      scopeWrite: x.effect === "allow" ? scopeInfo(p, Number(x.subject_id))?.writeLevel ?? null : null,
+      scopeLevel: x.effect === "allow" ? scopeInfo(p, Number(x.subject_id))?.accessLevel ?? null : null };
   }).filter((x) => x.active);
   const blockedIds = new Set(direct.filter((x) => x.kind === "blocked").map((x) => x.id));
   // Chip (Mohammad): everyone who can open it, admins + sales manager included; role-only members are not listed twice; blocked users don't count.
@@ -160,7 +164,7 @@ router.get("/page-access/pages/:key/subjects", requireAuth, (req, res): void => 
       return { id, name: nameOf(u), role: u.role, roleName: names.get(u.role) ?? u.role, trainee, locked,
         has: direct?.effect === "allow" ? direct.level : null, blocked: direct?.effect === "deny" ? direct.id : null,
         fromRole: !direct && (def ? true : viaRole && !locked ? true : false), grantId: direct?.effect === "allow" ? direct.id : null,
-        scope: sc?.level ?? null, scopeWrite: sc?.writeLevel ?? null, scopeAvailable: Boolean(sc) };
+        scope: sc?.level ?? null, scopeWrite: sc?.writeLevel ?? null, scopeLevel: sc?.accessLevel ?? null, scopeAvailable: Boolean(sc) };
     });
   res.json({ version: paVersion(p.key), roles, users });
 });
@@ -187,7 +191,7 @@ router.post("/page-access/pages/:key/grants", requireAuth, (req, res): void => {
   const actor = admin(req, res); if (!actor) return; const p = pageOf(req, res); if (!p) return;
   const g = paGrantable(p); if (g === "never") { res.status(409).json({ error: "never_grantable" }); return; }
   if (g === "block") { res.status(409).json({ error: "block_only", message: "دسترسی این صفحه از تنظیمات خودش داده می‌شود؛ از اینجا فقط می‌شود آن را برای یک نفر بست." }); return; }
-  const body = (req.body ?? {}) as { subjectKind?: string; roleSlug?: string; userIds?: unknown; level?: string; scope?: string; scopeWrite?: string };
+  const body = (req.body ?? {}) as { subjectKind?: string; roleSlug?: string; userIds?: unknown; level?: string; scope?: string; scopeWrite?: string; scopeLevel?: string };
   const level = body.level === "manage" ? "manage" : body.level === "view" ? "view" : null;
   if (!level || (level === "manage" && g !== "both")) { bad(res, "invalid_level"); return; }
   if (!checkVersion(req, res, p.key)) return;
@@ -203,15 +207,19 @@ router.post("/page-access/pages/:key/grants", requireAuth, (req, res): void => {
     const us = subjectUsers(body.userIds); if (!us) { bad(res, "invalid_subject"); return; }
     const scope = body.scope === "own" || body.scope === "team" || body.scope === "all" ? body.scope : null;
     const rawWrite = body.scopeWrite === "none" || body.scopeWrite === "own" || body.scopeWrite === "team" || body.scopeWrite === "all" ? body.scopeWrite : null;
-    const scopeSets: { expertId: string; level?: Scope; writeLevel?: WriteLevel }[] = [];
+    const rawLevel = isAccessLevel(body.scopeLevel) ? body.scopeLevel : null;
+    const scopeSets: { expertId: string; level?: Scope; writeLevel?: WriteLevel; accessLevel?: SmcAccessLevel }[] = [];
     const changes: PaChange[] = us.map((u) => {
       const c: PaChange = { kind: "user", id: String(u.id), to: { effect: "allow", level } };
-      const sc = p.scope && (scope || rawWrite) ? scopeInfo(p, Number(u.id)) : null;
+      const sc = p.scope && (scope || rawWrite || rawLevel) ? scopeInfo(p, Number(u.id)) : null;
       if (sc && p.scope) {
         const view = (scope ?? sc.level) as Scope;
-        const write = capWriteLevel(view, rawWrite ?? sc.writeLevel);
-        c.scope = { resource: p.scope, before: sc.level, after: view, writeBefore: sc.writeLevel, writeAfter: write };
-        if (sc.level !== view || sc.writeLevel !== write) scopeSets.push({ expertId: sc.expertId, level: view, writeLevel: write });
+        let write = capWriteLevel(view, rawWrite ?? sc.writeLevel);
+        // «فقط خواندن» on a team|all reach is the same as write reach «own» (stored that way; the level is dropped).
+        if (rawLevel === "read" && (write === "team" || write === "all")) write = "own";
+        const lvl = effectiveAccessLevel(write, rawLevel ?? sc.accessLevel);
+        c.scope = { resource: p.scope, before: sc.level, after: view, writeBefore: sc.writeLevel, writeAfter: write, levelBefore: sc.accessLevel, levelAfter: lvl };
+        if (sc.level !== view || sc.writeLevel !== write || sc.accessLevel !== lvl) scopeSets.push({ expertId: sc.expertId, level: view, writeLevel: write, accessLevel: lvl });
       }
       return c;
     });
@@ -258,7 +266,7 @@ router.get("/page-access/pages/:key/history", requireAuth, (req, res): void => {
     const subj = r.subject_kind === "role" ? { name: names.get(r.subject_id) ?? r.subject_id, id: null } : { name: nameOf(userRow(Number(r.subject_id))), id: Number(r.subject_id) };
     const lvl = after.row?.effect === "allow" ? after.row.level : before.row?.effect === "allow" ? before.row.level : null;
     return { id: r.id, batch: r.batch, at: r.at, actor: nameOf(userRow(r.actor_user_id)), action: r.action, subjectKind: r.subject_kind, subjectName: subj.name, subjectId: subj.id,
-      level: lvl, levelFa: lvl ? levelFa(lvl) : null, scope: after.scope?.level ?? null, scopeWrite: (after.scope as { writeLevel?: string | null } | null)?.writeLevel ?? null, reverted: Boolean(r.reverted_by), revertOf: r.revert_of,
+      level: lvl, levelFa: lvl ? levelFa(lvl) : null, scope: after.scope?.level ?? null, scopeWrite: (after.scope as { writeLevel?: string | null } | null)?.writeLevel ?? null, scopeLevel: (after.scope as { accessLevel?: string | null } | null)?.accessLevel ?? null, reverted: Boolean(r.reverted_by), revertOf: r.revert_of,
       prior: snap(before), result: snap(after) };
   });
   res.json({ items, revertBatch: rev ? rev[0]!.batch : null, version: paVersion(p.key) });
@@ -269,13 +277,13 @@ router.post("/page-access/pages/:key/revert", requireAuth, (req, res): void => {
   const batch = String((req.body as { batch?: unknown })?.batch ?? "");
   const rows = paRevertable(p.key);
   if (!rows || rows[0]!.batch !== batch) { res.status(409).json({ error: "changed", message: "این لیست تغییر کرده، دوباره بارگذاری شد." }); return; }
-  const needsScope = rows.some((r) => { try { const b = JSON.parse(r.before_json), a = JSON.parse(r.after_json); return b.scope && (b.scope.level !== a.scope?.level || (b.scope.writeLevel ?? null) !== (a.scope?.writeLevel ?? null)); } catch { return false; } });
+  const needsScope = rows.some((r) => { try { const b = JSON.parse(r.before_json), a = JSON.parse(r.after_json); return b.scope && (b.scope.level !== a.scope?.level || (b.scope.writeLevel ?? null) !== (a.scope?.writeLevel ?? null) || (b.scope.accessLevel ?? null) !== (a.scope?.accessLevel ?? null)); } catch { return false; } });
   if (needsScope && getDrafts(actor.id).access) { res.status(409).json({ error: "smc_draft", message: "در «مدیریت فروش» تغییر ذخیره‌نشده‌ای در دسترسی‌ها داری؛ اول آن را اعمال یا رها کن." }); return; }
   try {
     const at = new Date();
     const nb = paRevert(p.key, batch, actor.id, at, (scopes) => {
       if (!p.scope) return;
-      const sets = scopes.map((s) => ({ expertId: scopeInfo(p, s.userId)?.expertId ?? "", level: s.level as Scope | undefined, writeLevel: (s as { writeLevel?: string | null }).writeLevel as WriteLevel | undefined })).filter((s) => s.expertId);
+      const sets = scopes.map((s) => ({ expertId: scopeInfo(p, s.userId)?.expertId ?? "", level: s.level as Scope | undefined, writeLevel: (s as { writeLevel?: string | null }).writeLevel as WriteLevel | undefined, accessLevel: (s as { accessLevel?: string | null }).accessLevel as SmcAccessLevel | undefined })).filter((s) => s.expertId);
       writeScopes(actor, p.scope, sets, at.toISOString());
     });
     if (!nb) { res.status(409).json({ error: "changed", message: "این لیست تغییر کرده، دوباره بارگذاری شد." }); return; }

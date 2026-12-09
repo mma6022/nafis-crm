@@ -914,3 +914,17 @@ body.dock-collapsed:has([data-testid="dci-page"]) main.pg{
 /* «فضای کار بله» (flag.bale_workspace_v1, Armita r3): no-reply hand-off tag beside the «تماس خروجی؛ …» line */
 .dci-bwstag{display:inline-block;margin-inline-start:8px;padding:2px 8px;border-radius:999px;background:#E8F1FD;color:#1D4E89;font-size:12px;font-weight:600;line-height:1.6;vertical-align:.1em;white-space:nowrap;cursor:default}
 .dci-bwstag-sep{font-weight:400;font-size:.8em;opacity:.55;white-space:pre}
+
+/* t1068: «وضعیت مشتری» locked by the access level — the field itself is grey, no arrow, a lock sits inside it */
+.dci-page .dci-st-box{position:relative;display:block;min-width:0}
+.dci-page .dci-st-sel.locked{appearance:none;-webkit-appearance:none;-moz-appearance:none;background:#EEF0F5 !important;color:var(--nf-ink-soft, #3D4A6B) !important;border-color:var(--nf-line, #E3E6F0) !important;opacity:1 !important;cursor:not-allowed;padding-inline-end:36px;background-image:none !important}
+.dci-page .dci-st-sel.locked::-ms-expand{display:none}
+.dci-page .dci-st-lock-i{position:absolute;inset-inline-end:12px;top:50%;transform:translateY(-50%);color:var(--nf-ink-muted, #5F6B85);pointer-events:none}
+
+/* t1121: «مدیر فروش» marker on manager-added rows — same font/colour as the type line (.dci-kind), no icon.
+   ≥600px «… · مدیر فروش»; <600px «… · مدیر» so it never gets clipped on a phone strip. */
+.dci-page .dci-node .dci-kind .dci-mgr-s{display:none}
+@media (max-width:599.98px){
+  .dci-page .dci-node .dci-kind .dci-mgr-l{display:none}
+  .dci-page .dci-node .dci-kind .dci-mgr-s{display:inline}
+}

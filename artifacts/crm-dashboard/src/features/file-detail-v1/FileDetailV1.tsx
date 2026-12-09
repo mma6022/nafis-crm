@@ -20,6 +20,7 @@ import { useDiagnostics } from '@/diagnostics/DiagnosticsProvider';
 import { LoanCaseCancellation } from '@/components/loan-applications/LoanCaseCancellation';
 import { SmartFilingButton } from '@/features/smart-filing/SmartFilingButton';
 import { NotesColumn } from './NotesColumn';
+import { CaseLevelChip, LockedAction, LOCK_REASON_FIELDS, caseAccess } from '@/components/CaseLevelChip';
 import { faAmount, fd, leftText, longDate, resendSignatureLink, shortDay, sizeFa, useLinkResends, whenShort, dayKey, dayLabel, hm, type ResendItem } from './fdv1-api';
 import './fdv1.css';
 import { VoipCallBox } from '@/features/voip-call/VoipCall';
@@ -152,6 +153,7 @@ export function FileDetailV1(p: Props) {
 
   const biz = loanBusinessStatus(app);
   const closed = biz === 'completed' || biz === 'canceled' || app.status === 'rejected';
+  const lvl = caseAccess(app); // t1068: level «نوشتن» / «فقط خواندن» on someone else's file
   const turn: 'me' | 'closed' | string = closed ? 'closed' : app.actionRequired ? 'me'
     : biz === 'waiting_customer_signature' ? 'مشتری' : app.actionRole ? (app.actionRole === 'registrar' ? 'کارشناس ثبت' : ACTION_ROLE_NAMES[app.actionRole] || '') : '';
   const custDocs: any[] = (app.documents || []).filter((d: any) => d.source !== 'identity_vault' && !['guarantee_check', 'guarantee_promissory'].includes(d.requirement_key || d.requirementKey));
@@ -317,6 +319,7 @@ export function FileDetailV1(p: Props) {
         {more ? <div className="fmenu" role="menu" onKeyDown={e => { if (e.key === 'Escape') setMore(false); }}><SmartFilingButton applicationId={appId} /><LoanCaseCancellation application={app} /></div> : null}</div></div>
     <div className="fhd-chips">{BUSINESS_STATUS_LABELS[biz as string] ? <span className="chip b">{BUSINESS_STATUS_LABELS[biz as string]}</span> : null}{turnChip}
       <span className="chip"><User {...I} />کارشناس فروش: {app.customerSalespersonName || 'بدون تخصیص'}{vthOn && vthCtx?.support ? ' (فقط برای اطلاع)' : isMine ? ' (شما)' : ''}</span>
+      {lvl.readOnly ? <CaseLevelChip className="chip" mode="read" testId="badge-loan-view-only" /> : lvl.writeOnly ? <CaseLevelChip className="chip" mode="write" /> : null}
       {app.createdAt ? <span className="chip"><Calendar {...I} />ثبت: {shortDay(app.createdAt)}</span> : null}</div>
     {path}
   </section>;
@@ -342,6 +345,8 @@ export function FileDetailV1(p: Props) {
     <div className="a"><button className="btn pri sm" type="button" onClick={() => { setWzNote(''); setWzErr(null); setModal({ k: 'wz', n: 1 }); }} data-testid="fdv1-send-open" disabled={dcBlocked} aria-disabled={dcBlocked || undefined}><Send {...I} />ارسال به کارشناس ثبت</button></div></section>;
   else if (biz === 'waiting_customer_signature') nxa = <section className="card nxa"><div className="t">{eh('نوبت اقدام: مشتری')}<span>{currentCt?.title || 'قرارداد'} منتظر امضای مشتری است{currentCt?.rs?.firstSentAt ? `؛ از ${shortDay(currentCt.rs.firstSentAt)}` : ''}.</span></div>
     <div className="a"><button className="btn gh sm" type="button" onClick={() => go('contract')}><PenLine {...I} />وضعیت قرارداد</button></div></section>;
+  else if (lvl.writeOnly || lvl.readOnly) nxa = <section className="card nxa ok" data-testid="fdv1-locked-actions"><div className="t">{eh(lvl.readOnly ? 'فقط خواندن' : 'دسترسی شما: نوشتن')}<span>{p.stageLabel}</span></div>
+    <div className="a"><LockedAction cls="btn gh sm" label="بارگذاری مدرک" reason={LOCK_REASON_FIELDS} /><LockedAction cls="btn gh sm" label="تغییر وضعیت" reason={LOCK_REASON_FIELDS} /></div></section>;
   else nxa = <section className={`card nxa${turn === 'me' ? '' : ' ok'}`}><div className="t">{eh(turn === 'me' ? 'اقدام با شماست' : turn ? `نوبت اقدام: ${turn}` : p.stageLabel)}<span>{p.stageLabel}</span></div>
     <div className="a"><button className={`btn ${turn === 'me' ? 'pri' : 'gh'} sm`} type="button" onClick={lgxOpen}><ChevronDown {...I} />کارهای این مرحله</button></div></section>;
 
@@ -375,7 +380,7 @@ export function FileDetailV1(p: Props) {
       return <p className="muted" data-testid="fdv1-dc-sum">مدارک طرح: {fd(n)} از {fd(r.length)} مدرک الزامی ثبت شده</p>; })() : null}</section>;
   const docsTab = <>{closed ? <p className="cls" role="status"><Lock {...I} />این پرونده بسته شده است و دیگر نمی‌شود مدرکی به آن اضافه کرد.</p> : null}
     <section className="card sec" aria-labelledby="fdv1-dfl"><div className="sh"><h3 id="fdv1-dfl"><IdCard {...I} />مدارک موردنیاز تسهیلات</h3>
-      {!closed && p.canUploadDocs ? <button className="btn gh sm" type="button" onClick={lgxOpen}><Plus {...I} />درخواست مدرک جدید</button> : null}</div>
+      {!closed && p.canUploadDocs ? <button className="btn gh sm" type="button" onClick={lgxOpen}><Plus {...I} />درخواست مدرک جدید</button> : !closed && (lvl.writeOnly || lvl.readOnly) ? <LockedAction cls="btn gh sm" label="بارگذاری مدرک" reason={LOCK_REASON_FIELDS} testId="fdv1-locked-upload" /> : null}</div>
       <ul className="dl">{custDocs.map(d => docRow(d, false))}</ul></section>
     {idDocs.length ? <section className="card sec" aria-labelledby="fdv1-did"><div className="sh"><div className="sht"><h3 id="fdv1-did"><Shield {...I} />مدارک هویتی</h3><small className="shs">برای همه‌ی پرونده‌های این مشتری</small></div></div>
       <ul className="dl">{idDocs.map(d => docRow(d, true))}</ul></section> : null}
@@ -507,7 +512,7 @@ export function FileDetailV1(p: Props) {
       <div className="fmain">{head}{vthOn && vth ? <><VthStatus call={vthCall && vthCall.customerId===app.customerId ? vthCall : null} vth={vth} savedAt={vthSaved?.at} savedCallId={vthSaved?.id} onRetry={() => { if (vthCall) void vthApi.retry(vthCall.id).finally(() => vthRefresh(qcVth)); }} />{vthCtx ? <VthSupportCard ctx={vthCtx} customerId={app.customerId} /> : null}<VthTaskCard vth={vth} /></> : null}{tabs}<div className="tabp">{body}</div>
         {vthOn && vth && vthForm && vthCall && vth.phase==='final' && vth.form && vth.form!=='first_call' ? <VthResultForm call={vthCall} vth={vth} name={custName} customerId={app.customerId} phone={showPhone ? phone : null} onClose={() => setVthForm(false)} onSaved={(_stay, meta) => { if (meta) setVthSaved(meta); setVthForm(false); vthRefresh(qcVth); }} /> : null}
       </div>
-      <NotesColumn appId={appId} user={user} onBack={() => setTab('ov')} title={`پرونده‌ی ${fd(app.id)}، ${custName}`} customerId={app.customerId} sys={sysLines} draftKey={vthOn ? `vth-draft:${appId}:${app.customerId || 0}:file` : undefined} />
+      <NotesColumn readOnly={lvl.readOnly} appId={appId} user={user} onBack={() => setTab('ov')} title={`پرونده‌ی ${fd(app.id)}، ${custName}`} customerId={app.customerId} sys={sysLines} draftKey={vthOn ? `vth-draft:${appId}:${app.customerId || 0}:file` : undefined} />
     </div></main>
     {md}
     <div className={`toast${toast ? ' on' : ''}`} role="status" aria-live="polite">{toast ? <><Check {...I} /><span>{toast}</span></> : null}</div>

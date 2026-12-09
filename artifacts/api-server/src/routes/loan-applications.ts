@@ -287,7 +287,7 @@ function shape(r: any, actor: AuthUser): any {
       registrarReview,
       canCancel: canCancelLoanCase(r, actor),
       cancellationReason: cancellation?.reason ?? null,
-      ...(() => { const a = customerFileAccess(actor, Number(r.customer_id), "loan_files"); return { canEdit: a.canEdit, access: a.access ?? (a.canEdit ? "edit" : "view") }; })(),
+      ...(() => { const a = customerFileAccess(actor, Number(r.customer_id), "loan_files"); return { canEdit: a.canEdit, access: a.access ?? (a.canEdit ? "edit" : "view"), level: a.level, canEditFields: a.canEditFields }; })(),
       actionRequired: !["primary_contract_pending_signature", "approved_contract_pending_signature"].includes(r.stage) && canAct(r.stage, actor, Number(r.customer_id), r.status), actionRole: actionRoles[r.stage] ?? "customer", businessStatus, createdAt: r.created_at, updatedAt: r.updated_at ?? r.created_at };
 }
 function parseJson(value: any) { try { return value ? JSON.parse(value) : null; } catch { return null; } }
@@ -2066,7 +2066,8 @@ router.post("/loan-applications", requirePermission("loan_applications.create"),
   res.status(201).json(scopedWrite(id, u));
 });
 registerLoanCaseAdminControls(router, { scoped, stages, workflowStatus, effectivePlanTerms, validatedPrimaryManualValues, loanRankOverrideSnapshot, documentLabel });
-registerLoanCaseNotes(router, scoped);
+// t1068: the notes room follows the file's VIEW scope (a teammate the manager let see the file can read its notes; posting is write-class, the level guard answers for read level).
+registerLoanCaseNotes(router, (id, actor) => scoped(id, actor, true));
 
 router.patch("/loan-applications/:id", requirePermission("loan_applications.update"), (req, res) => {
   const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");

@@ -130,7 +130,9 @@ export const PA_PAGES: readonly PaPage[] = [
 ];
 
 /** Dashboard routes that are not staff pages (public / auth / wallet top-up) — exempt from the drift test. */
-export const PA_ROUTE_EXEMPT: readonly string[] = ["/login", "/wallet/top-up/result", "/wallet/top-up"];
+// t1122: «کمپین‌های پیام انبوه» has its own grant (bale.broadcast.send / .view in bale_broadcast_grants, set by the main admin on the page),
+// so it is not a page-access page; paKeyForPath → null keeps today's decision (= the page's own check).
+export const PA_ROUTE_EXEMPT: readonly string[] = ["/login", "/wallet/top-up/result", "/wallet/top-up", "/bale-broadcast", "/bale-broadcast/new"];
 
 export const PA_BY_KEY: ReadonlyMap<string, PaPage> = new Map(PA_PAGES.map((p) => [p.key, p]));
 export const paGrantable = (p: PaPage | undefined): PaGrantable =>

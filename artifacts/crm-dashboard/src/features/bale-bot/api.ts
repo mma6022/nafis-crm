@@ -38,15 +38,22 @@ export type BbChat = {
   signReminder?: SrView | null;
   tags?: Array<{ id: number; label: string; color: string; active?: boolean }>;
   canEditTags?: boolean;
+  /** t1068: this viewer's own «علامت خوانده‌نشده» (blue dot); cleared when they open the conversation again. */
+  markedUnread?: boolean; markedBy?: string | null; markedAt?: string;
+  /** t1068: the same person's conversations in several bots, merged into one entry (newest first). Absent when only one bot. */
+  bots?: Array<{ id: number; label: string; unread: number; lastAt: string | null }>;
 };
 
 export type BbMessage = {
+  campaign?: boolean; // t1122: campaign message (pending flag.bale_broadcast_v1)
   id: number; dir: 'in' | 'out' | 'sys'; kind: string; text: string | null; at: string; editedAt: string | null; deleted: boolean;
   file: { name: string | null; mime: string | null; size: number | null; duration: number | null; state: string; url: string | null } | null;
   contact: { phone: string | null; name: string | null; own: boolean; hidden?: boolean } | null; location: { lat: number; lng: number } | null; replyTo: number | null; askContact: boolean;
   status: 'sending' | 'sent' | 'failed' | 'wait' | null; errorCode: string | null; author: string | null; canEdit: boolean; canDelete: boolean; deleteExpired: boolean;
   failReason?: string | null; retryable?: boolean; auto?: boolean;
   inlineButtons?: { text: string; url?: string }[];
+  /** t1068 merged thread: the conversation row and the bot this message came through / went out of. */
+  chatRow?: number; src?: string;
 };
 export type BbChats = { counts: { all: number; unread: number; unlinked: number; pending?: number; typedPending?: number; stars?: Record<string, number>; tags?: { byTag: Record<number, number>; unreadByTag: Record<number, number>; untagged: number; untaggedUnread: number } }; chats: BbChat[]; experts: { id: number; name: string }[] };
 export type BbAdminExpert = { id: number; name: string; salespersonId: number | null; flagOn: boolean; bot: BbBot; noSend: boolean };

@@ -18,7 +18,7 @@
  *   WHERE key = 'flag.daily_customer_inline_v1' OR key LIKE 'flag.daily_customer_inline_v1.user.%';
  */
 import type { AuthUser } from "./auth";
-import { smcCanViewCustomer, smcCanEditCustomer } from "./smc-access-scope";
+import { smcCanViewCustomer, smcCanEditCustomer, customerFileAccess } from "./smc-access-scope";
 import { crmDb, execute, queryRow, queryRows } from "./crm-db";
 import { dpToday } from "./daily-plan";
 import { callHistory, currentFileAnswers } from "./history-a";
@@ -320,8 +320,9 @@ function planLabel(bankName: string | null | undefined, planName: string | null 
   return "لندتک";
 }
 
-function caseHref(id: number, stage: string | null, customerId: number): string {
-  if (stage === "draft") return `/loan-applications?new=1&customerId=${customerId}&from=customer`;
+function caseHref(id: number, _stage: string | null, _customerId: number): string {
+  // t1068 (Mohammad): a case card on «کارهای امروز من» opens THAT facility case directly. Draft-stage cases used to link to
+  // /loan-applications?new=1&…, which for sales experts renders the «پرونده‌های من» kanban (no wizard) → they had to search.
   return `/loan-applications/${id}`;
 }
 
@@ -611,6 +612,8 @@ export function dciBoard(user: AuthUser, customerId: number, task?: string | nul
   try { file = currentFileAnswers(customerId); } catch { /* no file answers */ }
   const first = !file.answers || file.firstCall == null;
   const canEdit = dciCanEdit(access);
+  // t1068: what the manager's grant allows here — «level» (read|write|edit) and whether fields / status / documents may be changed.
+  const fileLvl = customerFileAccess(user, customerId, "customers");
   const canPromote = access === "own" || dciIsManager(user);
   const canEditPriorityStatus = psFlagOn(user.id) && canPromote;
   const cases = dciCases(customerId, { includeCancelled: canEditPriorityStatus });
@@ -621,6 +624,8 @@ export function dciBoard(user: AuthUser, customerId: number, task?: string | nul
   return {
     access,
     canEdit,
+    level: fileLvl.level,
+    canEditFields: canEdit && fileLvl.canEditFields,
     hasExtension: dciHasExtension(user.id),
     canPromote,
     canEditPriorityStatus,

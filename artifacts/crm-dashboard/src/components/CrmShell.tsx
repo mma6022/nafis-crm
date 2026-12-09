@@ -1,9 +1,10 @@
 import { ReminderMustHost } from '@/features/reminder-must/ReminderMust';
+import { pageKey } from '@/lib/page-key';
 import { VcHeaderBadge } from '@/features/voip-call/VoipCall';
 import { VoipAnywhereFirstFormHost } from '@/features/voip-call/VoipAnywhere';
 import { useRmConfig } from '@/features/reminder-must/api';
 import { CustomerName } from '@/components/customer/CustomerName';
-import { Activity, Moon, Lock, AudioLines, BarChart3, Bot, Banknote, Bell, BellRing, ChevronDown, ClipboardList, Contact, FileSignature, Filter, HandCoins, Headset, Landmark, Layers, LayoutDashboard, Link2, LifeBuoy, LogOut, Menu, MessageCircle, MoreHorizontal, Sparkles, MessagesSquare, MessageSquare, Pencil, Phone, PhoneCall, PhoneIncoming, PieChart, Radar, Receipt, Rocket, Save, Send, Settings, ShieldAlert, ShieldCheck, ShoppingBag, SlidersHorizontal, Smartphone, Store, UserCog, UserPlus, UsersRound, Wallet, Building2, Coins, Instagram, Calculator, X, ListChecks, Share2, Search, Bug, type LucideIcon } from 'lucide-react';
+import { Activity, Megaphone, Moon, Lock, AudioLines, BarChart3, Bot, Banknote, Bell, BellRing, ChevronDown, ClipboardList, Contact, FileSignature, Filter, HandCoins, Headset, Landmark, Layers, LayoutDashboard, Link2, LifeBuoy, LogOut, Menu, MessageCircle, MoreHorizontal, Sparkles, MessagesSquare, MessageSquare, Pencil, Phone, PhoneCall, PhoneIncoming, PieChart, Radar, Receipt, Rocket, Save, Send, Settings, ShieldAlert, ShieldCheck, ShoppingBag, SlidersHorizontal, Smartphone, Store, UserCog, UserPlus, UsersRound, Wallet, Building2, Coins, Instagram, Calculator, X, ListChecks, Share2, Search, Bug, type LucideIcon } from 'lucide-react';
 import { UserAvatar, AvatarPicker } from '@/components/UserAvatar';
 import { useHealthCheck, getHealthCheckQueryKey, useGetAuthSession, useLogout, useUpdateAuthProfile, useListReminders, useAcknowledgeReminder, getListRemindersQueryKey, getGetAuthSessionQueryKey, type CrmUser, type Reminder } from '@workspace/api-client-react';
 import { Link, useLocation } from 'wouter';
@@ -16,6 +17,7 @@ import { FloatingChat } from '@/chat/FloatingChat';
 import { AssistantDock } from '@/features/assistant/AssistantDock';
 import { usePaOn } from '@/features/plan-advisor/api';
 import { useSegmentsMe } from '@/features/customer-segments/api';
+import { useBroadcastMe } from '@/features/bale-broadcast/api';
 import { PlanAdvisorHost } from '@/features/plan-advisor/PlanAdvisorHost';
 import { usePlanAdvisorOptional } from '@/features/plan-advisor/PlanAdvisorContext';
 import { pa390DockTabs } from '@/features/plan-advisor/dock-tabs';
@@ -67,6 +69,9 @@ import { useSalesShellV2, useNavBadges, ssRequestIncoming } from '@/features/sal
 import { useBottomNavV2 } from '@/features/bottom-nav-v2/api';
 import { BaleIcon } from '@/features/bottom-nav-v2/BaleIcon';
 import { bnv2Slots, bnv2Rest } from '@/features/bottom-nav-v2/layout';
+import { useGlassMe } from '@/features/glass-ui/api';
+import { buildGlassMenu, glassRedirect, registrarMenu, MENU_ADMIN_HREF } from '@/features/glass-ui/menu-tree';
+import { GlassNav } from '@/features/glass-ui/GlassNav';
 import '@/features/bottom-nav-v2/bottom-nav-v2.css';
 import { SalesShellNav, useDockHeight, useSsOverlay, type SsItem, type SsGroup } from '@/features/sales-shell/SalesShellNav';
 import { CustLocked, RemLocked } from '@/features/sales-shell/LockedPages';
@@ -80,7 +85,7 @@ import { useTabState } from '@/lib/tab-coordinator';
 
 const nafissLogoUrl = `${import.meta.env.BASE_URL}nafiss-financial-logo.png`;
 
-type NavItem = { href: string; label: string; icon: LucideIcon; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; bbc?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean };
 
 // Routes and permission rules are unchanged; only grouping, order, labels of groups and icons are new.
 const allNavItems: NavItem[] = [
@@ -130,6 +135,7 @@ const allNavItems: NavItem[] = [
   { href: '/settings/default-owner', label: 'قانون ثبت مشتری', icon: UserCog, adminOnly: true },
   { href: '/bale-bot', label: 'گفتگوهای بله', icon: Send, bb: 'inbox' }, // bale v1.1: only while flag.bale_bot (+ per-user flag) is ON
   { href: '/bale-bot/admin', label: 'ربات‌های بله', icon: Bot, bb: 'admin' },
+  { href: '/bale-broadcast', label: 'کمپین‌های پیام انبوه', icon: Megaphone, bbc: true }, // t1122: flag.bale_broadcast_v1 + bale.broadcast.view
   { href: '/settings/links', label: 'صفحه‌ی لینک‌ها', icon: Link2, lp: true }, // links v1.0: only while flag.links_page is ON, admin + sales_manager (server decides)
   { href: '/sales-teams', label: 'تیم‌های فروش', icon: UsersRound, mt: true },
   { href: '/sales-team-admin', label: 'مدیریت تیم', icon: UsersRound, smc: true }, // «مدیریت تیم فروش» v1.1 (flag.sales_manager_console_v1)
@@ -154,7 +160,7 @@ const navGroups: NavGroup[] = [
   { id: 'loans', label: 'وام و قرارداد', icon: HandCoins, hrefs: ['/loan-applications', '/smart-filing', '/loan-plans', '/document-catalog', '/contracts', '/credit-rank-overrides'] },
   { id: 'goods', label: 'خرید کالا', icon: Store, hrefs: ['/goods-purchases', '/sales-commissions', '/my-performance', '/my-wallet'] },
   { id: 'finance', label: 'مالی و پرداخت', icon: Banknote, hrefs: ['/payment-orders', '/wallet-management', '/bank-accounts', '/accounting'] },
-  { id: 'comms', label: 'پیام‌ها و تلفن', icon: Headset, hrefs: ['/chat', '/internal-chat', '/messengers', '/settings/bale', '/bale/autoreply', '/instagram-inbox', '/social-hub', '/mobile-calls', '/phone', '/call-center'] },
+  { id: 'comms', label: 'پیام‌ها و تلفن', icon: Headset, hrefs: ['/chat', '/internal-chat', '/messengers', '/bale-broadcast', '/settings/bale', '/bale/autoreply', '/instagram-inbox', '/social-hub', '/mobile-calls', '/phone', '/call-center'] },
   { id: 'reports', label: 'گزارش‌ها', icon: PieChart, hrefs: ['/sales-reports', '/customer-segments', '/sales-performance', '/sales-kpi', '/site-analytics', '/social-monitor-reports', '/voice-notes-usage', '/call-queue-events', '/call-queue-discipline', '/daily-plans'] },
   { id: 'admin', label: 'مدیریت و تنظیمات', icon: SlidersHorizontal, hrefs: ['/users', '/sales-teams', '/sales-team-admin', '/sales-admin', '/settings/notifications', '/settings/assistants', '/settings/default-owner', '/settings/links', '/call-queue-events', '/settings/call-queue', '/settings/releases'] },
 ];
@@ -298,6 +304,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const ctCfg = useCtConfig(Boolean(user) && isAdminUser).data;
   const bbMe = useBaleBotMe().data; // bale v1.1
   const lpMe = useLinkPageMe(Boolean(user) && isAdminUser).data; // links v1.0
+  const bbcMe = useBroadcastMe(Boolean(user)).data; // t1122 پیام انبوه: OFF / no permission → item hidden
   const segMe = useSegmentsMe(Boolean(user)).data; // t878 گزارش مشتریان: admin/SM all, expert/trainee own-only while flag on
   // v1.1 (t815s2681): the server answers 200 only for plain admins; sales managers get 403 → no item. v1.2 merge ON: admins + sales managers (t356s1307).
   const smcMe = useSmcMe(Boolean(user && user.role === 'admin') && !elLocked).data;
@@ -320,17 +327,22 @@ export function CrmShell({ children }: { children: ReactNode }) {
   
   // SALES-SHELL v2 (per-user flag.sales_shell_v2.user.<id>; ALL OFF by default): no sidebar, bottom dock / tab bar.
   const ssV2 = useSalesShellV2(user ? Number(user.id) : null, Boolean(user) && !panelMode);
-  const bnv2 = useBottomNavV2(user ? Number(user.id) : null, Boolean(user) && !panelMode && ssV2);
+  // t1082 «ظاهر شیشه‌ای» (flag.crm_glass_ui_v1, OFF by default → enabled:false → every glassOn branch below is skipped and the old UI renders unchanged).
+  const glassMe = useGlassMe(Boolean(user) && !panelMode).data;
+  const glassFlag = Boolean(glassMe?.enabled);
+  const bnv2 = useBottomNavV2(user ? Number(user.id) : null, Boolean(user) && !panelMode && ssV2 && !glassFlag);
   useEffect(() => {
-    if (!bnv2) return;
+    if (!bnv2 || glassFlag) return;
     const today = location === '/today' || location === '/';
     document.documentElement.toggleAttribute('data-ss-page-today', today);
     return () => document.documentElement.removeAttribute('data-ss-page-today');
-  }, [bnv2, location]);
+  }, [bnv2, glassFlag, location]);
   const mcOn = useMultiCaseStatus(Boolean(user) && !panelMode).data?.enabled === true;
   const mcSurface = mcOn && (/^\/customers\/\d+(?:\/|$)/.test(location) || (location === '/loan-applications' && /(?:^|[?&])new=1(?:&|$)/.test(typeof window !== 'undefined' ? window.location.search : '')));
   // Multi-case customer and wizard pages use the sales-shell header and dock. Other pages stay on the admin sidebar unless sales_shell_v2 is on.
-  const shellOn = ssV2 || mcSurface;
+  // t1082: while the glass flag is ON the glass shell replaces the sales-shell v2 dock too; the multi-case customer / wizard surfaces keep the sales shell (phase 2).
+  const glassOn = glassFlag && !mcSurface;
+  const shellOn = (ssV2 && !glassOn) || mcSurface;
   const ssMobile = useMediaQuery('(max-width: 1023px)');
   const ssBadges = useNavBadges(shellOn).data;
   useEffect(() => { if (!shellOn) return; document.documentElement.classList.add('ssv2-on'); return () => document.documentElement.classList.remove('ssv2-on'); }, [shellOn]);
@@ -368,6 +380,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     if ('staffOnly' in item && item.staffOnly) return user?.role === 'admin' || user?.role === 'registrar';
     if ('adminOnly' in item && item.adminOnly) return user?.role === 'admin';
     if (item.segments) return Boolean(segMe?.canView);
+    if (item.bbc) return Boolean(bbcMe?.enabled && bbcMe.canView);
     if (item.perf) { const u = user as { id?: number; role?: string; salespersonId?: number | null } | undefined;
       return (u?.role === 'admin' && u?.id !== 29) || (u?.role === 'salesperson' && !!u?.salespersonId && !TRAINEE_SALESPERSON_IDS.includes(u.salespersonId)); }
     if (item.bale) return baleNavVisible(user as { id?: number; role?: string; salespersonId?: number | null } | undefined);
@@ -387,6 +400,18 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const roleLayout0 = menuKind ? layoutFor(elLocked && elMe?.locked ? 'expertLocked' : menuKind, navItems) : null;
   // crm-daily-plan: once the real «کارهای امروز» page exists for this user, «/» goes back to its own name.
   const roleLayout = roleLayout0 && dpOnForMe ? { ...roleLayout0, main: roleLayout0.main.map((m) => (m.kind === 'link' && m.item.href === '/' && m.item.label === 'کارهای امروز من' ? { ...m, item: { ...m.item, label: 'نمای کلی' } } : m)) } : roleLayout0;
+  // t1082 «ظاهر شیشه‌ای» (flag.crm_glass_ui_v1, OFF by default → glassMe.enabled false → everything below is skipped and the old UI renders).
+  // Display only, AFTER the permission filter above: buildGlassMenu can only drop / re-order / re-group / re-label navItems.
+  const glassRoleLabels: Record<string, string> = Object.fromEntries((roleLayout?.main ?? []).flatMap((m) => (m.kind === 'link' ? [[m.item.href, m.item.label] as [string, string]] : [])));
+  const glassGroups = glassOn ? buildGlassMenu([...navItems, ...(glassMe?.menuAdmin ? [{ href: MENU_ADMIN_HREF, label: 'مدیریت منوها', icon: SlidersHorizontal } as NavItem] : [])], registrarMenu(glassMe?.menu, user?.role === 'registrar', navItems.map((i) => i.href)), glassRoleLabels) : [];
+  // t1082 r2: phone tab bar = the bottom-nav-v2 phone tabs per role (admin: امروز · دستور پرداخت · پرونده‌ها · ربات بله; expert: امروز · دستور پرداخت · پرونده‌ها), display only. Editing them is phase 2.
+  const glassPhoneTabs: string[][] | undefined = glassOn ? (() => { const sl = bnv2Slots({ flagOn: true, role: user?.role ?? null, visible: navItems.map((i) => i.href), hasOwnBaleInbox: Boolean(bbMe?.enabled && (bbMe.view === 'own' || bbMe.view === 'all')) }); return sl.tabs.map((h) => (h === '/' || h === '/today' ? ['/today', '/'] : [h])); })() : undefined;
+  useEffect(() => {
+    if (!glassFlag) return;
+    if (location.startsWith('/messengers') && bbMe === undefined) return; // wait for the Bale answer before choosing /bale-bot or /
+    const to = glassRedirect(location, typeof window !== 'undefined' ? window.location.search : '', (h) => navItems.some((i) => i.href === h) || (h === '/bale-bot' && Boolean(bbMe?.enabled && (bbMe.view === 'own' || bbMe.view === 'all'))));
+    if (to) setLocation(to, { replace: true });
+  }, [glassFlag, location, bbMe]); // eslint-disable-line react-hooks/exhaustive-deps
   // «چت دستیار»: only when the dock already lists an assistant for this user (reads the dock's cached query; never fetches itself).
   type AsMineLite = { assistants?: { threadId: number; unread?: number; name?: string }[]; prefs?: { dnd?: boolean } };
   const asMine = useQuery<AsMineLite>({ queryKey: ['assistant-mine', user?.id], enabled: false, queryFn: () => asFetch<AsMineLite>('/assistant/mine') }); // same key + same fetch as the dock, so a refetch through either observer is identical
@@ -406,6 +431,9 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const shPage = location.startsWith('/social-hub');
   const [asSideSlot, setAsSideSlot] = useState<HTMLDivElement | null>(null);
   const [asTopSlot, setAsTopSlot] = useState<HTMLDivElement | null>(null);
+  const [chatTopSlot, setChatTopSlot] = useState<HTMLDivElement | null>(null); // t1082 r3
+  const [asSheetSlot, setAsSheetSlot] = useState<HTMLDivElement | null>(null); // t1082 r3: phone «بیشتر» sheet
+  const [chatSheetSlot, setChatSheetSlot] = useState<HTMLDivElement | null>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -414,9 +442,11 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const [pageTitleOv, setPageTitleOv] = useState<string | null>(null);
   useEffect(() => { const on = (e: Event) => setPageTitleOv((e as CustomEvent<{ title?: string | null }>).detail?.title ?? null);
     window.addEventListener('nafis:page-title', on); return () => window.removeEventListener('nafis:page-title', on); }, []);
-  const pageTitle = mcSurface && /^\/customers\/\d+/.test(location) ? 'پرونده‌ی مشتری'
+  const pageTitle = glassFlag && location === '/settings/menus' ? 'مدیریت منوها' // t1082: the page exists only while flag.crm_glass_ui_v1 is ON
+    : mcSurface && /^\/customers\/\d+/.test(location) ? 'پرونده‌ی مشتری'
     : mcSurface && location === '/loan-applications' ? 'ثبت درخواست تسهیلات'
     : (location === '/today' || location.startsWith('/today/')) ? 'کارهای امروز من'
+    : location === '/bale-broadcast/new' ? 'ارسال پیام انبوه'
     : (ssV2 && ssMobile && pageTitleOv) || (shCompact && shMobileTitle(location)) || (roleTitle ?? basePageTitle);
   // «بیشتر» starts collapsed on every load (not persisted); it opens by itself only when the current page lives inside it.
   const moreActive = Boolean(roleLayout?.more.some(g => g.items.some(item => isNavItemActive(item.href))));
@@ -442,7 +472,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     setMobileMenuOpen(false);
     const main = document.querySelector<HTMLElement>('.app-main');
     if (main) main.scrollTop = 0;
-  }, [location]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pageKey(location)]); // eslint-disable-line react-hooks/exhaustive-deps -- t1068: same page (e.g. another Bale chat) keeps its scroll
 
   useEffect(() => { if (!phone) setMobileMenuOpen(false); }, [phone]);
   // v3: on phone customer / job pages the top bar (avatars + bell) is sticky; its height feeds the page's own sticky section nav.
@@ -576,7 +606,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     <NotificationProvider user={user}>
     <DarkThemeBoot userId={user?.id} />
     <main className="app-main hx-panel-main" data-testid="hx-panel-main">
-      <DiagnosticPageBoundary key={location}>{elPending ? <div className="el-page" role="status" aria-busy="true" data-testid="el-pending" /> : elLocked && !elPageAllowed(elMe, location) ? <LockdownNotice /> : cqRestricted && !cqAllowed(location) ? <div className="cq-page" data-testid="cq-restricted-guard"><div className="cq-restricted" role="alert"><b>پنل محدود شد</b> · تا وقتی یادآورهای عقب‌افتاده کم نشود این پرونده باز نمی‌شود.</div></div> : children}</DiagnosticPageBoundary>
+      <DiagnosticPageBoundary key={pageKey(location)}>{elPending ? <div className="el-page" role="status" aria-busy="true" data-testid="el-pending" /> : elLocked && !elPageAllowed(elMe, location) ? <LockdownNotice /> : cqRestricted && !cqAllowed(location) ? <div className="cq-page" data-testid="cq-restricted-guard"><div className="cq-restricted" role="alert"><b>پنل محدود شد</b> · تا وقتی یادآورهای عقب‌افتاده کم نشود این پرونده باز نمی‌شود.</div></div> : children}</DiagnosticPageBoundary>
     </main>
     </NotificationProvider>
     </DiagnosticsProvider>
@@ -627,7 +657,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   <span className="account-menu-role">{user?.roleName || 'کاربر'}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <ThemeSwitcher userId={user?.id} />
+                {glassOn ? null : <ThemeSwitcher userId={user?.id} />}{/* t1082 r2: under glass the only theme control is the one in the glass avatar menu */}
                 <DropdownMenuItem onSelect={() => setProfileOpen(true)} disabled={logoutMutation.isPending} data-testid="button-open-profile" className="account-menu-item">
                   <Pencil size={16} /> ویرایش کاربر
                 </DropdownMenuItem>
@@ -639,7 +669,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
             </DropdownMenu>
           </div>
         </header>
-        <DiagnosticPageBoundary key={location}>{guard}</DiagnosticPageBoundary>
+        <DiagnosticPageBoundary key={pageKey(location)}>{guard}</DiagnosticPageBoundary>
       </SsMain>
       <SsNavHost mainEl={mainEl} navItems={navItems} isActive={isNavItemActive} location={location} mobile={ssMobile} locked={elLocked} healthOk={health?.status === 'ok'}
         onLogout={() => logoutMutation.mutate()} logoutPending={logoutMutation.isPending} canRem={Boolean(canRem)} onRemind={headerReminder.open} onProfile={() => setProfileOpen(true)}
@@ -677,8 +707,17 @@ export function CrmShell({ children }: { children: ReactNode }) {
     <DiagnosticsProvider actorId={user?.id ?? 'anon'} isAdmin={user?.role === 'admin'}>
     <NotificationProvider user={user}>
     <DarkThemeBoot userId={user?.id} />
-    <div className="app-shell">
-      <aside className="app-sidebar">
+    <div className={`app-shell${glassOn ? ' glass-ui' : ''}`} data-glass={glassOn ? 'on' : undefined}>
+      {glassOn ? (
+        <GlassNav groups={glassGroups} location={location} isActive={isNavItemActive} renderLink={renderNavLink} phone={phone} phoneTabs={glassPhoneTabs}
+          user={user ? { id: user.id, name: user.fullName || user.username || 'کاربر', roleName: user.roleName || 'کاربر' } : null} menuAdmin={Boolean(glassMe?.menuAdmin)}
+          onProfile={() => setProfileOpen(true)} onLogout={() => logoutMutation.mutate()} logoutPending={logoutMutation.isPending} logoUrl={nafissLogoUrl}
+          extra={<div className="nas-slot nas-slot-side" ref={setAsSideSlot} />}
+          sheetExtra={<div className="gl-sheet-tools" data-testid="glass-sheet-tools">
+            <div className="gl-sheet-tool"><div className="nas-slot nas-slot-sheet" ref={setAsSheetSlot} /><span>دستیار</span></div>
+            <div className="gl-sheet-tool"><div className="gl-chat-slot" ref={setChatSheetSlot} /><span>گفتگو</span></div>
+          </div>} />
+      ) : <aside className="app-sidebar">
         <div className="brand-lockup">
           <img src={nafissLogoUrl} alt="گروه مالی نفیس" />
           <div>
@@ -703,8 +742,8 @@ export function CrmShell({ children }: { children: ReactNode }) {
             <span className={health?.status === 'ok' ? 'is-ok' : ''}>{health?.status === 'ok' ? 'سامانه در دسترس است' : 'در حال بررسی سامانه'}</span>
           </div>
         </div>
-      </aside>
-      {mobileMenuOpen && (
+      </aside>}
+      {!glassOn && mobileMenuOpen && (
         <div className="mobile-nav-overlay">
           <button type="button" className="mobile-nav-backdrop" tabIndex={-1} aria-hidden="true" onClick={() => setMobileMenuOpen(false)} />
           <section ref={drawer} className="mobile-nav-drawer" role="dialog" aria-modal="true" aria-labelledby="mobile-nav-title" data-testid="mobile-nav-drawer">
@@ -734,6 +773,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
             <div className="nas-slot nas-slot-top" ref={setAsTopSlot} />
             <PageAccessButton location={location} enabled={isAdminUser} />
             <NotificationBell user={user} />
+            {glassOn ? <div className="gl-chat-slot" ref={setChatTopSlot} /> : null}{/* t1082 r3: chat launcher, right next to «صندوق» */}
             {user?.role === 'admin' || user?.permissions?.includes('reminders.manage') ? <button type="button" className="icon-button" aria-label="ثبت یادآور" title="ثبت یادآور" onClick={headerReminder.open} data-testid="button-header-reminder"><Bell size={20} /></button> : null}
             <DropdownMenu dir="rtl">
               <DropdownMenuTrigger asChild>
@@ -747,7 +787,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   <span className="account-menu-role">{user?.roleName || 'کاربر'}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <ThemeSwitcher userId={user?.id} />
+                {glassOn ? null : <ThemeSwitcher userId={user?.id} />}{/* t1082 r2: under glass the only theme control is the one in the glass avatar menu */}
                 <DropdownMenuItem onSelect={() => setProfileOpen(true)} disabled={logoutMutation.isPending} data-testid="button-open-profile" className="account-menu-item">
                   <Pencil size={16} /> ویرایش کاربر
                 </DropdownMenuItem>
@@ -759,11 +799,11 @@ export function CrmShell({ children }: { children: ReactNode }) {
             </DropdownMenu>
           </div>
         </header>
-        <DiagnosticPageBoundary key={location}>{elPending ? <div className="el-page" role="status" aria-busy="true" data-testid="el-pending" /> : sfMyCustomers ?? (elLocked && !elPageAllowed(elMe, location)) ? (sfMyCustomers ?? <LockdownNotice />) : cqRestricted && !cqAllowed(location) ? <div className="cq-page" data-testid="cq-restricted-guard"><div className="cq-restricted" role="alert"><b>پنل محدود شد</b> · {faNum(cqCfg?.restriction?.overdue ?? 0)} یادآور عقب‌افتاده داری. تا وقتی به {faNum(cqCfg?.restriction?.threshold ?? 0)} یا کمتر برسد فقط یادآورهای عقب‌افتاده باز است.</div><Link className="btn btn-primary" href={dpOnForMe ? '/today' : '/my-queue'}>{dpOnForMe ? 'رفتن به کارهای امروز' : 'رفتن به صف تماس من'}</Link></div> : children}</DiagnosticPageBoundary>
+        <DiagnosticPageBoundary key={pageKey(location)}>{elPending ? <div className="el-page" role="status" aria-busy="true" data-testid="el-pending" /> : sfMyCustomers ?? (elLocked && !elPageAllowed(elMe, location)) ? (sfMyCustomers ?? <LockdownNotice />) : cqRestricted && !cqAllowed(location) ? <div className="cq-page" data-testid="cq-restricted-guard"><div className="cq-restricted" role="alert"><b>پنل محدود شد</b> · {faNum(cqCfg?.restriction?.overdue ?? 0)} یادآور عقب‌افتاده داری. تا وقتی به {faNum(cqCfg?.restriction?.threshold ?? 0)} یا کمتر برسد فقط یادآورهای عقب‌افتاده باز است.</div><Link className="btn btn-primary" href={dpOnForMe ? '/today' : '/my-queue'}>{dpOnForMe ? 'رفتن به کارهای امروز' : 'رفتن به صف تماس من'}</Link></div> : children}</DiagnosticPageBoundary>
       </main>
-      {user && (canChat || canTeam) && !onChatPage ? <FloatingChat key={phone ? 'phone' : 'wide'} bottomOffset={phone ? 84 : 20} actor={`staff:${user.id}`} items={[...(canChat ? [{ href: '/chat', label: 'گفتگو با مشتریان', count: unread.data?.count ?? 0 }] : []), ...(canTeam ? [{ href: '/internal-chat', label: 'گفتگوی داخلی', count: team.data?.unreadCount ?? 0 }] : [])]} /> : null}
+      {user && (canChat || canTeam) && !onChatPage ? <FloatingChat key={phone ? 'phone' : 'wide'} bottomOffset={phone ? 84 : 20} slot={glassOn ? (phone ? chatSheetSlot : chatTopSlot) : undefined} actor={`staff:${user.id}`} items={[...(canChat ? [{ href: '/chat', label: 'گفتگو با مشتریان', count: unread.data?.count ?? 0 }] : []), ...(canTeam ? [{ href: '/internal-chat', label: 'گفتگوی داخلی', count: team.data?.unreadCount ?? 0 }] : [])]} /> : null}
       {/* «دستیار هوشمند» (HANDOFF §1): avatars portal into the sidebar-bottom slot (desktop) or the top-bar slot next to the bell (phone); renders nothing unless the server lists an assistant for this user. */}
-      {user ? <AssistantDock user={user as { id: number; role?: string | null; salespersonId?: number | null }} phone={phone} slot={phone ? asTopSlot : asSideSlot} bottomOffset={(phone ? 84 : 20) + 66} /> : null}
+      {user ? <AssistantDock user={user as { id: number; role?: string | null; salespersonId?: number | null }} phone={phone} slot={glassOn ? (phone ? asSheetSlot : asSideSlot) : undefined} bottomOffset={(phone ? 84 : 20) + 66} /> : null}
       {profileOpen && user ? <ProfileModal user={user} onClose={() => setProfileOpen(false)} /> : null}
       {headerReminder.node}
       {sf.openLists ? <SfSearchHost /> : null}

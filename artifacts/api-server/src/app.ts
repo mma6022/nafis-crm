@@ -15,6 +15,7 @@ import customerPortalWalletRouter from "./routes/customer-portal-wallet";
 import { logger } from "./lib/logger";
 import { requireAuth } from "./lib/auth";
 import customerPortalAuthRouter from "./routes/customer-portal-auth";
+import glassAuthRouter from "./routes/glass-auth";
 import customerPortalProfileRouter from "./routes/customer-portal-profile";
 import customerPortalIntakeRouter from "./routes/customer-portal-intake";
 import { customerChatRouter } from "./routes/customer-chat";
@@ -32,10 +33,12 @@ import { socialMonitorFeature } from "./lib/social-monitor";
 import { mountPublicLeads } from "./routes/public-leads";
 import { mountPublicLinkPage } from "./routes/link-page";
 import { mountPublicSiteAnalytics } from "./routes/site-analytics";
+import { mountBroadcastClickRedirect } from "./routes/bale-broadcast";
 import { smartFilingRunnerRouter } from "./routes/smart-filing";
 import { assistantRunnerRouter } from "./routes/assistants";
 import { baleInternalRouter } from "./routes/bale";
 import { expertLockdownGuard } from "./lib/expert-lockdown";
+import { smcAccessLevelGuard } from "./lib/smc-access-level-guard";
 import { filesCarouselGuard } from "./lib/files-carousel";
 
 import { sabBaleAdminRedirect } from "./lib/sales-admin-bale";
@@ -72,6 +75,8 @@ mountPublicLeads(app);
 mountPublicLinkPage(app);
 // t1042 site analytics: nafisvam.com beacon (own CORS; falls through while flag.site_analytics_v1 is OFF)
 mountPublicSiteAnalytics(app);
+// t1122 r3: Bale broadcast click tracking — public GET /api/r/<opaque token> → 302 to the stored https target (404 while flag.bale_broadcast_v1 is OFF)
+mountBroadcastClickRedirect(app);
 app.use(cors({ credentials: true, origin: true }));
 // Meta signature verification must operate on the exact unparsed request bytes.
 app.use(
@@ -110,6 +115,8 @@ app.use((req, res, next): void => {
   }
   next();
 });
+// t1083 glass «ورود یا ثبت‌نام» (flag.crm_glass_ui_v1, OFF → /status enabled:false, other routes 404)
+app.use("/api/auth/glass", glassAuthRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/customer-portal/auth", customerPortalAuthRouter);
 app.use("/api/customer-portal", customerPortalProfileRouter);
@@ -152,6 +159,6 @@ const requireApiAuth: RequestHandler = (req, res, next): void => {
 // expert_lockdown (assistants54): users 2 / 3 / 8 only while flag.expert_lockdown = 1 — everyone else passes straight through.
 // files_carousel (FILES-61): users 2 / 3 / 8 only while flag.files_carousel = 1 — writes on a not-yet-current open file → 423.
 // page_access (t942u): flag.page_access_v1 only — «بستن» on page-local endpoints + admin-only pages opened by a grant. OFF → next().
-app.use("/api", requireApiAuth, leadAnnotatorMask, makeRegistrarWriteGuard(() => crmDb), pageAccessLockdownBypass, expertLockdownGuard, filesCarouselGuard, pageAccessGuard, router);
+app.use("/api", requireApiAuth, leadAnnotatorMask, makeRegistrarWriteGuard(() => crmDb), pageAccessLockdownBypass, smcAccessLevelGuard, expertLockdownGuard, filesCarouselGuard, pageAccessGuard, router);
 
 export default app;

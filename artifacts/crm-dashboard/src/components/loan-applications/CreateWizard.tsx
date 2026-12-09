@@ -192,6 +192,8 @@ export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCust
   const displayStep = WIZARD_DISPLAY_STEPS.find((d) => d.s === step && d.p === sub)?.n ?? 1;
   const isDesktop = useMinWidth(1024);
   const [exitOpen, setExitOpen] = useState(false);
+  // t1068 (Mohammad): after «ثبت پرونده» succeeds, stay on a success screen with navigation buttons instead of jumping away.
+  const [createdCase, setCreatedCase] = useState<{ id: number; customerId: number; customerName: string; previousId: number | null } | null>(null);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -676,18 +678,14 @@ export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCust
       clearLoanDraft(userId, selectedCustomer.id, requestKey);
       if (srvRef.current) {
         void queryClient.invalidateQueries({ queryKey: DRAFTS_KEY });
-        if (!multiOn) toast({ title: 'درخواست ثبت شد', description: `پرونده‌ی ${fa(application.id)} برای ${selectedCustomer.name} ساخته شد و از «در انتظار ثبت» خارج شد.`, duration: 5000 });
+        // t1068 (Armita review): no floating «درخواست ثبت شد» toast — the «پرونده ثبت شد» success screen already says it.
         srvRef.current = null;
       }
-      if (multiOn) {
-        const previousId = openRows.find((row) => row.id !== application.id)?.id ?? null;
-        window.sessionStorage.setItem(`mc-created:${selectedCustomer.id}`, JSON.stringify({ id: application.id, previousId }));
-        onClose();
-        return;
-      }
-      // Close first: the customer-page entry's close navigates back to the customer; the case page must win.
-      onClose();
-      setLocation(`/loan-applications/${application.id}`);
+      // t1068 (Mohammad): show the success screen with «رفتن به پرونده مشتری» / «رفتن به پرونده تسهیلات».
+      // The multi-case «پرونده #… ایجاد شد» banner on the customer page is kept for when the expert goes there.
+      const previousId = multiOn ? (openRows.find((row) => row.id !== application.id)?.id ?? null) : null;
+      if (multiOn) window.sessionStorage.setItem(`mc-created:${selectedCustomer.id}`, JSON.stringify({ id: application.id, previousId }));
+      setCreatedCase({ id: application.id, customerId: selectedCustomer.id, customerName: selectedCustomer.name, previousId });
     } catch (error) {
       const fieldErrors = serverFieldErrors(error);
       const payload = (error as any)?.data ?? (error as any)?.response?.data;
@@ -750,6 +748,7 @@ export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCust
   const upcoming = WIZARD_DISPLAY_STEPS[displayStep];
   const fa = (n: number) => n.toLocaleString('fa-IR', { useGrouping: false });
   const requestExit = () => {
+    if (createdCase) { onClose(); return; } // already registered: nothing left to save
     if (selectedCustomer && step > 1) setExitOpen(true);
     else onClose();
   };
@@ -807,6 +806,39 @@ export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCust
 
   if (multiOn && !mcHost) return null;
   const openRows = (openCases.data?.cases ?? []).filter((row) => row.open);
+  if (createdCase) {
+    const faId = (n: number) => n.toLocaleString('fa-IR', { useGrouping: false });
+    const goTo = (href: string) => { onClose(); setLocation(href); };
+    return createPortal(
+      <div className={`csx lwz${multiOn ? " mc-host" : ""}`} role="dialog" aria-modal="true" aria-labelledby="lwz-done-title" dir="rtl" data-testid="create-loan-application-wizard"
+        onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
+        {multiOn ? null : <header className="lwz-top">
+          <button type="button" className="lwz-x" onClick={onClose} aria-label="بستن" data-testid="wizard-close"><X size={24} /></button>
+          <h2 id="lwz-title">ثبت درخواست تسهیلات</h2>
+        </header>}
+        <div className={`lwz-body${multiOn ? " mc-wizard" : ""}`}>
+          <main className={`lwz-main${multiOn ? " card mc-wbody" : ""}`}>
+            <div className="lwz-inner">
+              <section className="lwz-done" data-testid="wizard-created" role="status">
+                <span className="lwz-done-ic" aria-hidden="true"><Check size={30} /></span>
+                <h2 id="lwz-done-title" tabIndex={-1} ref={titleRef}>پرونده ثبت شد</h2>
+                <p className="lwz-done-sub">پرونده‌ی تسهیلات <bdi>#{faId(createdCase.id)}</bdi> برای <b>{createdCase.customerName}</b> <CustomerIdBadge id={createdCase.customerId} /> ثبت شد.
+                  {createdCase.previousId ? <> پرونده‌ی <bdi>#{faId(createdCase.previousId)}</bdi> همچنان باز است.</> : null}</p>
+                <div className="lwz-done-acts">
+                  <button type="button" className="btn btn-primary" onClick={() => goTo(`/customers/${createdCase.customerId}`)} data-testid="wizard-created-customer">
+                    <User size={18} aria-hidden="true" /> رفتن به پرونده مشتری</button>
+                  <button type="button" className="btn btn-ghost lwz-done-loan" onClick={() => goTo(`/loan-applications/${createdCase.id}`)} data-testid="wizard-created-loan">
+                    <FileText size={18} aria-hidden="true" /> رفتن به پرونده تسهیلات</button>
+                </div>
+                <button type="button" className="lwz-done-close" onClick={onClose} data-testid="wizard-created-close">بستن</button>
+              </section>
+            </div>
+          </main>
+        </div>
+      </div>,
+      multiOn && mcHost ? mcHost : document.body,
+    );
+  }
   return createPortal(
     <div className={`csx lwz${multiOn ? " mc-host" : ""}`} data-save-blocked={saveBlocked ? 'true' : undefined} role="dialog" aria-modal="true" aria-labelledby="lwz-title" dir="rtl" data-testid="create-loan-application-wizard"
       onKeyDown={(event) => { if (event.key === 'Escape' && !exitOpen) { event.stopPropagation(); requestExit(); } }}>

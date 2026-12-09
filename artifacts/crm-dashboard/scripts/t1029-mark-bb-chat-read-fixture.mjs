@@ -48,7 +48,8 @@ ok("inbox opens and sends call markBbChatReadLocal immediately", () => {
 ok("API: any viewer who can open the chat clears shared unread; a reply does too; inbound still increments", () => {
   assert.doesNotMatch(route, /c\.owner_id === u\.id && c\.unread/);
   assert.match(route, /t1029: anyone who can open the chat/);
-  assert.match(route, /if \(c\.unread\) executeChanges\("UPDATE bale_bot_chats SET unread=0 WHERE id=\?", \[c\.id\]\)/);
+  // t1068: one open conversation may span several bot rows of the same person (merged=1); every unread part is cleared for everyone.
+  assert.match(route, /if \(unreadIds\.length\) executeChanges\(`UPDATE bale_bot_chats SET unread=0 WHERE id IN/);
   assert.match(route, /chatView\(\{ \.\.\.c, unread: 0 \}, u\)/);
   assert.match(route, /last_out=1, unread=0/);
   const inbound = readFileSync(join(root, "../../api-server/src/lib/bale-bot.ts"), "utf8");

@@ -38,6 +38,7 @@ const BaleBotAdmin = lazy(() => import('@/features/bale-bot/BaleBotAdminPage'));
 const BwsAutomationPage = lazy(() => import('@/features/bale-workspace/Admin').then(m => ({ default: m.BwsAutomationPage })));
 const BwsTrainingPage = lazy(() => import('@/features/bale-workspace/Admin').then(m => ({ default: m.BwsTrainingPage })));
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
+const MenuManagerPage = lazy(() => import('@/features/glass-ui/MenuManagerPage')); // t1082 «مدیریت منوها»: NotFound while flag.crm_glass_ui_v1 is OFF; plain admin only (server 403)
 const Customers = lazy(() => import('@/pages/Customers'));
 const MyTransfers = lazy(() => import('@/pages/MyTransfers'));
 const MyPerformance = lazy(() => import('@/pages/MyPerformance'));
@@ -96,6 +97,7 @@ const SocialMonitorReports = lazy(() => import('@/features/SocialMonitorReports'
 const MobileCalls = lazy(() => import('@/pages/MobileCalls'));
 const SalesReports = lazy(() => import('@/pages/SalesReports'));
 const CustomerSegmentsPage = lazy(() => import('@/features/customer-segments/CustomerSegmentsPage'));
+const BaleBroadcastPage = lazy(() => import('@/features/bale-broadcast/BroadcastPage')); // t1122 (flag.bale_broadcast_v1, OFF → «not available» card; nav hidden)
 const SalesPerformancePage = lazy(() => import('@/features/sales-performance/SalesPerformancePage'));
 const SalesKpiPage = lazy(() => import('@/features/sales-kpi/SalesKpiPage'));
 const SiteAnalyticsPage = lazy(() => import('@/features/site-analytics/SiteAnalyticsPage'));
@@ -313,6 +315,8 @@ function AppWithRoutes() {
                     <Route path="/accounting"><PermissionRoute permission="accounting.view"><Accounting /></PermissionRoute></Route>
                     <Route path="/sales-reports"><SalesReports /></Route>
                     <Route path="/customer-segments"><CustomerSegmentsPage /></Route>
+                    <Route path="/bale-broadcast/new"><BaleBroadcastPage /></Route>
+                    <Route path="/bale-broadcast"><BaleBroadcastPage /></Route>
                     <Route path="/sales-performance/expert/:id"><SalesPerformancePage /></Route>
                     <Route path="/sales-performance"><SalesPerformancePage /></Route>
                     <Route path="/sales-kpi"><SalesKpiPage /></Route>
@@ -378,6 +382,7 @@ function AppWithRoutes() {
                     <Route path="/bale/autoreply">
                       <BaleRoute><BaleAutoreply /></BaleRoute>
                     </Route>
+                    <Route path="/settings/menus"><MenuManagerPage /></Route>
                     <Route path="/settings/releases">
                       <AdminOnlyRoute><Releases /></AdminOnlyRoute>
                     </Route>

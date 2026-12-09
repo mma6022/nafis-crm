@@ -1,0 +1,64 @@
+/* t1082 «مدیریت منوها» — only rendered while flag.crm_glass_ui_v1 is ON. Uses the glass tokens from glass.css (fallbacks for safety). */
+.mm-page { direction: rtl; display: flex; flex-direction: column; gap: 16px; padding: 18px 0 32px; color: var(--gl-text, #121B3F); }
+.mm-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.mm-hint { margin: 0; color: var(--gl-muted, #5D6889); font-size: 14px; max-width: 560px; line-height: 1.8; }
+.mm-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mm-dirty { font-size: 13px; font-weight: 700; color: var(--gl-gold-text, #8A5B00); background: rgba(227,166,47,.14); padding: 6px 12px; border-radius: 999px; }
+.mm-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--gl-border, #D9DFEC); background: var(--gl-card-solid, #fff); color: var(--gl-text, #121B3F); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.mm-btn:disabled { opacity: .55; cursor: default; }
+.mm-gold { background: #E3A62F; border-color: #E3A62F; color: #1A1300; box-shadow: 0 6px 18px rgba(227,166,47,.35); }
+.mm-ghost { background: transparent; }
+.mm-card { background: var(--gl-card, rgba(255,255,255,.88)); border: 1px solid var(--gl-border, #D9DFEC); border-radius: 20px; padding: 14px; box-shadow: var(--gl-shadow, 0 8px 28px rgba(18,27,63,.08)); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.mm-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 4px 10px; flex-wrap: wrap; }
+.mm-card-head b { font-size: 16px; }
+.mm-card-head small { color: var(--gl-muted, #5D6889); }
+.mm-denied { font-weight: 700; padding: 22px; }
+.mm-skel { min-height: 320px; }
+.mm-group { border: 1px solid var(--gl-border, #D9DFEC); border-radius: 18px; padding: 6px; margin-bottom: 10px; background: var(--gl-l1, #F4F6FB); }
+.mm-group.is-off > .mm-grow { opacity: .6; }
+.mm-row { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 2px 8px; border-radius: 14px; }
+.mm-grow { background: var(--gl-card-solid, #fff); font-weight: 800; }
+.mm-irow { padding-inline-start: 28px; }
+.mm-irow + .mm-irow { border-top: 1px solid var(--gl-l2, #E8ECF6); border-radius: 0; }
+.mm-irow.is-off .mm-iname { opacity: .55; text-decoration: line-through; }
+.mm-grip { color: var(--gl-muted, #5D6889); flex: 0 0 auto; }
+.mm-gicon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #101A42; color: #F2B84B; flex: 0 0 34px; }
+.mm-name { flex: 1 1 160px; min-width: 120px; height: 40px; padding: 0 10px; border-radius: 12px; border: 1px solid transparent; background: transparent; color: inherit; font: inherit; font-size: 14.5px; font-weight: inherit; }
+.mm-name:hover { border-color: var(--gl-border, #D9DFEC); }
+.mm-name:focus { outline: 0; border-color: #E3A62F; box-shadow: 0 0 0 3px rgba(242,184,75,.28); background: var(--gl-card-solid, #fff); }
+.mm-iname { font-weight: 600; }
+.mm-iname::placeholder { color: var(--gl-text, #121B3F); opacity: 1; }
+.mm-count { color: var(--gl-muted, #5D6889); font-size: 12.5px; white-space: nowrap; }
+.mm-roles { display: inline-flex; gap: 4px; flex: 0 0 auto; }
+.mm-role { min-height: 34px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--gl-border, #D9DFEC); background: transparent; color: var(--gl-text2, #3E4A70); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.mm-role.on { background: var(--gl-primary, #24369A); border-color: var(--gl-primary, #24369A); color: #fff; }
+.mm-role:disabled { cursor: default; opacity: .75; }
+.mm-select { height: 38px; min-width: 130px; max-width: 170px; padding: 0 8px; border-radius: 12px; border: 1px solid var(--gl-border, #D9DFEC); background: var(--gl-card-solid, #fff); color: inherit; font: inherit; font-size: 13px; }
+.mm-toggle { position: relative; width: 48px; height: 28px; flex: 0 0 48px; border: 0; border-radius: 999px; background: var(--gl-track-off, #7A86A8); cursor: pointer; transition: background .2s; }
+.mm-toggle span { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: right .3s cubic-bezier(.5,1.6,.4,1); }
+.mm-toggle.on { background: #E3A62F; }
+.mm-toggle.on span { right: 23px; }
+.mm-toggle:disabled { opacity: .6; cursor: default; }
+.mm-ib { display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 36px; border: 0; border-radius: 10px; background: transparent; color: var(--gl-text2, #3E4A70); cursor: pointer; }
+.mm-ib:hover:not(:disabled) { background: var(--gl-l2, #E8ECF6); }
+.mm-ib:disabled { opacity: .3; cursor: default; }
+.mm-del { color: #B4234F; }
+html[data-theme='dark'] .mm-del { color: #FF8FAE; }
+.mm-lockchip { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: rgba(227,166,47,.16); color: var(--gl-gold-text, #8A5B00); white-space: nowrap; }
+.mm-empty { margin: 6px 30px; color: var(--gl-muted, #5D6889); font-size: 13px; }
+.mm-rname { flex: 1; font-weight: 600; }
+.mm-mgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mm-mrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border-radius: 14px; background: var(--gl-l1, #F4F6FB); }
+.mm-mrow b { flex: 1; font-size: 14px; }
+.mm-mrow small { flex: 1 1 100%; color: var(--gl-muted, #5D6889); }
+.mm-chip { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: rgba(180,35,79,.10); color: #B4234F; }
+.mm-chip-blue { background: rgba(31,86,184,.10); color: #1F56B8; }
+html[data-theme='dark'] .mm-chip { color: #FF8FAE; background: rgba(255,143,174,.12); }
+html[data-theme='dark'] .mm-chip-blue { color: #8EB8FF; background: rgba(142,184,255,.12); }
+.mm-confirm-text { line-height: 1.9; }
+@media (max-width: 1100px) { .mm-row { flex-wrap: wrap; } .mm-irow { padding-inline-start: 8px; } }
+@media (max-width: 640px) { .mm-mgrid { grid-template-columns: 1fr; } }
+
+/* r2 optional: unselected role chips are faded outlined pills; selected ones stay solid. */
+.mm-role:not(.on) { opacity: .6; border-style: dashed; background: transparent; }
+.mm-role:not(.on):hover:not(:disabled), .mm-role:not(.on):focus-visible { opacity: 1; }

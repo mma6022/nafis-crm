@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { MessageCircle, RotateCcw } from 'lucide-react';
 import { Link } from 'wouter';
 import '@/internal-chat/ic.css';
@@ -8,7 +9,7 @@ const SIZE = 54;
 type Pos = { x: number; y: number };
 const read = (k: string): Pos | null => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v && Number.isFinite(v.x) && Number.isFinite(v.y) ? v : null; } catch { return null; } };
 
-export function FloatingChat({ actor, items, bottomOffset = 20 }: { actor: string; items: LauncherItem[]; bottomOffset?: number }) {
+export function FloatingChat({ actor, items, bottomOffset = 20, slot }: { actor: string; items: LauncherItem[]; bottomOffset?: number; slot?: HTMLElement | null }) {
   const key = `chat-launcher:${actor}`;
   const clamp = useCallback((p: Pos): Pos => ({ x: Math.min(Math.max(0, p.x), Math.max(0, window.innerWidth - SIZE)), y: Math.min(Math.max(0, p.y), Math.max(0, window.innerHeight - SIZE)) }), []);
   const home = useCallback((): Pos => clamp({ x: 16, y: window.innerHeight - SIZE - bottomOffset }), [clamp, bottomOffset]);
@@ -50,6 +51,19 @@ export function FloatingChat({ actor, items, bottomOffset = 20 }: { actor: strin
     else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(o => !o); }
   };
   const total = items.reduce((a, i) => a + i.count, 0);
+  // t1082 r3 (glass only): the launcher lives in the top bar next to «صندوق» — same menu and same unread badge, no dragging.
+  if (slot === null) return null; // top-bar slot not mounted yet: never flash the floating launcher
+  if (slot) {
+    return createPortal(<div ref={root} className="ic-launch ic-launch-top" data-testid="topbar-chat">
+      <button type="button" className="icon-button ic-top-btn" aria-label={`گفتگو${total ? ` — ${total} پیام خوانده‌نشده` : ''}`} aria-haspopup="menu" aria-expanded={open}
+        title="گفتگو" onClick={() => setOpen(o => !o)} data-testid="button-chat-launcher">
+        <MessageCircle size={20} />{total > 0 && <b data-testid="badge-launcher-unread">{total.toLocaleString('fa-IR')}</b>}
+      </button>
+      {open && <div className="ic-menu ic-menu-top" role="menu">
+        {items.map(i => <Link key={i.href} href={i.href} role="menuitem" onClick={() => setOpen(false)} data-testid={`link-launcher-${i.href}`}><span>{i.label}</span>{i.count > 0 && <i aria-label={`${i.count} خوانده‌نشده`}>{i.count.toLocaleString('fa-IR')}</i>}</Link>)}
+      </div>}
+    </div>, slot);
+  }
   const below = pos.y > window.innerHeight / 2;
   const right = pos.x > window.innerWidth / 2;
   return <div ref={root} className="ic-launch" style={{ transform: `translate(${pos.x}px,${pos.y}px)` }} data-testid="floating-chat">

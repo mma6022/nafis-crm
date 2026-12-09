@@ -113,7 +113,9 @@ export function numbersOf(view: PhoneList | undefined, fallbackPrimary: string):
   return out;
 }
 
-export function CustomerPhonesBlock({ customerId, primary, onCopy, onCall, renderPrimary, testPrefix = "cph" }: {
+export function CustomerPhonesBlock({ customerId, primary, onCopy, onCall, renderPrimary, testPrefix = "cph", locked = false }: {
+  /** t1068: level «نوشتن» on someone else's case — numbers can be read, copied and called, not added or removed. */
+  locked?: boolean;
   customerId: number;
   primary: string;
   onCopy?: (phone: string) => void;
@@ -127,8 +129,8 @@ export function CustomerPhonesBlock({ customerId, primary, onCopy, onCall, rende
   const [del, setDel] = useState<ExtraPhone | null>(null);
   const view = q.data;
   const extras = view?.extras ?? [];
-  const canAdd = view?.canAdd === true;
-  const canDelete = view?.canDelete === true;
+  const canAdd = view?.canAdd === true && !locked;
+  const canDelete = view?.canDelete === true && !locked;
   const onSaved = (next: PhoneList) => { invalidate(customerId); void next; };
 
   return <div className="cph-row" data-testid={`${testPrefix}-row`}>

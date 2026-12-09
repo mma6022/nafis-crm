@@ -289,7 +289,12 @@ await checkAsync("filing: resume at same step, human waits, fee then create unde
   tx = texts(chat.id).join("\n");
   assert.ok(tx.includes("ثبت درخواست ناتمام") || tx.includes("ادامه"));
   await cbHandleInbound(ctx(CB_BTNS.resume));
-  await cbHandleInbound(ctx(CB_BTNS.sendCode, { creditStartFn: async () => "otp" }));
+  // t1068: the credit step is Shahkar (national ID ↔ mobile) → OTP; the customer's national ID comes from the filing / profile (synthetic checksum-valid ID below)
+  { const base = "77412398"; let nid = ""; for (let c = 0; c < 10 && !nid; c++) { const n = "0" + base + c; const sum = n.slice(0, 9).split("").reduce((a, d, i) => a + Number(d) * (10 - i), 0) % 11; if ((sum < 2 ? sum : 11 - sum) === c) nid = n; }
+    executeChanges("UPDATE customers SET national_code=? WHERE id=?", [nid, filerId]); }
+  const order = [];
+  await cbHandleInbound(ctx(CB_BTNS.sendCode, { shahkarFn: async () => { order.push("shahkar"); return "match"; }, creditStartFn: async () => { order.push("otp"); return "otp"; } }));
+  assert.deepEqual(order, ["shahkar", "otp"], "Shahkar before the OTP");
   f = cbActiveFiling(chat.id);
   assert.equal(f.wait_kind, "credit_otp");
   // OTP must not be stored
