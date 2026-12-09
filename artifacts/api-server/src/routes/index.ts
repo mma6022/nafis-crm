@@ -78,6 +78,7 @@ import salesShellRouter from "./sales-shell";
 import customersPriorityKanbanRouter from "./customers-priority-kanban";
 import planAdvisorRouter from "./plan-advisor";
 import fileDetailV1Router from "./file-detail-v1";
+import creditReportRouter from "./credit-report";
 import { ensureReminderFollowSchema } from "../lib/reminder-follow";
 import linkPageRouter from "./link-page";
 import siteAnalyticsRouter from "./site-analytics";
@@ -137,6 +138,7 @@ router.use(planRatesRouter);
 router.use(leadIntakeRouter);
 router.use(smcEnforceGuard); // «مدیریت تیم فروش» v1.1 (flag.sales_manager_console_v1, OFF → next() with no DB read beyond the flag)
 router.use(crmRouter);
+router.use(creditReportRouter); // t1145 «دانلود فایل اعتبارسنجی» (flag.credit_report_download_v1, OFF → falls through = 404)
 router.use(teamSalesRouter);
 router.use(salesAssistRouter);
 router.use(callQueueRouter);

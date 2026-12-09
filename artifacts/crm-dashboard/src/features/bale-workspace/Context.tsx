@@ -3,6 +3,7 @@
 import { Sep } from './Sep';
 import { Link } from 'wouter';
 import { colourClass, CreditCard } from '@/features/credit-panel/CreditCard';
+import { CreditReportButton } from '@/features/credit-report/CreditReportButton';
 import { useBw } from './inbox';
 import { WalletButton } from '@/features/bale-fullheight/Wallet';
 import { toman as bfhToman } from '@/features/bale-fullheight/model';
@@ -42,6 +43,7 @@ export function CreditBlock({ c }: { c: Full; toast?: (t: string) => void }) {
       {k.debtRial != null ? <span className="bws-chip">مانده بدهی {toman(k.debtRial)}</span> : null}
     </div>
     {k.lastAt ? <p className="bws-mut">آخرین استعلام: {jDate(k.lastAt)}</p> : <p className="bws-mut">هنوز استعلامی ثبت نشده است.</p>}
+    <CreditReportButton customerId={c.customer.id} testId="credit-report-btn-bws" />
   </section>;
 }
 export function CasesBlock({ c }: { c: Full }) {

@@ -97,6 +97,7 @@ function inquiryErrorMessage(error: unknown, fallback: string) {
    «در حال بارگذاری پرونده…»). For a lead_annotator we probe once without retry and fall back to the restricted case page, which uses
    only /api/lead-annotator/customers/:id/case + notes + urgent. Everyone else gets the full page exactly as before. */
 import { QuickCreditWizard } from '@/features/credit-panel/QuickCreditWizard';
+import { CreditReportButton, useCreditReportInfo } from '@/features/credit-report/CreditReportButton';
 import { useCpOn } from '@/features/credit-panel/api';
 
 export default function CustomerDetail() {
@@ -148,6 +149,7 @@ function CustomerDetailFull() {
   const remove = useDeleteCustomer();
   const session = useGetAuthSession({ query: { queryKey: getGetAuthSessionQueryKey(), retry: false } });
   const canCreditCheck = session.data?.user.role === 'admin' || session.data?.user.permissions?.includes('customers.credit_check') === true;
+  const crInfo = useCreditReportInfo(canCreditCheck ? id : null); // t1145 flag.credit_report_download_v1: data = flag ON → the generated report replaces the live provider-PDF links below
   const creditChecks = useListCustomerCreditChecks(id, { query: { queryKey: getListCustomerCreditChecksQueryKey(id), enabled: Number.isFinite(id) && canCreditCheck === true } });
   const initiateCredit = useInitiateCustomerCreditCheck();
   const validateCredit = useValidateCustomerCreditCheck();
@@ -282,6 +284,7 @@ function CustomerDetailFull() {
   const refreshBoth = () => {
     creditChecks.refetch();
     customerQuery.refetch();
+    void crInfo.refetch();
   };
 
   const { dial, canCall: canCallRaw, connection, call } = useVoip();
@@ -716,7 +719,7 @@ function CustomerDetailFull() {
     <header><h2 id="h-credit"><Gauge size={20} /> اعتبارسنجی</h2></header>
     {customer.creditRank ? <div className="rank"><span className="big" data-testid="text-credit-rank">{customer.creditRank}</span><dl className="dl"><dt>امتیاز</dt><dd>{customer.creditScore != null ? faNum(customer.creditScore) : '—'}</dd><dt>آخرین استعلام</dt><dd>{jalaliDate(customer.creditCheckedAt)}</dd></dl></div>
       : <div className="rank"><span className="big none">—</span><p className="muted" style={{ margin: 0 }}>هنوز استعلام اعتباری انجام نشده است.</p></div>}
-    {lastReport ? <a className="csx-ghost sm" href={`/api/customers/${id}/credit-checks/${lastReport.id}/report.pdf`} download><FileText size={18} /> دانلود گزارش PDF</a> : null}
+    {crInfo.data ? <CreditReportButton customerId={id} testId="credit-report-btn-customer" /> : lastReport ? <a className="csx-ghost sm" href={`/api/customers/${id}/credit-checks/${lastReport.id}/report.pdf`} download><FileText size={18} /> دانلود گزارش PDF</a> : null}
     {creditError ? <div className="csx-note bad" role="alert"><AlertCircle size={18} /><p>{creditError}</p></div> : null}
     {creditChecks.isError ? <div role="alert" className="csx-note bad"><AlertCircle size={18} /><p>دریافت سابقه استعلام اعتبارسنجی انجام نشد. اتصال سامانه را بررسی و دوباره تلاش کنید.</p></div> : null}
     {activeCheck ? (activeCheck.status === 'awaiting_otp' ? (
@@ -761,7 +764,7 @@ function CustomerDetailFull() {
           <p className="tt">{check.scoreLabel || 'بدون امتیاز'}، <span className={`csx-tag ${check.status === 'report_generated' ? 'ok' : check.status === 'failed' ? 'bad' : 'info'}`}>{check.status === 'report_generated' ? 'موفق' : check.status === 'failed' ? 'خطا' : 'در حال انجام'}</span></p>
           {check.summary ? <p className="tx">{check.summary}</p> : null}
           <div className="who">{check.status === 'report_generated' ? 'دریافت گزارش' : check.status === 'failed' ? 'آخرین تلاش' : 'آخرین به‌روزرسانی'}: {formatDateTime(check.completedAt || check.updatedAt)}</div>
-          {check.status === 'report_generated' ? <a className="csx-link" href={`/api/customers/${id}/credit-checks/${check.id}/report.pdf`} download><FileText size={16} /> دانلود PDF</a> : null}
+          {check.status === 'report_generated' ? (crInfo.data ? <CreditReportButton customerId={id} checkId={check.id} testId={`credit-report-btn-check-${check.id}`} label="دانلود فایل" /> : <a className="csx-link" href={`/api/customers/${id}/credit-checks/${check.id}/report.pdf`} download><FileText size={16} /> دانلود PDF</a>) : null}
           {check.status === 'failed' && check.errorMessage ? <p className="err">{inquiryErrorMessage({ data: { message: check.errorMessage } }, 'استعلام اعتبارسنجی ناموفق بود.')}</p> : null}
         </div>
       </li>)}</ul>

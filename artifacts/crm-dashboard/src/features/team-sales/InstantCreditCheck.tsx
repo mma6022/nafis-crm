@@ -9,6 +9,7 @@ import './team-sales.css';
 import { AlertTriangle, Check, Clock, History, Lock, MessageSquare, Phone, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GRADE_LETTERS } from '@/lib/credit-grade';
+import { CreditReportButton } from '@/features/credit-report/CreditReportButton';
 import { formatMobileGrouped } from '@/lib/phone';
 import { fa, fetchCustomerIdentity, fmtDateTime, listCreditChecks, refreshCreditCheckStatus, renewCreditOtp, saveQuickCreditNationalCode, startCreditCheck,
   TeamSalesApiError, validateCreditOtp, type CreditCheckLite } from './api';
@@ -198,7 +199,8 @@ export function InstantCreditCheck({ customerId, onRank, embedded, hideRecent, i
     <div className={`gbig g${c.scoreLabel![0]}`}><small>رتبه‌ی اعتباری</small><b>{c.scoreLabel}</b></div>
     <div className="gmeta">{scale(c.scoreLabel!)}
       <p><Clock size={14} aria-hidden="true" /><span>{isRecent ? 'آخرین استعلام: ' : 'استعلام: '}{fmtDateTime(c.completedAt)}</span></p>
-      <p className="sv"><Check size={14} aria-hidden="true" /><span>{isRecent ? 'در پرونده ذخیره است' : 'در پرونده ذخیره شد'}</span></p></div></div>;
+      <p className="sv"><Check size={14} aria-hidden="true" /><span>{isRecent ? 'در پرونده ذخیره است' : 'در پرونده ذخیره شد'}</span></p>
+      {hideRecent ? null : <CreditReportButton customerId={customerId} checkId={c.id} testId={isRecent ? 'credit-report-btn-recent' : 'credit-report-btn-result'} />}</div></div>;
 
   let body: ReactNode = null;
   if (st === 'init') body = <div className="cvs" role="status" aria-live="polite"><span className="spn" aria-hidden="true" /><span>در حال آماده‌سازی…</span></div>;

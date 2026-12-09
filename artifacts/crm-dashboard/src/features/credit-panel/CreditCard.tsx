@@ -7,6 +7,7 @@ import "./credit-panel.css";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { InstantCreditCheck } from "@/features/team-sales/InstantCreditCheck";
+import { CreditReportButton } from "@/features/credit-report/CreditReportButton";
 import { agoFa, compactJalali, CpError, fa, jalaliDateTime, maskAccount, runInquiry, toman, useCpMe, useCpView,
   type Cheque, type CpPart, type CpView } from "./api";
 import { useMissingFields } from "./MissingFields";
@@ -64,7 +65,7 @@ export function CreditCard({ customerId, detailOpen, wizard, hideRank, noNew }: 
   const [showAll, setShowAll] = useState(Boolean(detailOpen));
   const v = q.data;
   const miss = useMissingFields(customerId, v?.customer, () => { void q.refetch(); }, false);
-  const put = (next: CpView) => qc.setQueryData(["credit-panel", "view", customerId], next);
+  const put = (next: CpView) => { qc.setQueryData(["credit-panel", "view", customerId], next); void qc.invalidateQueries({ queryKey: ["credit-report", "info", customerId] }); };
 
   const run = async (opts: { confirmFresh?: boolean; only?: CpPart[] } = {}) => {
     setAsk(false); setErr(""); setBusy(opts.only?.[0] ?? "all");
@@ -102,6 +103,7 @@ export function CreditCard({ customerId, detailOpen, wizard, hideRank, noNew }: 
         : v.customer.hasNationalCode ? <button type="button" className="btn pri cpc-new" disabled={Boolean(busy)} onClick={onNew} data-testid="cp-new">
         {busy === "all" ? "در حال استعلام…" : any ? "استعلام جدید" : "استعلام"}</button> : null}
     </div>
+    <div className="cpc-dl" data-testid="cp-report"><CreditReportButton customerId={customerId} testId="credit-report-btn-card" /></div>
     {wizard && !noNew && me.data && !me.data.icc ? <p className="cpc-empty" data-testid="cp-icc-off">رتبه‌ی اعتباری فقط با کد پیامکی مشتری گرفته می‌شود و اعتبارسنجی سریع برای شما فعال نیست؛ از مدیر بخواه روشنش کند. «استعلام» فقط چک و وام را به‌روز می‌کند.</p> : null}
     {ask ? <div className="cpc-ask" role="group" aria-label="استعلام تازه" data-testid="cp-ask">
       <span>استعلام قبلی هنوز معتبر است. استعلام تازه گرفته شود؟</span>
@@ -151,7 +153,7 @@ export function CreditCard({ customerId, detailOpen, wizard, hideRank, noNew }: 
 
     {wizOpen ? <ScoreWizard customer={{ id: customerId, name: v.customer.name }} onClose={() => { setWizOpen(false); void q.refetch(); }} /> : null}
     {scoreOpen && me.data?.icc && v.customer.hasNationalCode ? <div className="cpc-score" data-testid="cp-score">
-      <InstantCreditCheck customerId={customerId} embedded hideRecent onRank={() => { void q.refetch(); }} />
+      <InstantCreditCheck customerId={customerId} embedded hideRecent onRank={() => { void q.refetch(); void qc.invalidateQueries({ queryKey: ["credit-report", "info", customerId] }); }} />
     </div> : null}
   </section>;
 }

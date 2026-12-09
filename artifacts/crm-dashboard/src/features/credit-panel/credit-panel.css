@@ -10,6 +10,8 @@
 .cpc .btn:disabled,.qcw .btn:disabled{opacity:.55;cursor:default}
 .cpc .btn:focus-visible,.qcw .btn:focus-visible,.qcw-item:focus-visible,.qcw-back:focus-visible{outline:3px solid var(--cp-b200);outline-offset:2px}
 
+.cpc-dl{margin:0 0 10px}
+.cpc-dl:empty{display:none}
 /* ——— card ——— */
 .cpc{border:1px solid var(--cp-line);border-radius:16px;padding:12px 14px 14px;background:#fff;margin:0 0 16px;min-width:0}
 .cpc-hd{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0 0 10px}

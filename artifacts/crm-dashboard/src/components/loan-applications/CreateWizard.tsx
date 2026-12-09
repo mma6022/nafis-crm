@@ -82,6 +82,7 @@ import {
 import { PersianDatePicker } from "@/components/PersianDatePicker";
 import { formatPhoneForDisplay } from "@/lib/phone";
 import { CallNumber } from "@/features/call-number/CallNumber";
+import { CreditReportButton } from "@/features/credit-report/CreditReportButton";
 import { Priority, formatDate, formatDateTime } from "@/components/CrmShell";
 import { normalizeDigits, serverFieldErrors, validateIranianMobile, validateIranianNationalCode, validateIranianPostalCode, validateJalaliBirthDate, validateOtp } from "@/lib/customer-field-validation";
 
@@ -1671,6 +1672,7 @@ function Step2ProfileAndCredit({ customer, onNext, onPrev, onCustomerUpdate, can
             <div>
               <strong>رتبه اعتباری: {freshCreditRank || 'نامشخص'}</strong>
               <span>بروزرسانی: {formatDateTime(freshCreditAt)} · اعتبار ۲۴ ساعت</span>
+              <CreditReportButton customerId={customer.id} checkId={listedFreshCredit?.id} testId="credit-report-btn-wizard" />
             </div>
           </div>
         ) : latestCredit?.status === 'awaiting_otp' ? (
