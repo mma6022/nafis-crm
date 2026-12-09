@@ -1,0 +1,24 @@
+/* t1106 r2: desktop ≥1024 in the glass shell, the Bale inbox columns kept the bottom-dock clearance
+   (--bws-dock-clear ≈ 102px) as margin-bottom although the glass shell has no bottom dock on desktop → an empty strip
+   under the list, the open chat and the customer-info panel. Same fix as t1105 r2 for the list; here for all three columns.
+   Both themes. Not under the expert dock (.gl-dock), whose own padding-bottom on .app-main reserves the dock space.
+   Phones (≤1023, bottom tab bar) and the old dock shell are unchanged. */
+@media (min-width:1024px){
+  .app-shell.glass-ui:not(.gl-dock) .bbt.bw-on.bw-fh .bx{align-items:stretch}
+  .app-shell.glass-ui:not(.gl-dock) .app-main .bbt.bw-on.bw-fh .pg.bbpg .bx>.pane,
+  .app-shell.glass-ui:not(.gl-dock) .bbt.bw-on.bw-fh .bx>.pane,
+  .app-shell.glass-ui:not(.gl-dock) .bbt.bw-on.bw-fh .bx>.pane.ch,
+  .app-shell.glass-ui:not(.gl-dock) .bbt.bw-on.bw-fh .bx>.bws-ctx.pane,
+  .app-shell.glass-ui:not(.gl-dock) .bbt.bw-on.bw-fh .bx>.lst.pane{margin-bottom:0;height:100%}
+}
+
+/* t1106 r3 (designer review of b392ec27): ≥1024 «open bracket» — the list/chat divider (.pane.lst::after, 2px navy, t1068) ran the
+   full height of the list column. In LIGHT the selected row (opaque white, z-index 2) hides it only beside itself, so the list
+   header + rows 1–3 above the selected row were boxed by that navy line on the chat side plus the selected row's top border.
+   Only the selected row should carry a frame → the full-height divider is collapsed (height 0). The selected row keeps its own
+   bracket (::before: top, bottom and outer-edge borders); the chat panel keeps its top, bottom and outer borders. Present since
+   t1068 (also on ebd67089), not introduced by t1106. Both themes, ≥1024 only. */
+@media (min-width:1024px){
+  .app-main .bbt.bw-on .pg.bbpg .bx:not(.np)>.pane.lst::after,
+  .bbt.bw-on .bx:not(.np)>.pane.lst::after{inset-block-end:auto;height:0}
+}
