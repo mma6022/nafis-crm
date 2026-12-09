@@ -19,7 +19,7 @@ const SHEETS = [
   'index.css', 'theme/nafis-theme.css', 'theme/tokens.css', 'theme/theme-switch.css',
   'features/bale-workspace/bale-workspace.css', 'features/consult-tags/consult-tags.css', 'features/bale-bot/bale-bot.css',
   'features/bale-bot/bale-contact.css', 'features/customer-bale/customer-bale.css', 'features/bale-fullheight/bale-fullheight.css',
-  'features/bale-bot/inbox-t1068.css', 'features/bale-bot/inbox-t1106-dark.css',
+  'features/bale-bot/inbox-t1068.css', 'features/bale-bot/inbox-t1106-dark.css', 'features/bale-bot/inbox-t1106-layout.css',
 ];
 // theme/dark.css only @imports the two dark sheets; inline them (an inline <style> cannot resolve @import)
 const DARKS = ['theme/dark-generated.css', 'theme/dark-manual.css'];
@@ -35,13 +35,19 @@ const html = (theme, darkFirst, withFix) => {
   const sheets = SHEETS.filter((s) => withFix || s !== FIX);
   const links = darkFirst ? [...DARKS.map(css), ...sheets.map(css)] : [...sheets.map(css), ...DARKS.map(css)];
   return `<!doctype html><html dir="rtl" lang="fa"${theme === 'dark' ? ' data-theme="dark" class="dark"' : ''}><head><meta charset="utf-8">${links.join('\n')}</head>
-<body><div class="app-main"><div class="bbt bw-on bw-fh bc-on" dir="rtl"><main class="pg bbpg"><div class="bx"><section class="pane lst"><ul class="cvl">
+<body><div class="app-shell glass-ui"><div class="app-main"><div class="bbt bw-on bw-fh bc-on" dir="rtl"><main class="pg bbpg"><div class="bx"><section class="pane lst"><ul class="cvl">
 ${row(1, '', 'مشتری نمونه ۱')}
 ${row(2, '', 'مشتری نمونه ۲', '<span class="chip mut">در انتظار شماره</span>')}
 ${row(3, ' un', 'مشتری نمونه ۳', '<span class="ct-root ct-row-chips"><span class="ct-tg" style="--tg-bg:#DCE6FB;--tg-fg:#1B3A8A;--tg-bd:#A9BEF0"><span class="tx">پیگیری</span></span></span>')}
 ${row(4, ' sel', 'مشتری نمونه ۴')}
 ${row(5, ' mu', 'مشتری نمونه ۵')}
-</ul></section></div></main></div></div></body></html>`;
+</ul></section><section class="pane ch"><div class="chh"><div class="t"><div class="nmr"><span class="nm">مشتری نمونه ۴</span></div></div>
+  <button type="button" class="bb-mub bb-mub-d" data-t="mub"><span class="mud"></span><span>علامت خوانده‌نشده</span></button></div>
+  <div class="bbots" data-t="bbots"><b>۳ ربات:</b><span class="chip on">پاسخ از: ربات نمونه ۱</span><span class="chip">ربات نمونه ۲</span></div>
+  <div class="bb-l2"><button type="button" class="bb-bchip" data-t="bchip">۳ ربات</button></div>
+  <div class="th"><div class="bsrc" data-t="bsrc"><span>ربات نمونه ۱</span></div></div>
+  <div class="bb-xrow" data-t="xrow"><button type="button" class="bb-extra-t" data-t="extra">برچسب‌ها و مدارک مشتری</button></div>
+</section><aside class="bws-ctx pane"></aside></div></main></div></div></div></body></html>`;
 };
 
 let pass = 0, fail = 0;
@@ -90,6 +96,26 @@ for (const theme of ['dark', 'light']) for (const darkFirst of [true, false]) fo
   // hover on the read row
   await page.hover('[data-testid="bb-row-1"]');
   base.rows['1'].hoverBg = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="bb-row-1"]')).backgroundColor);
+  base.extra = await page.evaluate(() => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
+    const px = (c, under) => { cx.clearRect(0, 0, 1, 1); if (under) { cx.fillStyle = `rgb(${under.join(',')})`; cx.fillRect(0, 0, 1, 1); } cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2]]; };
+    const lum = (rgb) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]); };
+    const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const bodyBg = px(getComputedStyle(document.body).backgroundColor);
+    const out = {};
+    for (const k of ['mub', 'bbots', 'bchip', 'bsrc', 'xrow', 'extra']) {
+      const e = document.querySelector(`[data-t="${k}"]`); const cs = getComputedStyle(e);
+      let under = bodyBg; for (let a = e.parentElement; a; a = a.parentElement) { const b = getComputedStyle(a).backgroundColor; if (!/rgba\(0, 0, 0, 0\)|transparent/.test(b)) { under = px(b, under); } }
+      const bg = px(cs.backgroundColor, under);
+      out[k] = { bg: cs.backgroundColor, color: cs.color, border: cs.borderTopColor, cr: +cr(px(cs.color, bg), bg).toFixed(2) };
+      if (k === 'bbots') { const on = e.querySelector('.chip.on'); const o = getComputedStyle(on); const ob = px(o.backgroundColor, bg); out.botOn = { bg: o.backgroundColor, color: o.color, cr: +cr(px(o.color, ob), ob).toFixed(2) };
+        const ch = e.querySelector('.chip:not(.on)'); const c2 = getComputedStyle(ch); const cb = px(c2.backgroundColor, bg); out.botChip = { bg: c2.backgroundColor, color: c2.color, cr: +cr(px(c2.color, cb), cb).toFixed(2) }; }
+    }
+    const lay = {};
+    for (const [k, sel] of Object.entries({ list: '.bx>.pane.lst', chat: '.bx>.pane.ch', ctx: '.bx>.bws-ctx' })) { const e = document.querySelector(sel); lay[k] = e ? getComputedStyle(e).marginBottom : null; }
+    out.layout = lay;
+    return out;
+  });
   results[`${theme}|dark${darkFirst ? 'First' : 'Last'}|${withFix ? 'fix' : 'nofix'}`] = base;
   await page.close();
 }
@@ -127,5 +153,24 @@ for (const order of ['darkFirst', 'darkLast']) {
 const L = results['light|darkLast|fix'].rows;
 ok(norm(L['1'].bg) === 'rgb(255,255,255)' && norm(L['4'].bg) === 'rgb(255,255,255)', `light read/selected rows stay white (${L['1'].bg}, ${L['4'].bg})`);
 ok(norm(L['5'].bg) === 'rgb(253,228,228)', `light marked-unread stays #FDE4E4 (${L['5'].bg})`);
+console.log('\n== r2: leftover t1068 surfaces (header button, merged-bots banner, «۳ ربات» chip, source label, mobile tags/docs row)');
+const isLight = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return false; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); const a = p.length > 3 ? p[3] : 1; return a > 0.5 && (0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]) > 180; };
+for (const order of ['darkFirst', 'darkLast']) {
+  const X = results[`dark|${order}|fix`].extra;
+  for (const k of ['mub', 'bbots', 'bchip', 'bsrc', 'xrow', 'extra', 'botChip', 'botOn']) {
+    ok(!isLight(X[k].bg), `dark ${k} background not light: ${X[k].bg}`);
+    ok(X[k].cr >= 4.5, `dark ${k} text contrast ${X[k].cr}:1`);
+  }
+}
+console.log('\n== r2: light theme unchanged for those surfaces');
+for (const order of ['darkFirst', 'darkLast']) {
+  const strip = (x) => { const { layout, ...rest } = x; return JSON.stringify(rest); };
+  ok(strip(results[`light|${order}|fix`].extra) === strip(results[`light|${order}|nofix`].extra), `light header/banner surfaces identical (${order})`);
+}
+console.log('\n== r2: desktop ≥1024 glass shell — list / chat / info columns have no dock-clearance margin (both themes)');
+for (const theme of ['dark', 'light']) {
+  const L = results[`${theme}|darkLast|fix`].extra.layout;
+  for (const k of ['list', 'chat', 'ctx']) ok(L[k] === '0px', `${theme} ${k} column margin-bottom ${L[k]} = 0px`);
+}
 console.log(`\nt1106 fixture: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -67,3 +67,26 @@ html[data-theme="dark"] .bbt.bw-fh .cvl .cv-r .ub,
 html[data-theme="dark"] .bbt.bw-fh .cvl .cv-r.un .ub,
 html[data-theme="dark"] .bbt.bw-fh .cvl .cv-r.sel .ub{box-shadow:0 0 0 2px #1c2232!important}
 html[data-theme="dark"] .bbt .cvl .cv-r .mud{box-shadow:0 0 0 2px #1c2232}
+
+/* ═══════════ t1106 r2 (Armita approved the rows; follow-up): leftover light surfaces from inbox-t1068.css on this page, DARK only ═══════════ */
+/* chat header «علامت خوانده‌نشده» button (was #EFF6FF / #1E40AF, hover #DBEAFE) */
+html[data-theme="dark"] .bbt .bb-mub{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12);color:#E8ECF8}
+html[data-theme="dark"] .bbt .bb-mub:hover{background:rgba(255,255,255,.10)}
+html[data-theme="dark"] .bbt .bb-mub .mud{background:#6E9AF0}
+/* merged-bots banner (was #F8FAFF) and its chips (was #EEF2FF / #3730A3); the «پاسخ از» chip = active → gold accent */
+html[data-theme="dark"] .bbt .bbots{background:rgba(255,255,255,.03);border-bottom-color:rgba(255,255,255,.08);color:#A9B3D1}
+html[data-theme="dark"] .bbt .bbots>.i,
+html[data-theme="dark"] .bbt .bbots b{color:#E8ECF8}
+html[data-theme="dark"] .bbt .bbots .chip,
+html[data-theme="dark"] .bbt .bb-bpop .chip{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#E8ECF8}
+html[data-theme="dark"] .bbt .bbots .chip.on,
+html[data-theme="dark"] .bbt .bb-bpop .chip.on{background:rgba(212,175,55,.14);border-color:rgba(212,175,55,.45);color:#F2D27A}
+/* «۳ ربات» chip (phone header) and message source label (was #EEF2FF / #3730A3) */
+html[data-theme="dark"] .bbt .bb-bchip,
+html[data-theme="dark"] .bbt .th .bsrc{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#E8ECF8}
+html[data-theme="dark"] .bbt .bb-bchip[aria-expanded=true]{background:rgba(212,175,55,.14);border-color:rgba(212,175,55,.45);color:#F2D27A}
+/* phone «برچسب‌ها و مدارک مشتری» row (was #fff) */
+html[data-theme="dark"] .bbt .bb-xrow,
+html[data-theme="dark"] .bbt .bb-extra-t{background:rgba(255,255,255,.03);color:#A9B3D1;border-bottom-color:rgba(255,255,255,.08)}
+/* sweep: row-menu icon (was #2563EB) */
+html[data-theme="dark"] .bbt .cvl .cv-rm .i{color:#A9B5FF}
