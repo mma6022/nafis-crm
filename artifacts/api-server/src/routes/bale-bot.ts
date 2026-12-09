@@ -291,6 +291,7 @@ function botView(b: ReturnType<typeof botOfUser>) {
 
 import { sabOn, sabQuickMessages } from "../lib/sales-admin-bale";
 import { baleShItemById, baleShOn, baleShReady, baleShSetType, QrError, qrOn, QR_HOLD_MS } from "../lib/bale-sh-messages";
+import { baleChatEmojiOn } from "../lib/bale-chat-emoji"; // t1138
 import { shRender } from "../lib/social-hub";
 import { attachCustomerBotToChat, customerBotFlagsPayload, registerCustomerBaleRoutes } from "./customer-bale";
 import { lockDownOn, cbFilingView, cbHandoffOwnerId } from "../lib/customer-bale";
@@ -321,7 +322,7 @@ export function createBaleBotRouter(): IRouter {
       const v = bbView(u)!;
       const extra = bvaOwnerUserIds(u);
       const unread = bbUnreadEntries(u); // t1068: same source as the list counter (entries, marks included)
-      return { enabled: true, view: v, canManage: bbCanManage(u), name: nameOf(u), bot: botView(botOfUser(u.id)), unread, limits: BB_LIMITS, contactFeature: bcFlagOn(), customerBot: customerBotFlagsPayload(), signReminder: srFlagOn(), ...(bwsOn() ? { workspace: true } : {}), ...(bdtOn() ? { docTagging: true } : {}), ...(qrOn() ? { quickReplies: true } : {}), ...(extra.length ? { viewAs: extra } : {}) };
+      return { enabled: true, view: v, canManage: bbCanManage(u), name: nameOf(u), bot: botView(botOfUser(u.id)), unread, limits: BB_LIMITS, contactFeature: bcFlagOn(), customerBot: customerBotFlagsPayload(), signReminder: srFlagOn(), ...(bwsOn() ? { workspace: true } : {}), ...(bdtOn() ? { docTagging: true } : {}), ...(qrOn() ? { quickReplies: true } : {}), ...(baleChatEmojiOn() ? { chatEmoji: true } : {}), ...(extra.length ? { viewAs: extra } : {}) };
     }));
   });
 

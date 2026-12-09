@@ -29,6 +29,8 @@ import { QrBar } from '@/features/quick-replies/ChatReady';
 import { StarMark } from '@/features/bale-workspace/Stars';
 import '@/features/bale-workspace/bale-workspace.css';
 import { setBwsDockHint } from '@/features/bale-workspace/dock-hint';
+import { EmojiButton, EmojiPanel, useBaleEmoji } from './emoji/EmojiPicker'; // t1138 flag.bale_chat_emoji_v1
+import { graphemeCount } from './emoji/emoji-model';
 // t984 «گفتگوهای بله تمام‌قد» v1.1 (flag.bale_fullheight_v1, OFF by default): every use below is gated by bw.fh, so OFF renders exactly as before.
 import { WalletModal, HeadMenu } from '@/features/bale-fullheight/Wallet';
 import { ExpertDropdown, ChipRow, StatusChip, StarChip, FhRowLabels } from '@/features/bale-fullheight/ListHead';
@@ -202,7 +204,7 @@ function Inbox({ me }: { me: BbMe }) {
   };
   const askContact = async () => { if (!chat) return; try { await bbFetch(`/bale-bot/chats/${chat.id}/request-contact`, { body: {} }); toast('درخواست شماره فرستاده شد'); refresh(); } catch (e) { err(e); } };
 
-  return <BwInboxCtx.Provider value={bw}><div className={`bbt${toastOn ? " has-toast" : ""}${me.contactFeature ? " bc-on" : ""}${me.customerBot?.any ? " cb-on" : ""}${me.quickReplies ? " qr11" : ""}${ws ? ` bw-on bw-t-${sel != null && chat ? bwTab : 'chat'}` : ""}${fh ? ' bw-fh' : ''}`} dir="rtl" data-testid="bale-bot-inbox">
+  return <BwInboxCtx.Provider value={bw}><div className={`bbt${toastOn ? " has-toast" : ""}${me.contactFeature ? " bc-on" : ""}${me.customerBot?.any ? " cb-on" : ""}${me.quickReplies ? " qr11" : ""}${me.chatEmoji ? " bce-on" : ""}${ws ? ` bw-on bw-t-${sel != null && chat ? bwTab : 'chat'}` : ""}${fh ? ' bw-fh' : ''}`} dir="rtl" data-testid="bale-bot-inbox">
     {/* the floating «گزارش خطا» launcher sat on the bubbles of an open chat on phones; the top-bar bug icon stays */}
     <style>{'@media (max-width:1023px){body:has(.bbt .pg.chv) .diag-floating{display:none!important}}'}</style>
     <main className={`pg bbpg${mob === 'chat' ? ' chv' : ''}`}>
@@ -608,6 +610,13 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
   const pick = useRef<HTMLInputElement>(null); const kindRef = useRef('document');
   const taRef = useRef<HTMLTextAreaElement>(null);
   const bw = useBw();
+  // t1138: emoji picker (flag.bale_chat_emoji_v1). Hooks run before the early returns below.
+  const emojiOn = !!me.chatEmoji;
+  const em = useBaleEmoji(taRef, text, setText);
+  const emojiBtnRef = useRef<HTMLButtonElement>(null);
+  const caretProps = { onSelect: em.rememberCaret, onFocus: () => { em.rememberCaret(); em.onFieldFocus(); }, onKeyUp: em.rememberCaret, onClick: em.rememberCaret };
+  const closeEmoji = em.close;
+  useEffect(() => { closeEmoji(); }, [chat.id, closeEmoji]);
   const growComposer = () => {
     const el = taRef.current; if (!el) return;
     el.style.height = 'auto';
@@ -635,7 +644,7 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
       <div className="row crowbar"><button className="ib" type="button" aria-label="پیوست" disabled><I n="clip" /></button><button className="ib" type="button" aria-label="پاسخ‌های آماده" disabled><I n="note" /></button><span className="sp" /><button className="snd" type="button" aria-label="ارسال" aria-disabled="true"><I n="send" /></button></div></div>
     : <div className="cz"><div className="row"><button className="ib" type="button" aria-label="پیوست" disabled><I n="clip" /></button><button className="ib" type="button" aria-label="پاسخ‌های آماده" disabled><I n="note" /></button>
     <textarea className="ta3" rows={1} aria-label={`پیام به ${chat.name}`} placeholder="پیام بنویسید" disabled /><button className="snd" type="button" aria-label="ارسال" aria-disabled="true"><I n="send" /></button></div></div>;
-  const n = [...text].length;
+  const n = emojiOn ? graphemeCount(text) : [...text].length; // t1138: each emoji = one character (flag ON only)
   const limit = file ? (file.kind === 'photo' ? L.photoBytes : L.fileBytes) : 0;
   const tooBig = !!file && file.f.size > limit;
   const canSend = !busy && !tooBig && (file ? true : text.trim().length > 0 && n <= L.textMax);
@@ -699,14 +708,15 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
   const row = rec ? <><button className="ib" type="button" aria-label="لغو ضبط" onClick={() => stopRec(false)}><I n="trash" /></button><div className="rec" role="status" aria-label="در حال ضبط پیام صوتی"><span className="dot" /><b>{bbDur(recS)}</b><span className="wv" aria-hidden="true">{WV.map((v, i) => <i key={i} style={{ height: v }} className="on" />)}</span></div>
     <button className="snd" type="button" aria-label="پایان ضبط" onClick={() => stopRec(true)}><I n="check" /></button></>
     : <>{bw.on ? <ToolsButton open={bw.tray} onClick={() => { setPop(null); bw.setTray(!bw.tray); }} /> : null}<button className="ib" type="button" aria-label="پیوست" aria-expanded={pop === 'attach'} onClick={() => setPop(pop === 'attach' ? null : 'attach')} disabled={!!edit}><I n="clip" /></button>
+      {emojiOn ? <EmojiButton open={em.open} onToggle={em.toggle} btnRef={emojiBtnRef} /> : null}
       <button className="ib" type="button" aria-label="پاسخ‌های آماده" aria-expanded={pop === 'canned'} onClick={() => setPop(pop === 'canned' ? null : 'canned')}><I n="note" /></button>
       {bw.on ? <span className="sp" /> : null}
-      {bw.on ? null : <textarea className={`ta3${n > 600 ? ' lng' : ''}`} rows={1} aria-label={`پیام به ${chat.name}`} placeholder={file ? 'توضیح (اختیاری)' : 'پیام بنویسید'} value={text} onChange={(e) => setText(e.target.value)}
-        onKeyDown={onComposerKey} data-enter-send="1" />}
+      {bw.on ? null : <textarea ref={taRef} className={`ta3${n > 600 ? ' lng' : ''}`} rows={1} aria-label={`پیام به ${chat.name}`} placeholder={file ? 'توضیح (اختیاری)' : 'پیام بنویسید'} value={text} onChange={(e) => setText(e.target.value)}
+        onKeyDown={onComposerKey} {...(emojiOn ? caretProps : {})} data-enter-send="1" />}
       {!n && !file && !edit && typeof MediaRecorder !== 'undefined' ? <button className="ib" type="button" aria-label="ضبط پیام صوتی" onClick={startRec}><I n="mic" /></button> : null}
       <button className="snd" type="button" aria-label={edit ? 'ذخیره‌ی ویرایش' : 'ارسال'} aria-disabled={!canSend} onClick={send}><I n={edit ? 'check' : 'send'} /></button></>;
   const ta = <textarea ref={taRef} className={`ta3${n > 600 ? ' lng' : ''}`} rows={1} aria-label={`پیام به ${chat.name}`} placeholder={file ? 'توضیح (اختیاری)' : 'پیام بنویسید'} value={text} onChange={(e) => setText(e.target.value)}
-        onInput={growComposer} onKeyDown={onComposerKey} data-enter-send="1" data-testid="bws-composer" />;
+        onInput={growComposer} onKeyDown={onComposerKey} {...(emojiOn ? caretProps : {})} data-enter-send="1" data-testid="bws-composer" />;
   return <div className="cz">{top}{!bw.on && !top && !rec && !edit && !file ? (me.quickReplies ? <QrBar chat={chat} me={me} refresh={refresh} /> : <QuickBar chatId={chat.id} toast={toast} err={err} refresh={refresh} />) : null}
     {bw.on && !rec ? ta : null}
     <div className={bw.on ? 'row crowbar' : 'row'}>{row}</div>
@@ -714,6 +724,7 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
     {rec ? <p className="recm"><b>{fd((recB / 1048576).toFixed(1)).replace('.', '٫')} از {fa(L.voiceBytes / 1048576)} مگابایت</b>؛ اگر بیشتر شود، به‌صورت فایل صوتی فرستاده می‌شود.</p>
       : n >= warn ? <p className="cnt" role="status">{fd(n)} از {fd(L.textMax)} نویسه</p>
       : me.view === 'all' ? <p className="czh"><I n="lock" />مشتری پیام را از {chat.bots?.find((b) => b.id === chat.id)?.label ?? `ربات ${chat.expert.name}`} می‌بیند<span className="czh-x">؛ برچسب نام شما فقط در CRM است.</span></p> : null}
+      {emojiOn ? <EmojiPanel open={em.open} mobile={em.mobile} recent={em.recent} onPick={em.pick} onClose={em.close} btnRef={emojiBtnRef} /> : null}
   </div>;
 }
 
