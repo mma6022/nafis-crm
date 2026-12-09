@@ -51,7 +51,7 @@ const money = (v: unknown) => (v == null || v === "" ? "" : /^\d+$/.test(String(
 const LOAN_TYPE_FA: Record<string, string> = { score: "وام امتیازی (نقدی)", goods: "وام خرید کالا", cash: "نقدی", cash_and_goods: "نقدی و خرید کالا", credit: "اعتباری" };
 /** Catalog document names are shown without a hyphen separator: «شناسنامه - صفحه اول» → «شناسنامه، صفحه‌ی اول». Display only; document_catalog rows are not changed. */
 export function docDisplayName(name: string): string {
-  return String(name ?? "").replace(/\s+-\s+/g, "، ").replace(/صفحه (اول|دوم|سوم|چهارم)/g, "صفحه‌ی $1");
+  return faDigits(String(name ?? "").replace(/\s+-\s+/g, "، ").replace(/صفحه (اول|دوم|سوم|چهارم)/g, "صفحه‌ی $1")); // r3: + Persian digits
 }
 
 function optLabel(fieldKeys: string[], value: unknown, fallback: Record<string, string> = {}): string {

@@ -131,9 +131,27 @@ try {
   assert.deepEqual(dc.missingRequiredCatalogDocs(a1, "primary_contract_pending_signature", "draft"), []);
   ok("catalog flag OFF → no gate; backward moves never gated");
 
+  // 7. (r3) the plan's selection is readable by a non-admin who can open the plans page, without edit rights
+  const canView = (u) => getAuthUserById(u).permissions.includes("loan_plans.view");
+  const viewer = [e1, e2, reg].find(canView); // (sales_manager acts as admin, so it is not a non-admin example)
+  assert.ok(viewer, "some non-admin role can view plans");
+  r = await call(viewer, "GET", `/document-catalog/plans/${planSel}`);
+  assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.items.length, 4, "the same 4 rows the gate uses");
+  assert.equal(r.body.canEdit, false, "read does not grant edit");
+  assert.ok(r.body.types.some((t) => t.key === "national_card_front"), "names come with the read");
+  assert.equal(JSON.stringify(r.body.items.map((i) => [i.party, i.key, i.required]).sort()), JSON.stringify(docs.map((i) => [i.party, i.key, i.required]).sort()), "read-only list === what the gate demands (selection table)");
+  r = await call(viewer, "PUT", `/document-catalog/plans/${planSel}`, { items: docs.slice(0, 1) });
+  assert.ok([401, 403].includes(r.status), `non-admin cannot write the selection (${r.status})`);
+  assert.equal(dc.planRequirements(planSel).length, 4, "selection untouched");
+  const noView = [e1, e2, e3, reg].find((u) => !canView(u));
+  if (noView) { r = await call(noView, "GET", `/document-catalog/plans/${planSel}`); assert.equal(r.status, 403, "a role without loan_plans.view cannot read it"); }
+  ok("read API: loan_plans.view is enough for the read-only list; no edit rights; PUT refused");
+
   // 6. display names / labels
   assert.equal(news.docDisplayName("شناسنامه - صفحه اول"), "شناسنامه، صفحه‌ی اول");
   ok("doc display name without hyphen");
+  assert.equal(news.docDisplayName("گردش حساب 3 ماهه"), "گردش حساب ۳ ماهه"); assert.equal(news.docDisplayName("گردش حساب 6 ماهه"), "گردش حساب ۶ ماهه");
+  ok("doc display name: Persian digits");
   console.log(`\nt1113 r2 gate fixture: ${pass} groups passed`);
 } finally { server.close(); }
 process.exit(0);

@@ -449,7 +449,7 @@ export function FileDetailV1(p: Props) {
     <summary><ChevronDown {...I} />جزئیات و کارهای بیشتر این مرحله</summary>{lgx ? <div className="lgb">{p.legacy}</div> : null}</details>;
 
   let body: ReactNode = null;
-  if (tab === 'ov' || tab === 'chat') body = <>{nxa}<CatalogAdvanceGate appId={appId} /><div className="g2">{amount}{hasDocs ? docsSummary : null}{contractSummary}{historySummary}</div>{legacyBlock}</>;
+  if (tab === 'ov' || tab === 'chat') body = <>{nxa}<CatalogAdvanceGate appId={appId} onOpenDocs={() => go('docs')} planId={app.planId} /><div className="g2">{amount}{hasDocs ? docsSummary : null}{contractSummary}{historySummary}</div>{legacyBlock}</>;
   if (tab === 'docs') body = docsTab;
   if (tab === 'contract') body = <>{contractTab}{legacyBlock}</>;
   if (tab === 'hist') body = historyTab;

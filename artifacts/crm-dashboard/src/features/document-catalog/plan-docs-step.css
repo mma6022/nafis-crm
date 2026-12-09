@@ -54,3 +54,35 @@ html[data-theme="dark"] .pds-legacy{background:rgba(212,175,55,.1)}
 html[data-theme="dark"] .pds-seg button{background:transparent;color:rgba(255,255,255,.6)}
 html[data-theme="dark"] .pds-seg button.is-on.s-req{background:rgba(212,175,55,.18);color:#F2D27A;box-shadow:inset 0 0 0 1px rgba(212,175,55,.45)}
 html[data-theme="dark"] .pds-seg button.is-on.s-opt{background:rgba(212,175,55,.18);color:#F2D27A;box-shadow:inset 0 0 0 1px rgba(212,175,55,.45)}
+
+/* t1113 r3 — plan wizard shell. (1) The backdrop stacks exactly like the plan-news popup (z 5000, same tint + blur) so it covers the sidebar.
+   (2) Flex column: header + progress fixed, .pc-scroll is the only scroller (overflow:auto; min-height:0), footer pinned — nothing can overflow under «بعدی». */
+html body .modal-backdrop:has(.modal-plan-wizard){z-index:5000;background:rgba(11,20,80,.46);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.modal.modal-plan-wizard{display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.modal.modal-plan-wizard>.modal-head{flex:none}
+.modal.modal-plan-wizard .pc-wizard{flex:1 1 auto;min-height:0}
+.modal.modal-plan-wizard .pc-wizard>*{flex:none}
+.modal.modal-plan-wizard .pc-wizard>.pc-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-bottom:6px}
+.modal.modal-plan-wizard .pc-wizard>.pc-footer{flex:none;position:static;margin-top:0;padding-bottom:2px}
+.pc-scroll>.pc-body{min-height:0}
+
+/* t1113 r3 — «گزارش خطا» in the wizard header: icon-only 44×44 below 600px (aria-label + title come from the button itself). */
+@media (max-width:599px){
+  .modal-plan-wizard .modal-head .diag-inline{width:44px;height:44px;min-width:44px;min-height:44px;padding:0;margin:0;font-size:0;gap:0;overflow:hidden;display:grid;place-items:center;white-space:nowrap}
+  .modal-plan-wizard .modal-head .diag-inline svg{width:18px;height:18px}
+}
+
+/* t1113 r3 — expert (read-only) view of the plan's catalog documents */
+.pds-ro{display:flex;flex-direction:column;gap:14px}
+.pds-ro-party h5{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:13px;color:var(--pds-ink)}
+.pds-ro-party h5 span{font-size:11px;font-weight:700;color:var(--pds-mut);background:var(--pds-soft);border-radius:99px;padding:0 8px}
+.pds-ro-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pds-ro-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;padding:8px 12px;border:1px solid var(--pds-line);border-radius:12px;background:var(--pds-card)}
+.pds-ro-list li b{font-size:13px;line-height:1.5;color:var(--pds-ink);overflow-wrap:anywhere}
+.pds-ro-list li small{display:block;font-size:11.5px;color:var(--pds-mut);font-weight:400}
+.pds-ro-tag{flex:none;font-size:11.5px;font-weight:700;border-radius:99px;padding:2px 10px;background:var(--pds-ink);color:#fff}
+.pds-ro-tag.o{background:rgba(212,167,44,.22);color:#6b4e00}
+.pds-ro-empty{margin:0;font-size:12.5px;color:var(--pds-mut)}
+html[data-theme="dark"] .pds-ro-tag{background:rgba(212,175,55,.18);color:#F2D27A;box-shadow:inset 0 0 0 1px rgba(212,175,55,.45)}
+html[data-theme="dark"] .pds-ro-tag.o{background:transparent;color:rgba(255,255,255,.6);box-shadow:inset 0 0 0 1px rgba(255,255,255,.2)}
+@media (max-width:640px){.pds-ro-list{grid-template-columns:1fr}}

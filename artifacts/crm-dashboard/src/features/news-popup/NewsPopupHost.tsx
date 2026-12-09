@@ -7,6 +7,14 @@ import { errText } from '@/lib/goods-api';
 import { ackNews, fetchPending, lineDiff, NEWS_PENDING, type NewsItem, type PnChange } from './api';
 import './news-popup.css';
 
+/* r3: was the last input a key press? Programmatic focus after a tap would otherwise light the :focus-visible ring on «متوجه شدم». */
+let kbd = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', (e) => { if (e.key === 'Tab' || e.key === 'Enter' || e.key.startsWith('Arrow')) kbd = true; }, true);
+  window.addEventListener('pointerdown', () => { kbd = false; }, true);
+  window.addEventListener('touchstart', () => { kbd = false; }, true);
+}
+
 const fa = (n: number | string) => String(n).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]);
 const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat('fa-IR-u-ca-persian', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }).format(d); };
 
@@ -39,9 +47,19 @@ export function NewsPopupHost() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false); // r3: content continues below the fold → fade above the footer
   const cur = items[0];
   const curKey = cur?.key;
-  useEffect(() => { setErr(null); if (curKey) requestAnimationFrame(() => btn.current?.focus()); }, [curKey]);
+  useEffect(() => { setErr(null); if (curKey) requestAnimationFrame(() => (kbd ? btn.current : card.current)?.focus({ preventScroll: true })); }, [curKey]);
+  useEffect(() => {
+    const el = main.current; if (!el) return;
+    const upd = () => setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 6);
+    upd(); el.addEventListener('scroll', upd, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(upd) : null; ro?.observe(el);
+    return () => { el.removeEventListener('scroll', upd); ro?.disconnect(); };
+  }, [curKey]);
   useEffect(() => { if (!cur) setDone(0); }, [cur]);
   if (!cur) return null;
   const total = done + items.length;
@@ -58,14 +76,14 @@ export function NewsPopupHost() {
   const badge = isAnn ? 'اعلام عمومی' : 'خبر فوری';
   const headline = cur.type === 'plan_new' ? `طرح جدید: ${cur.title}` : cur.type === 'plan_edit' ? `ویرایش طرح: ${cur.title}` : cur.title;
   return <div className="nws-x" role="presentation" data-testid="news-popup-overlay">
-    <div className={`nws-card ${isAnn ? 'is-ann' : 'is-plan'}`} role="alertdialog" aria-modal="true" aria-labelledby="nws-h" data-testid={`news-popup-${cur.type}`} dir="rtl">
+    <div ref={card} tabIndex={-1} className={`nws-card ${isAnn ? 'is-ann' : 'is-plan'}`} role="alertdialog" aria-modal="true" aria-labelledby="nws-h" data-testid={`news-popup-${cur.type}`} dir="rtl">
       <header className="nws-hd">
         <span className="nws-badge">{isAnn ? <Megaphone size={16} /> : <Siren size={16} />}{badge}</span>
         {total > 1 ? <span className="nws-step" data-testid="news-stepper" aria-label={`خبر ${fa(done + 1)} از ${fa(total)}`}>
           <span className="nws-dots" aria-hidden="true">{Array.from({ length: Math.min(total, 8) }).map((_, i) => <i key={i} className={i < done ? 'ok' : i === done ? 'cur' : ''} />)}</span>
           {fa(done + 1)} از {fa(total)}</span> : null}
       </header>
-      <div className="nws-main">
+      <div className="nws-main" ref={main}>
         <h2 id="nws-h">{headline}</h2>
         <p className="nws-meta">{cur.type === 'plan_new' ? 'یک طرح تسهیلاتی تازه تعریف شد' : cur.type === 'plan_edit' ? 'این طرح ویرایش شد؛ تغییرات را با دقت بخوانید' : cur.type === 'announcement' && cur.fromName ? `از طرف ${cur.fromName}` : ''}{when(cur.createdAt) ? ` · ${when(cur.createdAt)}` : ''}</p>
         {cur.type === 'plan_new' ? <>
@@ -77,7 +95,7 @@ export function NewsPopupHost() {
         {cur.type === 'plan_edit' ? <div className="nws-chgs">{cur.changes.map((c) => <Change key={c.key} c={c} />)}</div> : null}
         {cur.type === 'announcement' ? <div className="nws-txt nws-body" data-testid="news-announcement-body">{cur.body}</div> : null}
       </div>
-      <footer className="nws-ft">
+      <footer className={`nws-ft${more ? ' has-more' : ''}`} data-more={more ? '1' : '0'}>
         {err ? <div className="nws-err" role="alert">{err}</div> : null}
         <button ref={btn} type="button" className="nws-ok" disabled={busy} onClick={() => void ack()} data-testid="button-news-ack">{busy ? 'در حال ثبت…' : 'متوجه شدم'}</button>
       </footer>

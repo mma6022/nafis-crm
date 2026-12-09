@@ -759,7 +759,7 @@ export default function LoanApplicationDetail() {
                 ))}
               />
               <CatalogChecklist appId={appId} party="borrower" />
-              <CatalogAdvanceGate appId={appId} docsTab="documents" />
+              <CatalogAdvanceGate appId={appId} docsTab="documents" planId={app.planId} />
             </>
           )}
 

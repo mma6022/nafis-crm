@@ -113,3 +113,12 @@ html[data-theme="dark"] .ann-rec .y{color:#6ee7b7}html[data-theme="dark"] .ann-r
 
 /* t1113 r2 — «متوجه شدم»: filled gold, navy text, full width, in BOTH themes (the dark theme's generic `button` rule cleared the fill). */
 .nws-ok,html[data-theme="dark"] .nws-ok,html[data-theme="dark"] button.nws-ok{width:100%;min-width:0;background:#d4a72c;background-color:#d4a72c;color:#0B1450;border:0}
+
+/* t1113 r3 — (a) navy focus ring only for keyboard focus (:focus-visible), never when the popup opens from a tap;
+   (b) a 24px fade above the footer while there is more content below, so a half-hidden heading reads as «scroll for more». */
+.nws-card:focus,.nws-card:focus-visible{outline:none}
+.nws-ok:focus:not(:focus-visible){outline:none}
+.nws-ft{position:relative}
+.nws-ft::before{content:"";position:absolute;inset-inline:0;top:-24px;height:24px;pointer-events:none;opacity:0;transition:opacity .15s;background:linear-gradient(0deg,rgba(255,255,255,.96),rgba(255,255,255,0))}
+.nws-ft.has-more::before{opacity:1}
+html[data-theme="dark"] .nws-ft::before{background:linear-gradient(0deg,rgba(18,26,58,.96),rgba(18,26,58,0))}

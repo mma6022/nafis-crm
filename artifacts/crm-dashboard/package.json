@@ -57,7 +57,8 @@
     "test:t1032-portal-font": "node --experimental-strip-types scripts/t1032-portal-font-fixture.mjs",
     "test:t1036-contact-sync-eta": "node --experimental-strip-types scripts/t1036-contact-sync-eta-fixture.mjs",
     "test:t1038-no-dnd": "node --experimental-strip-types scripts/t1038-no-dnd-fixture.mjs",
-    "test:t1113-r2-ui": "node --experimental-strip-types scripts/t1113-r2-ui-fixture.mjs"
+    "test:t1113-r2-ui": "node --experimental-strip-types scripts/t1113-r2-ui-fixture.mjs",
+    "test:t1113-r3-ui": "node --experimental-strip-types scripts/t1113-r3-ui-fixture.mjs"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",

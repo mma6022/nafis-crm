@@ -250,5 +250,5 @@ export function DiagnosticsButton() {
 export function DiagnosticsInlineButton({ className = '' }: { className?: string }) {
   const d = useDiagnostics();
   if (!d) return null;
-  return <button type="button" className={`diag-inline ${className}`} onClick={d.open} data-testid="button-diagnostics-inline"><Bug size={14} /> گزارش خطا</button>;
+  return <button type="button" className={`diag-inline ${className}`} onClick={d.open} aria-label="گزارش خطا" title="گزارش خطا" data-testid="button-diagnostics-inline"><Bug size={14} /> گزارش خطا</button>;
 }

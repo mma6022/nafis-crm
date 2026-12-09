@@ -1,5 +1,7 @@
 /* t1113 r2 — one shared amount formatter: Persian digits + U+066C ARABIC THOUSANDS SEPARATOR (never the Latin comma). */
 const faDigits = (value: number | string) => String(value).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+/** t1113 r3 — shared display helper: every Latin digit in any label becomes a Persian digit («گردش حساب 3 ماهه» → «گردش حساب ۳ ماهه»). Display only. */
+export const faText = (value: string | number | null | undefined): string => (value == null ? '' : faDigits(value));
 
 export const FA_THOUSANDS = '\u066C';
 

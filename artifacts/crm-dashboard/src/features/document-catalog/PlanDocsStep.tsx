@@ -3,6 +3,7 @@
    Old plans' hardcoded keys that have no catalog twin are shown as «قدیمی» chips (removable on purpose, never dropped silently). */
 import { useState } from 'react';
 import { docDisplayName } from '@/lib/doc-display-name';
+import { faText } from '@/lib/fa-amount';
 import { Check, FileText, Image as ImageIcon, IdCard, Keyboard, Paperclip, X } from 'lucide-react';
 import { faNum, kindLabel, type DcKind, type DcType } from './api';
 import type { Need, Party, PlanSel } from './plan-docs-map';
@@ -53,7 +54,23 @@ export function PlanDocsStep({ types, sel, onSel, legacy, legacyLabel, onDropLeg
     {legacy.length ? <section className="pds-group pds-legacy" aria-label="مدارک قدیمی" data-testid="pds-legacy">
       <h5>مدارک قدیمی این طرح<span>{faNum(legacy.length)}</span></h5>
       <p className="pds-hint">این موارد در «تعریف مدارک» نیستند ولی روی این طرح ثبت شده‌اند و تا وقتی خودتان حذف نکنید نگه داشته می‌شوند.</p>
-      <div className="pds-chips">{legacy.map((k) => <span className="pds-chip" key={k} data-testid={`pds-legacy-${k}`}>{legacyLabel(k)}<button type="button" onClick={() => onDropLegacy(k)} aria-label={`حذف ${legacyLabel(k)}`}><X size={12} /></button></span>)}</div>
+      <div className="pds-chips">{legacy.map((k) => <span className="pds-chip" key={k} data-testid={`pds-legacy-${k}`}>{faText(legacyLabel(k))}<button type="button" onClick={() => onDropLegacy(k)} aria-label={`حذف ${faText(legacyLabel(k))}`}><X size={12} /></button></span>)}</div>
     </section> : null}
+  </div>;
+}
+
+/** t1113 r3 — what an expert sees: exactly the plan's catalog selection (loan_plan_document_requirements), per party, read-only,
+    each with «الزامی» / «اختیاری». No toggles — it is the same list the loan-file gate demands. */
+export function PlanDocsReadOnly({ items, types }: { items: ReadonlyArray<{ party: Party; key: string; required: boolean }>; types: DcType[] }) {
+  const names = new Map(types.map((t) => [t.key, t]));
+  return <div className="pds pds-ro" data-testid="plan-docs-readonly">
+    <p className="pds-hint">مدارک این طرح از «تعریف مدارک» تعیین شده و همین‌ها در پرونده الزام می‌شوند. فقط مدیر می‌تواند تغییرشان دهد.</p>
+    {(['borrower', 'guarantor'] as Party[]).map((p) => { const list = items.filter((i) => i.party === p); if (!list.length) return null;
+      return <section className="pds-ro-party" key={p} aria-label={`مدارک ${PARTY_FA[p]}`} data-testid={`pds-ro-${p}`}>
+        <h5>مدارک {PARTY_FA[p]}<span>{faNum(list.length)}</span></h5>
+        <ul className="pds-ro-list">{list.map((i) => { const t = names.get(i.key);
+          return <li key={i.key} data-testid={`pds-ro-item-${p}-${i.key}`}><b>{docDisplayName(t?.name ?? i.key)}{t ? <small>{kindLabel(t)}</small> : null}</b>
+            <span className={`pds-ro-tag ${i.required ? 'r' : 'o'}`}>{i.required ? 'الزامی' : 'اختیاری'}</span></li>; })}</ul>
+      </section>; })}
   </div>;
 }

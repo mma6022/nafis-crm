@@ -27,10 +27,11 @@ import { EmptyState, Modal } from '@/components/DataTools';
 import { CHECK_KIND_LABEL, encodeSide, NO_REQUIREMENTS, requirementsText, sideRequirements, type SideRequirements } from '@/lib/plan-requirements';
 import { BalePlanFileBadge, BalePlanFileBox } from '@/features/bale/BalePlanFilePanel';
 import { PlanDocsBox } from '@/features/document-catalog/PlanDocsBox'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
+import { PlanDocsReadOnly } from '@/features/document-catalog/PlanDocsStep'; // t1113 r3: expert read-only view
 import { PlanDocsStep } from '@/features/document-catalog/PlanDocsStep'; // t1113: wizard «مدارک» step reads «تعریف مدارک»
 import { useDcMe, type DcType, type PlanReq } from '@/features/document-catalog/api';
 import { docDisplayName, LOAN_TYPE_FA } from '@/lib/doc-display-name';
-import { faTomanAmount } from '@/lib/fa-amount';
+import { faText, faTomanAmount } from '@/lib/fa-amount';
 import { emptySel, legacyToSelection, selectionFromItems, selectionToItems, selectionToLegacy, type PlanSel } from '@/features/document-catalog/plan-docs-map';
 import { BwsPlanTermsBox } from '@/features/bale-workspace/PlanTermsBox'; // «فضای کار بله» و (flag.bale_workspace_v1; nothing while OFF)
 import { PlanRateAlerts, PlanRateFacts, planRateKeys } from '@/features/plan-rates/PlanRatePanel';
@@ -122,7 +123,7 @@ function parseLegacyInstallments(value: string | null | undefined): InstallmentO
 
 function labelsFor(values: string[], options: ConsultOption[]) {
   const labels = new Map(options.map((option) => [option.value, option.labelFa]));
-  return values.map((value) => labels.get(value) ?? value);
+  return values.map((value) => faText(labels.get(value) ?? value)); // t1113 r3: Persian digits on display
 }
 
 function ChipChoices<T extends string | number>({
@@ -178,7 +179,7 @@ function DictionaryChips({
   testId?: string;
 }) {
   return <ChipChoices
-    values={options.map((option) => ({ value: option.value, label: option.labelFa }))}
+    values={options.map((option) => ({ value: option.value, label: faText(option.labelFa) }))}
     selected={selected}
     onChange={onChange}
     testId={testId}
@@ -379,7 +380,10 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
   const dcMe = useDcMe();
   const catalogOn = Boolean(dcMe.data?.enabled && dcMe.data.canManage);
   const dcTypesQ = useQuery({ queryKey: ['dc-list'], enabled: catalogOn, queryFn: () => api.get<{ canManage: boolean; types: DcType[] }>('/document-catalog') });
-  const dcPlanQ = useQuery({ queryKey: ['dc-plan', plan?.id ?? 0], enabled: catalogOn && Boolean(plan?.id), retry: false, queryFn: () => api.get<{ items: PlanReq[] }>(`/document-catalog/plans/${plan?.id}`) });
+  // r3: the read needs only loan_plans.view (anyone who can open the wizard); editing stays admin-only (PUT = loan_plans.manage + admin, catalogOn above).
+  const dcReadOn = Boolean(dcMe.data?.enabled && plan?.id);
+  const dcPlanQ = useQuery({ queryKey: ['dc-plan', plan?.id ?? 0], enabled: dcReadOn, retry: false, queryFn: () => api.get<{ items: PlanReq[]; types?: DcType[] }>(`/document-catalog/plans/${plan?.id}`) });
+  const roDocs = dcMe.data?.enabled && !catalogOn && Boolean(plan?.id) && (dcPlanQ.data?.items.length ?? 0) > 0 ? dcPlanQ.data! : null;
   const [docSel, setDocSel] = useState<PlanSel>(emptySel());
   const [legacyKept, setLegacyKept] = useState<string[]>([]);
   const [docsTouched, setDocsTouched] = useState(false);
@@ -649,6 +653,7 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
       <div className="pc-sub">{loanTypeLabel ? <LockBadge>{loanTypeLabel}</LockBadge> : null}<span>{conditions.length ? `${faDigits(conditions.length)} مسیر` : 'بدون مسیر'}</span></div>
       <WizardProgress title={current.title} index={stepIndex} total={steps.length} testId="plan-wizard-progress" />
       {routeBar}
+      <div className="pc-scroll" data-testid="plan-wizard-scroll">
       <form id="plan-wizard-form" onSubmit={submit} className="loan-plan-form pc-body" data-testid={`plan-step-${current.key}`}>
         {current.key === 'basics' ? <div className="form-grid">
           <div className="field full"><label>نام طرح</label><input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required data-testid="input-plan-name" /></div>
@@ -704,7 +709,7 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
         {current.key === 'docs' ? <div className="pc-body">
           <div className="field full"><label>قالب قرارداد</label><select value={form.contractTemplateId} onChange={(e) => setForm({ ...form, contractTemplateId: e.target.value })} required><option value="">انتخاب قالب قرارداد</option>{templates.map(tpl => <option key={tpl.id} value={tpl.id}>{tpl.name}</option>)}</select></div>
           <div className="field full pds-field"><label>لیست مدارک مورد نیاز{catalogOn ? <span className="pc-hint"> از «تعریف مدارک»</span> : null}</label>
-            {catalogOn ? (docsReady && dcTypesQ.data
+            {roDocs ? <PlanDocsReadOnly items={roDocs.items} types={roDocs.types ?? []} /> : catalogOn ? (docsReady && dcTypesQ.data
               ? <PlanDocsStep types={dcTypesQ.data.types} sel={docSel} onSel={(next) => { setDocSel(next); setDocsTouched(true); }} legacy={legacyKept}
                   legacyLabel={(key) => labelsFor([key], optionsFor(options, 'required_document'))[0] ?? key} onDropLegacy={(key) => { setLegacyKept(legacyKept.filter((k) => k !== key)); setDocsTouched(true); }} />
               : <div className="subtle-note" data-testid="plan-docs-loading">در حال خواندن «تعریف مدارک»…</div>)
@@ -746,6 +751,7 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
       </div>
       {stepError ? <div className="gp-alert">{stepError}</div> : null}
       {goodsError ? <div className="gp-alert">{goodsError}</div> : null}
+      </div>
       <div className="pc-footer">
         <button className="btn btn-primary" type="submit" form="plan-wizard-form" disabled={pending} data-testid="button-plan-wizard-next">{current.key === 'review' ? (pending ? 'در حال ذخیره…' : 'ذخیره طرح') : <>بعدی <ArrowLeft size={16} /></>}</button>
         {stepIndex > 0 ? <button className="btn btn-ghost" type="button" onClick={() => goStep(steps[stepIndex - 1].key)} data-testid="button-plan-wizard-back"><ArrowRight size={16} /> قبلی</button> : <button className="btn btn-ghost" type="button" onClick={onClose}>انصراف</button>}
