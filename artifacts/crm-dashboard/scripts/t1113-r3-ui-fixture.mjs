@@ -58,3 +58,17 @@ assert.ok(pcss.includes('.nws-ok:focus:not(:focus-visible){outline:none}'), 'rin
 const host = r('../src/features/news-popup/NewsPopupHost.tsx');
 assert.ok(host.includes('(kbd ? btn.current : card.current)?.focus'), 'tap-opened popup does not focus the button');
 console.log('t1113 r3 ui fixture: ok');
+
+// t1113 r4: the loan file's «مدارک» summary counter uses the catalog source (same as the «مدارک طرح» line) when the plan has catalog docs.
+{
+  const fdv = r('../src/features/file-detail-v1/FileDetailV1.tsx');
+  assert.ok(/const dcReq = hasDc \? dcq\.data!\.items\.filter\(i => i\.required\) : \[\];\s*const dcDone = dcReq\.filter\(dcItemComplete\)\.length;/.test(fdv), 'counter from required catalog items');
+  assert.ok(fdv.includes('const docsCounter = hasDc ? <>{fd(dcDone)} از {fd(dcReq.length)} الزامی</> : <>{fd(done)} از {fd(custDocs.length + idDocs.length)} بارگذاری شده</>;'), 'catalog → «n از m الزامی», otherwise the old file counter');
+  assert.ok(fdv.includes('data-testid="fdv1-docs-counter"'), 'top counter is addressable');
+  assert.ok(fdv.includes('مدارک طرح: {fd(n)} از {fd(r.length)} مدرک الزامی ثبت شده'), 'lower line unchanged (same source)');
+  const api = r('../src/features/file-detail-v1/fdv1-api.ts');
+  const sep = api.slice(api.indexOf('export const faAmount')).match(/replace\(\/\\B[^']*'([^']*)'\)/);
+  assert.ok(sep && sep[1].codePointAt(0) === 0x066C && sep[1].length === 1, 'file amount formatter uses U+066C');
+  const css = r('../src/features/file-detail-v1/fdv1.css');
+  assert.ok(css.includes('.fdv1 .g2>.card:first-child,.fdv1 .g2>.fdv1-docs-sum{grid-column:1 / -1}'), 'amount + docs summary span the middle column');
+}

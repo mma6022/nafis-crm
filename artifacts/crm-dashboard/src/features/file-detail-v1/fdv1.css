@@ -607,3 +607,9 @@ html.fdv1-chv .fdv1{margin-inline:-14px}
   .fdv1 .st-i{flex:1 0 auto;justify-content:center;padding:0 8px}
   .fdv1 .tabp,.fdv1 .tabp>*,.fdv1 .dc-check{scroll-margin-top:60px}
 }
+
+/* t1113 r4 (optional) — overview grid: «اطلاعات پایه» takes the full width of the middle column, so «مبلغ درخواستی» / «در انتظار تأیید» stay on one line at 1280;
+   the «مدارک» summary card takes the full width too (its header «مدارک · ۰ از ۵ الزامی · همه‌ی مدارک» no longer overlaps), so the cards stack. Phones already stack (≤1180 single column). */
+@media (min-width:1181px){.fdv1 .g2>.card:first-child,.fdv1 .g2>.fdv1-docs-sum{grid-column:1 / -1}}
+.fdv1 .fdv1-docs-sum .sh h3{flex:0 0 auto;white-space:nowrap}
+.fdv1 .fdv1-docs-sum .sh [data-testid=fdv1-docs-counter]{white-space:nowrap}
