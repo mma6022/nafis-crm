@@ -192,3 +192,41 @@ html[data-xdock='collapsed'] { --xd-pad-b: calc(14px + var(--xd-hd-h) + 12px); }
 .xd-dock .xd-svg, .xd-hd .xd-svg, .xd-more .xd-svg { filter: drop-shadow(0 1px 1px rgba(255,255,255,.7)); }
 html[data-theme='dark'] .xd-lb, html[data-theme='dark'] .xd-mt { text-shadow: 0 1px 2px rgba(5,8,20,.85), 0 0 6px rgba(5,8,20,.6); }
 html[data-theme='dark'] .xd-dock .xd-svg, html[data-theme='dark'] .xd-hd .xd-svg, html[data-theme='dark'] .xd-more .xd-svg { filter: drop-shadow(0 1px 1px rgba(5,8,20,.7)); }
+
+/* ===== t1105 r4: hide the dock + collapsed handle while ANY modal / dialog / sheet is open =====
+ * Signals (any one hides):
+ *  - html[data-modal-open]  — agreed signal; the shared modal component (t1113) will set it
+ *  - body.modal-open        — agreed class form
+ *  - body.nf-overlay-open   — existing convention: components/useFloatingGuard.ts sets it while a visible modal /
+ *                             dialog / drawer / bottom-sheet is on screen (visibility-aware)
+ *  - :has() fallback        — a [aria-modal="true"] dialog / alertdialog (wizards, plan-news «خبر فوری» and
+ *                             «اعلام عمومی» popups, sheets) or a known backdrop, unless it is [hidden]
+ * The dock's own «بیشتر» sheet (.xd-more) carries none of these, so it keeps working as today. */
+html[data-xdock] .xd-wrap, html[data-xdock] .xd-hd { transition: opacity 180ms ease, transform 180ms ease, visibility 0s linear 0s; }
+html[data-xdock][data-modal-open] .xd-wrap, html[data-xdock][data-modal-open] .xd-hd,
+html[data-xdock] body.modal-open .xd-wrap, html[data-xdock] body.modal-open .xd-hd,
+html[data-xdock] body.nf-overlay-open .xd-wrap, html[data-xdock] body.nf-overlay-open .xd-hd,
+html[data-xdock] body:has([aria-modal="true"]:not([hidden])) .xd-wrap, html[data-xdock] body:has([aria-modal="true"]:not([hidden])) .xd-hd,
+html[data-xdock] body:has(.modal-backdrop:not([hidden]), .call-sheet-backdrop:not([hidden]), .ch-backdrop:not([hidden]), .ic-sheet:not([hidden]), .mobile-nav-overlay:not([hidden]), [vaul-drawer]:not([hidden])) .xd-wrap,
+html[data-xdock] body:has(.modal-backdrop:not([hidden]), .call-sheet-backdrop:not([hidden]), .ch-backdrop:not([hidden]), .ic-sheet:not([hidden]), .mobile-nav-overlay:not([hidden]), [vaul-drawer]:not([hidden])) .xd-hd {
+  opacity: 0; transform: translateY(16px); pointer-events: none; visibility: hidden;
+  transition: opacity 180ms ease, transform 180ms ease, visibility 0s linear 180ms;
+}
+
+/* ===== t1105 r4: «بیشتر» sheet at 390 — room under the last row (+ safe area) and a soft fade while more is below ===== */
+@media (max-width: 1023.98px) {
+  .xd-more.sheet { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
+}
+/* Soft fade at the bottom edge of the mobile sheet while more content is below. An overlay (not a mask: a mask would also fade the
+ * glass itself and show the page behind). Scroll-driven: it fades out over the last 32px of scroll, so it is gone at the end. */
+.xd-more.sheet { --xd-more-fade-c: rgba(236,239,248,.92); }
+html[data-theme='dark'] .xd-more.sheet { --xd-more-fade-c: rgba(16,22,50,.92); }
+.xd-more.sheet::after { content: ""; display: block; position: sticky; bottom: calc(-28px - env(safe-area-inset-bottom, 0px)); z-index: 3;
+  height: 64px; margin-top: -64px; margin-inline: -12px; pointer-events: none; opacity: 0;
+  background: linear-gradient(to bottom, transparent, var(--xd-more-fade-c)); }
+@property --xd-more-fade-o { syntax: "<number>"; inherits: true; initial-value: 0; }
+@supports (animation-timeline: scroll()) {
+  .xd-more.sheet { --xd-more-fade-o: 1; animation: xd-more-fade-out linear both; animation-timeline: scroll(self block); animation-range: calc(100% - 32px) 100%; }
+  .xd-more.sheet::after { opacity: var(--xd-more-fade-o); }
+  @keyframes xd-more-fade-out { from { --xd-more-fade-o: 1; } to { --xd-more-fade-o: 0; } }
+}

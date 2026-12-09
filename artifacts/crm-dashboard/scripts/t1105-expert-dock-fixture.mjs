@@ -106,4 +106,29 @@ check('source guards: flag-off path, handle arrow points left, no big «کاره
   for (const sel of css.match(/^[^@\s/*}][^{]*\{/gm) ?? []) if (!/^\s*(to|from|\d)/.test(sel)) assert.match(sel, /xd|gl-dock|data-xdock/, `unscoped selector: ${sel}`);
   assert.match(css, /width: calc\(var\(--xd-hd-w\) \+ var\(--xd-safe-r\)\); height: var\(--xd-hd-h\)/); assert.match(css, /--xd-hd-w: 44px; --xd-hd-h: 72px/);
 });
+
+check('r4: dock + collapsed handle hide (opacity 0, translateY(16px), 180ms, pointer-events none) while any modal is open', () => {
+  const css = readFileSync(new URL('../src/features/glass-ui/expert-dock.css', import.meta.url), 'utf8');
+  const i = css.indexOf('t1105 r4: hide the dock');
+  assert.ok(i > 0, 'r4 modal-hide block present');
+  const block = css.slice(i, css.indexOf('t1105 r4: «بیشتر» sheet', i));
+  for (const sig of ['html[data-xdock][data-modal-open]', 'body.modal-open', 'body.nf-overlay-open',
+    'body:has([aria-modal="true"]:not([hidden]))', 'body:has(.modal-backdrop:not([hidden])']) {
+    for (const part of ['xd-wrap', 'xd-hd']) assert.ok(block.split('\n').some((l) => l.includes(sig) && l.includes(`.${part}`)), `signal ${sig} hides ${part}`);
+  }
+  assert.match(block, /opacity: 0; transform: translateY\(16px\); pointer-events: none; visibility: hidden;/);
+  assert.match(block, /transition: opacity 180ms ease, transform 180ms ease, visibility 0s linear 180ms;/);
+  // the dock's own «بیشتر» sheet is not a signal and is not hidden by the rule
+  const rules = block.slice(block.indexOf('*/') + 2);
+  assert.ok(!/xd-more/.test(rules), 'own «بیشتر» sheet not targeted');
+  const dock = readFileSync(new URL('../src/features/glass-ui/ExpertDock.tsx', import.meta.url), 'utf8');
+  const more = dock.slice(dock.indexOf('id="xd-more"'), dock.indexOf('id="xd-more"') + 400);
+  assert.ok(!/aria-modal|role="dialog"/.test(more), 'own «بیشتر» sheet carries no dialog/aria-modal marker');
+});
+check('r4: «بیشتر» sheet (mobile) bottom padding includes safe-area; bottom fade overlay hides at scroll end', () => {
+  const css = readFileSync(new URL('../src/features/glass-ui/expert-dock.css', import.meta.url), 'utf8');
+  assert.match(css, /\.xd-more\.sheet \{ padding-bottom: calc\(28px \+ env\(safe-area-inset-bottom, 0px\)\); \}/);
+  assert.match(css, /\.xd-more\.sheet::after \{[^}]*position: sticky;[^}]*pointer-events: none;/);
+  assert.match(css, /\.xd-more\.sheet \{ --xd-more-fade-o: 1; animation: xd-more-fade-out linear both; animation-timeline: scroll\(self block\);/);
+});
 console.log(`t1105 expert dock: ${n} checks passed`);
