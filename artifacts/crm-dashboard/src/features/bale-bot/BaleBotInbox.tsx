@@ -276,7 +276,7 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
         {(data?.experts ?? []).map((e) => <button key={e.id} className="fb" type="button" role="radio" aria-checked={expert === e.id} onClick={() => setExpert(e.id)}>{e.name}</button>)}</div>
         : null}
       {!fh && me.view === 'own' && u ? <div className="botl"><span className="lg-b"><I n="bale" /></span><span className="bk">ربات من</span><span className="u">@{u}</span><button className="btn lk sm" type="button" aria-label={`کپی لینک ربات من، ble.ir/${u}`} onClick={() => copyText(`https://ble.ir/${u}`, toast)}><I n="copy" />لینک ربات من</button></div> : null}
-      <label className="srch"><I n="search" /><input type="search" placeholder="جستجوی نام، نام کاربری یا شناسه" aria-label="جستجوی گفتگو" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+      <label className="srch"><I n="search" /><input type="search" placeholder="جستجوی نام، نام کاربری، شناسه یا شماره" aria-label="جستجوی گفتگو" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       {fh ? <ChipRow label="فیلتر وضعیت و ستاره">
         <span role="radiogroup" aria-label="فیلتر گفتگوها" className="bfh-grp">
           <StatusChip on={filter === 'all'} onClick={() => setFilter('all')}>همه</StatusChip>

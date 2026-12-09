@@ -46,7 +46,7 @@ const lFara = chat({ first: "فرامرز کاری", cust: cFaramarz });
 const lArab = chat({ first: "kari22", cust: cArabic });
 const lMaryam = chat({ first: "مریم", cust: cMaryam, unread: 2 });
 
-const app = express(); app.use((req, res, next) => { res.locals.authUser = { id: admin.id }; next(); }); app.use(createBaleBotRouter());
+const app = express(); app.use((req, res, next) => { res.locals.authUser = { id: Number(req.headers["x-uid"]) || admin.id }; next(); }); app.use(createBaleBotRouter());
 const srv = app.listen(0); const port = srv.address().port;
 const list = async (o = {}) => { const r = await fetch(`http://127.0.0.1:${port}/bale-bot/chats?${new URLSearchParams(o)}`); assert.equal(r.status, 200); return r.json(); };
 const ids = (j) => j.chats.map((c) => c.id).sort((a, b) => a - b);
@@ -83,8 +83,55 @@ await ok("customer id still matches exactly, in Latin, Persian and Arabic-Indic 
 await ok("a search nobody matches: empty list, counts.search all zero, counters untouched", async () => {
   const j = await list({ q: "هیچکس" }); assert.equal(j.chats.length, 0); assert.deepEqual(j.counts.search, { all: 0, unread: 0, pending: 0 }); assert.equal(j.counts.all, 6);
 });
+// ---------- t1105 r2: phone search (synthetic numbers only; nothing is printed) ----------
+const { bbPhoneKey, bbPhoneQuery, bbPhoneMatches } = await import("../src/lib/bale-inbox-search.ts");
+const setCust = (id, phone, sp) => crmDb.prepare("UPDATE customers SET phone=?, salesperson_id=? WHERE id=?").run(phone, sp, id);
+setCust(cFaramarz, "09120000101", 6);      // stored Latin 09…
+setCust(cArabic, "+989120000202", 6);     // stored +98…
+setCust(cMaryam, "۰۹۳۵۰۰۰۰۳۰۳", 3);       // stored Persian digits
+crmDb.prepare("UPDATE bale_bot_chats SET pending_typed_phone=? WHERE id=?").run("09190000404", pNima);
+const expert8 = crmDb.prepare("SELECT id, salesperson_id FROM users WHERE id=8").get(); // salesperson of sp 6, bot 1
+const expert2 = crmDb.prepare("SELECT id, salesperson_id FROM users WHERE id=3").get(); // salesperson of sp 4, bot 4 (user 2 has «all» view in this copy, so it is not an «own» viewer)
+const listAs = async (uid, o = {}) => { const r = await fetch(`http://127.0.0.1:${port}/bale-bot/chats?${new URLSearchParams(o)}`, { headers: { "x-uid": String(uid) } }); return { status: r.status, j: r.status === 200 ? await r.json() : null }; };
+
+await ok("bbPhoneKey / bbPhoneQuery / bbPhoneMatches: Persian, Arabic, Latin digits, +98, 0098, leading 0, spaces and dashes", () => {
+  for (const v of ["09120000101", "+989120000101", "00989120000101", "989120000101", "9120000101", "۰۹۱۲۰۰۰۰۱۰۱", "٠٩١٢٠٠٠٠١٠١", "0912 000-01 01", "(0912) 000 0101"]) assert.equal(bbPhoneKey(v), "9120000101", v);
+  assert.equal(bbPhoneQuery("912"), "912"); assert.equal(bbPhoneQuery("09"), ""); assert.equal(bbPhoneQuery("فرامرز"), ""); assert.equal(bbPhoneQuery("a9123"), "");
+  assert.ok(bbPhoneMatches("+989120000101", "0000101")); assert.ok(!bbPhoneMatches("09120000101", "5555")); assert.ok(!bbPhoneMatches(null, "912"));
+});
+await ok("linked customer's mobile: full and partial, every digit script and prefix form; under every status chip", async () => {
+  for (const q of ["09120000101", "9120000101", "+989120000101", "00989120000101", "۰۹۱۲۰۰۰۰۱۰۱", "٠٩١٢٠٠٠٠١٠١", "0912 000 0101", "0912-000-0101", "0000101"]) same(await list({ q }), [lFara]);
+  same(await list({ q: "+98 912 000 02 02" }), [lArab]);
+  same(await list({ q: "9350000303" }), [lMaryam]);
+});
+await ok("typed number on an awaiting-number chat is found (partial too), also under «در انتظار شماره»", async () => {
+  same(await list({ q: "09190000404" }), [pNima]); same(await list({ q: "90000404" }), [pNima]);
+  same(await list({ filter: "pending", q: "۹۱۹۰۰۰۰۴۰۴" }), [pNima]);
+  const j = await list({ filter: "all", q: "90000404" }); assert.deepEqual(j.counts.search, { all: 1, unread: 0, pending: 1 });
+});
+await ok("a phone nobody has: empty list; a name is never treated as a phone; ids still exact", async () => {
+  const j = await list({ q: "09129999999" }); assert.equal(j.chats.length, 0); assert.deepEqual(j.counts.search, { all: 0, unread: 0, pending: 0 });
+  same(await list({ q: "فرامرز" }), [lFara]);
+});
+await ok("scope: an expert finds phone matches only among the chats they can already see", async () => {
+  assert.ok(expert8 && expert2);;
+  flag(`flag.bale_bot.user.${expert8.id}`, "1"); flag(`flag.bale_bot.user.${expert2.id}`, "1");
+  const bot8 = crmDb.prepare("SELECT id FROM bale_bots WHERE user_id=?").get(expert8.id).id; const bot2 = crmDb.prepare("SELECT id FROM bale_bots WHERE user_id=?").get(expert2.id).id;
+  crmDb.prepare("UPDATE bale_bot_chats SET bot_id=? WHERE id IN (?,?,?)").run(bot8, lFara, pNima, pSara);       // expert 8's bot: linked Faramarz (sp 6 = own), typed-number Nima, Sara
+  crmDb.prepare("UPDATE bale_bot_chats SET bot_id=? WHERE id IN (?,?,?)").run(bot2, lMaryam, lArab, pKamran);   // expert 2's bot: Maryam, Arabic, Kamran
+  const a = await listAs(expert8.id, { q: "9120000101" });
+  assert.equal(a.status, 200); same(a.j, [lFara]);;
+  const ball = await listAs(expert8.id, {});
+  assert.equal(b.j.chats.length, 0);;
+  const c = await listAs(expert8.id, { q: "9120000202" }); // Arabic-letter customer on the other expert's bot
+  assert.equal(c.j.chats.length, 0);;
+  const d = await listAs(expert2.id, { q: "9350000303" }); assert.equal(d.status, 200); same(d.j, [lMaryam]);;
+  const e = await listAs(expert2.id, { q: "9120000101" }); assert.equal(e.j.chats.length, 0);;
+  const f = await listAs(expert8.id, { q: "90000404" }); same(f.j, [pNima]); // typed number on own bot;
+  const g = await listAs(expert2.id, { q: "90000404" }); assert.equal(g.j.chats.length, 0);;
+});
 await ok("bbSearchNorm: unit", () => {
-  assert.equal(bbSearchNorm("  كاظمي\u200c  "), "کاظمی"); assert.equal(bbSearchNorm("١٢۳abc"), "123abc"); assert.equal(bbSearchNorm(null), ""); assert.equal(bbSearchNorm("A\u200fB"), "ab");
+  assert.equal(bbSearchNorm("  كاظمي\u200c  "), "کاظمی"); assert.equal(bbSearchNorm("١٢۳abc"), "123abc"); assert.equal(bbSearchNorm(null), ""); assert.equal(bbSearchNorm("A\u200fB"), "ab");;
 });
 srv.close();
 console.log(`t1105-bale-list-search: ${passed} passed, 0 failed`);

@@ -298,7 +298,7 @@ import { registerSignReminderRoutes } from "./bale-sign-reminder";
 import { srChatView, srFlagOn } from "../lib/bale-sign-reminder";
 import { ensureCustomerBaleSchema, cbAnyFlagOn } from "../lib/customer-bale";
 import { bwsOn, ensureBwsSchema, starsOf } from "../lib/bale-workspace";
-import { bbSearchNorm } from "../lib/bale-inbox-search";
+import { bbPhoneMatches, bbPhoneQuery, bbSearchNorm } from "../lib/bale-inbox-search";
 import { ConsultTagError, canWriteCustomerTags, chatMatchesTagFilter, consultTagsOn, customerSendChannel, ensureConsultTagsSchema, parseTagFilter, recordConsultSend, tagCounts, tagsForCustomers } from "../lib/consult-tags";
 import { shFailReasonFa, shRetryable, shSendGate } from "../lib/social-hub-send";
 export function createBaleBotRouter(): IRouter {
@@ -352,10 +352,18 @@ export function createBaleBotRouter(): IRouter {
       const nq = bbSearchNorm(q); const nqd = bbSearchNorm(q.replace(/^[#@]/, ""));
       const has = (field: string | null | undefined) => { const n = bbSearchNorm(field); return n.includes(nq) || (nqd !== nq && n.includes(nqd)); };
       const flagOn = bcFlagOn();
+      // t1105 r2 (Mohammad): also the linked customer's mobile and the number typed on an awaiting-number chat. Digits / +98 / 0 / spaces / dashes are normalised
+      // and a partial number matches. Only numbers this viewer is shown: the customer phone as `customerFor` gives it to the viewer, and the typed number only
+      // when the row shows it (contact feature on and the viewer may act on that bot). The list itself is still the viewer's own scope (bbEntries).
+      const pq = bbPhoneQuery(q);
       const hit = (c: ChatRow & { owner_id: number }) => {
         const cust = c.customer_id ? customerBrief(c.customer_id) : null;
         const title = flagOn ? bcInboxTitle(c, cust?.name ?? null) : chatName(c);
-        return has(title) || has(chatName(c)) || has(c.username) || has(cust?.name) || (c.customer_id != null && nqd !== "" && String(c.customer_id) === nqd);
+        if (has(title) || has(chatName(c)) || has(c.username) || has(cust?.name) || (c.customer_id != null && nqd !== "" && String(c.customer_id) === nqd)) return true;
+        if (!pq) return false;
+        if (cust && bbPhoneMatches(bcCustomerForViewer(u, cust, flagOn).phone, pq)) return true;
+        const typedShown = flagOn && !!c.pending_typed_phone && (bcCanAct(u, c.owner_id) || sharedBotAssignedTo(u, c));
+        return typedShown && bbPhoneMatches(c.pending_typed_phone, pq);
       };
       const found = new Set<number>(all.filter(c => gOf.get(c.id)!.rows.some(hit)).map(c => c.id));
       searchCounts = { all: found.size, unread: all.filter(c => found.has(c.id) && c.unread > 0).length, pending: pending.filter(c => found.has(c.id)).length };
