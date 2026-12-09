@@ -1,7 +1,7 @@
 // t1115 — wizard step 9 «اطلاعات تکمیلی قرارداد»: dark-theme labels/inputs + live «٬» grouping of amount fields (display only).
 // Run: node --experimental-strip-types scripts/t1115-contract-fields-fixture.mjs
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   caretAfterSignificant, formatAmountDisplay, isContractAmountField, reconcileRaw, significantBefore, splitLabelParenthetical, stripGrouping, formatPlainDisplay,
 } from '../src/features/contract-manual-fields/contract-manual-fields.ts';
@@ -108,17 +108,13 @@ t('case-details admin edit dialog uses the shared manual field (raw value kept)'
   assert.match(src, /onChange=\{raw => setManual\(m => \(\{ \.\.\.m, \[v\.variable\]: raw \}\)\)\}/);
 });
 
-t('case-details glass boxes: light tokens, dark tokens incl. gold amount highlight', () => {
+t('case-details input boxes: light tokens, dark tokens (r2: step-9 pattern, gold only on focus)', () => {
   const css = read('src/features/contract-manual-fields/contract-manual-fields.css');
   assert.match(css, /--nf-cfb-bg: #F6F7FB;/);
   assert.match(css, /--nf-cfb-border: #E3E6EF;/);
-  assert.match(css, /padding: 10px 14px; border-radius: 12px;/);
-  assert.match(css, /--nf-cfb-label: rgba\(255, 255, 255, \.62\);/);
+  assert.match(css, /border-radius: 12px; padding: 0 14px;/);
+  assert.match(css, /--nf-cfb-label: rgba\(255, 255, 255, \.78\);/);
   assert.match(css, /--nf-cfb-value: #F2F4FA;/);
-  assert.match(css, /--nf-cfb-amount: #E9C46A;/);
-  assert.match(css, /--nf-cfb-amount-bg: rgba\(212, 175, 55, \.10\);/);
-  assert.match(css, /--nf-cfb-amount-border: rgba\(212, 175, 55, \.35\);/);
-  assert.match(css, /\.field\.lwz-cf\.cf-case\[data-amount="true"\]/);
   // Light theme text colours are not overridden: value/label colour rules are dark-scoped only.
   // Light theme text colours are not overridden: every value/label/amount colour rule sits in a dark-scoped block.
   let selector = '';
@@ -128,6 +124,52 @@ t('case-details glass boxes: light tokens, dark tokens incl. gold amount highlig
   }
   const comp = read('src/features/contract-manual-fields/ContractManualField.tsx');
   assert.match(comp, /import "\.\/contract-manual-fields\.css";/);
+});
+
+// r2 — thousands separator must be U+066C ARABIC THOUSANDS SEPARATOR, never the Latin comma U+002C or Arabic comma U+060C.
+t('r2: grouped amount display uses U+066C only (codepoint check)', () => {
+  for (const raw of ['1234567', '1000000', '۱۲۳۴۵۶۷', '1234567890']) {
+    const shown = formatAmountDisplay(raw);
+    const cps = Array.from(shown, (ch) => ch.codePointAt(0));
+    assert.ok(cps.includes(0x066C), `${raw} → ${shown} has no U+066C`);
+    assert.ok(!cps.includes(0x002C), `${raw} → ${shown} has a Latin comma`);
+    assert.ok(!cps.includes(0x060C), `${raw} → ${shown} has an Arabic comma`);
+  }
+  assert.equal(formatAmountDisplay('1234567'), '۱\u066C۲۳۴\u066C۵۶۷');
+  const helper = read('src/features/contract-manual-fields/contract-manual-fields.ts');
+  assert.match(helper, /grouped \+= '\u066C';/);
+  assert.doesNotMatch(helper, /grouped \+= ',';/);
+  // No second shared formatter file: t1113 owns lib/fa-amount.ts.
+  assert.equal(existsSync(new URL('../src/lib/fa-amount.ts', import.meta.url)), false);
+});
+
+// r2 — admin «ثبت ویرایش» disabled until the reason is valid and the confirmation checkbox is ticked.
+t('r2: admin «ثبت ویرایش» is disabled until reason + confirmation', () => {
+  const src = read('src/components/loan-applications/AdminCaseCorrections.tsx');
+  assert.match(src, /data-testid="admin-edit-submit"/);
+  assert.match(src, /disabled=\{pending \|\| !reasonOk \|\| !confirmed\} onClick=\{submitEdit\} data-testid="admin-edit-submit"/);
+  assert.match(src, /const reasonOk = reason\.trim\(\)\.length >= 2/);
+});
+
+// r2 — issue dialog follows the step-9 pattern: label outside, 48px input box, gold only on focus; footer buttons.
+t('r2: issue dialog field/footer styles', () => {
+  const css = read('src/features/contract-manual-fields/contract-manual-fields.css');
+  assert.match(css, /\.field\.lwz-cf\.cf-case \{[^}]*border: 0; background: none;/);
+  assert.match(css, /min-height: 48px; height: 48px; border-radius: 12px;/);
+  assert.doesNotMatch(css, /cf-case\[data-amount="true"\]/);
+  assert.match(css, /--nf-cfb-label: rgba\(255, 255, 255, \.78\);/);
+  const page = read('src/pages/LoanApplicationDetail.tsx');
+  const footer = page.slice(page.indexOf('form-footer cf-issue-footer'));
+  assert.ok(footer.indexOf('cf-issue-submit') < footer.indexOf('cf-issue-cancel'), 'primary button comes first');
+  assert.match(css, /@media \(max-width: 599px\) \{\s*\.form-footer\.cf-issue-footer \{ flex-direction: column;/);
+});
+
+// r2 — «گزارش خطا» icon-only 44×44 below 600px in shared Modal headers, with aria-label/title.
+t('r2: shared diagnostics inline button icon-only under 600px', () => {
+  const diag = read('src/diagnostics/DiagnosticsProvider.tsx');
+  assert.match(diag, /aria-label="گزارش خطا" title="گزارش خطا" data-testid="button-diagnostics-inline"/);
+  const css = read('src/features/contract-manual-fields/contract-manual-fields.css');
+  assert.match(css, /@media \(max-width: 599px\) \{\s*\.modal \.modal-head \.diag-inline \{ width: 44px; height: 44px;/);
 });
 
 console.log(`t1115 fixture: ${n}/${n} passed`);

@@ -1920,9 +1920,9 @@ function ContractSection({ appId, docs = [], currentPrimaryGenerationId, tomanRe
               onChange={(raw) => setIssueValues((current) => ({ ...current, [item.variable]: raw }))} />)}
             {issueValidation && <p className="form-error" role="alert">{issueValidation}</p>}
             {primaryIssueError && <p className="form-error" role="alert">{primaryIssueError}</p>}
-            <div className="form-footer">
-              <button type="button" className="btn btn-ghost" disabled={issuingPrimary} onClick={() => setIssueOpen(false)}>انصراف</button>
-              <button type="submit" className="btn btn-primary" disabled={issuingPrimary}>{issuingPrimary ? `${primaryIssueStep}...` : 'تأیید و صدور مجدد قرارداد'}</button>
+            <div className="form-footer cf-issue-footer">
+              <button type="submit" className="btn btn-primary cf-issue-submit" disabled={issuingPrimary}>{issuingPrimary ? `${primaryIssueStep}...` : 'تأیید و صدور مجدد قرارداد'}</button>
+              <button type="button" className="btn btn-ghost cf-issue-cancel" disabled={issuingPrimary} onClick={() => setIssueOpen(false)}>انصراف</button>
             </div>
           </form>
         </Modal>

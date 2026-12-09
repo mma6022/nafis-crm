@@ -1,4 +1,5 @@
 import { ContractManualField } from '@/features/contract-manual-fields/ContractManualField';
+import { toPersianDigits } from '@/features/contract-manual-fields/contract-manual-fields';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -356,26 +357,28 @@ export function AdminCaseCorrections({ applicationId }: { applicationId: number 
 
       {mode === 'edit' && controls && (
         <Modal title="ویرایش اطلاعات پرونده" eyebrow="مدیر" onClose={() => setMode(null)} testId="admin-edit" wide>
-          <div style={{ display: 'grid', gap: 12, padding: 16 }}>
+          <div className="cf-admin" style={{ display: 'grid', gap: 12, padding: 16 }}>
             {funded && <p style={{ margin: 0, fontSize: 12, color: '#92400e' }} data-testid="admin-edit-funded-note">این پرونده قبلاً تأمین مالی شده است؛ فقط یادداشت قابل ویرایش است و شرایط مالی قفل است.</p>}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
               <label style={box}>طرح
                 <select value={planId} disabled={funded} onChange={e => onPlan(Number(e.target.value))} data-testid="admin-edit-plan">
-                  {controls.plans.map(p => <option key={p.id} value={p.id}>{p.name}{p.active ? '' : ' (غیرفعال)'}</option>)}
+                  {controls.plans.map(p => <option key={p.id} value={p.id}>{toPersianDigits(p.name)}{p.active ? '' : ' (غیرفعال)'}</option>)}
                 </select>
               </label>
               <label style={box}>شرط طرح
                 <select value={conditionId ?? ''} disabled={funded || !plan?.conditions.length} onChange={e => onCondition(Number(e.target.value))} data-testid="admin-edit-condition">
                   {conditionId == null && <option value="">انتخاب کنید</option>}
-                  {plan?.conditions.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                  {plan?.conditions.map(c => <option key={c.id} value={c.id}>{toPersianDigits(c.label)}</option>)}
                 </select>
               </label>
-              <label style={box}>مبلغ درخواستی (تومان)
-                <input dir="ltr" inputMode="numeric" value={amount} disabled={funded} onChange={e => setAmount(e.target.value)} data-testid="admin-edit-amount" />
-              </label>
-              <label style={box}>تعداد اقساط (ماه)
-                <input dir="ltr" inputMode="numeric" value={duration} disabled={funded} onChange={e => setDuration(e.target.value)} data-testid="admin-edit-duration" />
-              </label>
+              <div style={box}><span>مبلغ درخواستی (تومان)</span>
+                <ContractManualField className="cf-case cf-bare" numeric="amount" item={{ variable: 'requestedAmount', label: '' }}
+                  value={amount} disabled={funded} onChange={setAmount} testId="admin-edit-amount" />
+              </div>
+              <div style={box}><span>تعداد اقساط (ماه)</span>
+                <ContractManualField className="cf-case cf-bare" numeric="plain" item={{ variable: 'durationMonths', label: '' }}
+                  value={duration} disabled={funded} onChange={setDuration} testId="admin-edit-duration" />
+              </div>
             </div>
             {condition && <p style={{ margin: 0, fontSize: 11, color: '#64748b' }} data-testid="admin-edit-condition-hint">سقف اصل: {BigInt(condition.maxPrincipal || '0').toLocaleString('fa-IR')} تومان · مدت‌های مجاز: {condition.durations.map(n => n.toLocaleString('fa-IR')).join('، ')} ماه</p>}
             <label style={{ display: 'flex', gap: 8, fontSize: 12, alignItems: 'center' }}>
@@ -385,8 +388,8 @@ export function AdminCaseCorrections({ applicationId }: { applicationId: number 
             {needsGuarantor && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
                 <label style={box}>نام کامل ضامن<input value={gName} disabled={funded} onChange={e => setGName(e.target.value)} data-testid="admin-edit-guarantor-name" /></label>
-                <label style={box}>کد ملی ضامن<input dir="ltr" inputMode="numeric" value={gCode} disabled={funded} onChange={e => setGCode(e.target.value)} data-testid="admin-edit-guarantor-code" /></label>
-                <label style={box}>همراه ضامن<input dir="ltr" inputMode="numeric" value={gMobile} disabled={funded} onChange={e => setGMobile(e.target.value)} data-testid="admin-edit-guarantor-mobile" /></label>
+                <div style={box}><span>کد ملی ضامن</span><ContractManualField className="cf-case cf-bare" numeric="plain" item={{ variable: 'gCode', label: '' }} value={gCode} disabled={funded} onChange={setGCode} testId="admin-edit-guarantor-code" /></div>
+                <div style={box}><span>همراه ضامن</span><ContractManualField className="cf-case cf-bare" numeric="plain" item={{ variable: 'gMobile', label: '' }} value={gMobile} disabled={funded} onChange={setGMobile} testId="admin-edit-guarantor-mobile" /></div>
               </div>
             )}
             {plan && plan.manualVariables.length > 0 && (
@@ -407,7 +410,7 @@ export function AdminCaseCorrections({ applicationId }: { applicationId: number 
               </label>
             )}
             {common}
-            <div><button type="button" className="btn btn-primary" disabled={pending} onClick={submitEdit} data-testid="admin-edit-submit">{editCase.isPending ? 'در حال ثبت…' : 'ثبت ویرایش'}</button></div>
+            <div><button type="button" className="btn btn-primary" disabled={pending || !reasonOk || !confirmed} onClick={submitEdit} data-testid="admin-edit-submit">{editCase.isPending ? 'در حال ثبت…' : 'ثبت ویرایش'}</button></div>
           </div>
         </Modal>
       )}

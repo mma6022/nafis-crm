@@ -14,14 +14,16 @@ export function ContractManualLabel({ label }: { label: string }) {
  * One dynamic manual contract field (wizard step 9). `value` is the raw stored value (submitted unchanged in format);
  * amount fields show it grouped with «٬» and in Persian digits while typing.
  */
-export function ContractManualField({ item, value, onChange, disabled, missing, serverError, testId, className, required, maxLength, unitSuffix }: {
+export function ContractManualField({ item, value, onChange, disabled, missing, serverError, testId, className, required, maxLength, unitSuffix, numeric }: {
   item: { variable: string; label: string }; value: string; onChange: (raw: string) => void; disabled?: boolean; missing?: boolean; serverError?: string;
   /** t1115: reuse on the case-details contract manual fields (issue-contract / admin edit dialogs) with their own test ids. */
   testId?: string; className?: string; required?: boolean; maxLength?: number;
   /** t1115 case-details spec: show «تومان» after the value of amount fields (outside the input, never part of the value). */
   unitSuffix?: boolean;
+  /** t1115 r2: admin «ویرایش اطلاعات پرونده» plain numeric fields (مبلغ درخواستی = amount → grouped, تعداد اقساط = plain → Persian digits only). */
+  numeric?: 'amount' | 'plain';
 }) {
-  const amount = isContractAmountField(String(item.variable ?? ''), String(item.label ?? ''));
+  const amount = numeric ? numeric === 'amount' : isContractAmountField(String(item.variable ?? ''), String(item.label ?? ''));
   const shown = amount ? formatAmountDisplay(value) : formatPlainDisplay(value);
   // Non-amount fields go through the raw-mapping path only when the display rewrote their digits.
   const rewritten = !amount && shown !== value;
@@ -43,7 +45,7 @@ export function ContractManualField({ item, value, onChange, disabled, missing, 
   };
   return (
     <label className={`field lwz-cf${className ? ` ${className}` : ''}`} data-amount={amount ? 'true' : undefined}>
-      <ContractManualLabel label={String(item.label ?? '')} />
+      {String(item.label ?? '') !== '' && <ContractManualLabel label={String(item.label ?? '')} />}
       {unitSuffix ? <span className="cf-input-wrap">
         <input
           ref={ref}

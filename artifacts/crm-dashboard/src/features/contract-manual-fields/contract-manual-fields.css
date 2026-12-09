@@ -1,5 +1,5 @@
-/* t1115: case-details dynamic contract manual fields — «تأیید مقادیر و صدور قرارداد اصلی» dialog and admin «ویرایش اطلاعات پرونده»
-   (the only places the case-details page shows the manual template fields such as «مبلغ سفته یا چک»). Each field is a glass box. */
+/* t1115 r2: case-details dynamic contract manual fields — «تأیید مقادیر و صدور قرارداد اصلی» dialog and admin «ویرایش اطلاعات پرونده».
+   Pattern = wizard step 9: the label sits OUTSIDE, above the field; the input itself is the 48px box. Gold border only on focus. */
 :root {
   --nf-cfb-bg: #F6F7FB;
   --nf-cfb-border: #E3E6EF;
@@ -7,28 +7,84 @@
 html[data-theme="dark"] {
   --nf-cfb-bg: rgba(255, 255, 255, .05);
   --nf-cfb-border: rgba(255, 255, 255, .12);
-  --nf-cfb-label: rgba(255, 255, 255, .62);
+  --nf-cfb-label: rgba(255, 255, 255, .78);
   --nf-cfb-value: #F2F4FA;
-  --nf-cfb-amount: #E9C46A;
-  --nf-cfb-amount-bg: rgba(212, 175, 55, .10);
-  --nf-cfb-amount-border: rgba(212, 175, 55, .35);
+  --nf-cfb-focus: rgba(212, 175, 55, .6);
 }
 .field.lwz-cf.cf-case {
-  display: grid; gap: 6px; padding: 10px 14px; border-radius: 12px;
-  background: var(--nf-cfb-bg); border: 1px solid var(--nf-cfb-border);
+  display: grid; gap: 6px; padding: 0; border: 0; background: none; border-radius: 0;
 }
-.field.lwz-cf.cf-case .cf-input-wrap { display: flex; align-items: center; gap: 8px; }
+.field.lwz-cf.cf-case .cf-input-wrap { display: flex; align-items: center; gap: 8px; position: relative; }
 .field.lwz-cf.cf-case .cf-input-wrap > input { flex: 1 1 auto; min-width: 0; }
 .field.lwz-cf.cf-case .cf-unit { font-size: 13px; font-weight: 600; white-space: nowrap; }
-/* Both themes: the glass box is the field container, so the input inside has no border/background of its own (text colour unchanged in light). */
-.field.lwz-cf.cf-case .cf-input-wrap > input { background: transparent; border: 0; box-shadow: none; padding-inline: 0; outline: 0; }
-html[data-theme="dark"] .field.lwz-cf.cf-case,
-html[data-theme="dark"] .field.lwz-cf.cf-case > .lwz-cf-label { color: var(--nf-cfb-label) !important; font-weight: 600; }
-html[data-theme="dark"] .field.lwz-cf.cf-case .lwz-cf-paren { color: var(--nf-cfb-label); }
-html[data-theme="dark"] .field.lwz-cf.cf-case input {
-  background: transparent !important; border: 0 !important; box-shadow: none !important; padding-inline: 0; color: var(--nf-cfb-value) !important; font-weight: 600;
+.field.lwz-cf.cf-case input,
+.cf-admin select,
+.cf-admin textarea,
+.cf-admin input[type="text"] {
+  min-height: 48px; height: 48px; border-radius: 12px; padding: 0 14px;
+  background: var(--nf-cfb-bg); border: 1px solid var(--nf-cfb-border); box-shadow: none;
 }
-html[data-theme="dark"] .field.lwz-cf.cf-case:focus-within { border-color: rgba(212, 175, 55, .6); }
-html[data-theme="dark"] .field.lwz-cf.cf-case[data-amount="true"] { background: var(--nf-cfb-amount-bg); border-color: var(--nf-cfb-amount-border); }
-html[data-theme="dark"] .field.lwz-cf.cf-case[data-amount="true"] input,
-html[data-theme="dark"] .field.lwz-cf.cf-case[data-amount="true"] .cf-unit { color: var(--nf-cfb-amount) !important; }
+.cf-admin textarea { height: auto; min-height: calc(3 * 1.7em + 20px); padding: 10px 14px; line-height: 1.7; resize: vertical; }
+.cf-admin select {
+  appearance: none; -webkit-appearance: none; cursor: pointer; padding-inline-end: 38px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: left 12px center; background-size: 16px 16px;
+}
+html[data-theme="dark"] .cf-admin select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23E6E9F2' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+.field.lwz-cf.cf-case input:focus,
+.cf-admin select:focus,
+.cf-admin textarea:focus { outline: 0; border-color: var(--nf-cfb-focus, rgba(212, 175, 55, .6)); box-shadow: 0 0 0 3px rgba(212, 175, 55, .18); }
+
+/* Dark: labels and typed text */
+html[data-theme="dark"] .field.lwz-cf.cf-case > .lwz-cf-label,
+html[data-theme="dark"] .field.lwz-cf.cf-case .lwz-cf-paren,
+html[data-theme="dark"] .cf-admin label,
+html[data-theme="dark"] .cf-admin label > span,
+html[data-theme="dark"] .cf-admin div > span { color: var(--nf-cfb-label) !important; }
+html[data-theme="dark"] .field.lwz-cf.cf-case > .lwz-cf-label { font-weight: 600; }
+html[data-theme="dark"] .field.lwz-cf.cf-case input,
+html[data-theme="dark"] .cf-admin select,
+html[data-theme="dark"] .cf-admin textarea,
+html[data-theme="dark"] .cf-admin input[type="text"] { color: var(--nf-cfb-value) !important; }
+html[data-theme="dark"] .field.lwz-cf.cf-case input,
+html[data-theme="dark"] .cf-admin select,
+html[data-theme="dark"] .cf-admin textarea { background-color: var(--nf-cfb-bg) !important; border: 1px solid var(--nf-cfb-border) !important; }
+html[data-theme="dark"] .field.lwz-cf.cf-case input:focus,
+html[data-theme="dark"] .cf-admin select:focus,
+html[data-theme="dark"] .cf-admin textarea:focus { border-color: var(--nf-cfb-focus) !important; }
+
+/* Admin checkboxes: 20px box, 44px touch area (the label around it is the hit target). */
+.cf-admin input[type="checkbox"] { width: 20px; height: 20px; min-width: 20px; margin: 0; flex: none; accent-color: #3f5fb4; }
+.cf-admin label:has(> input[type="checkbox"]) { min-height: 44px; align-items: center !important; cursor: pointer; }
+
+/* t1115 r2 — issue dialog footer: filled primary «تأیید و صدور مجدد قرارداد», outline «انصراف», both ≥44px.
+   The .fdv1 / dark `button{background:none;border:0}` resets are overridden here, scoped to this footer only. */
+.form-footer.cf-issue-footer { display: flex; gap: 10px; align-items: center; }
+.form-footer.cf-issue-footer > .btn { min-height: 44px; height: 44px; padding: 0 18px; border-radius: 12px; font-weight: 700; justify-content: center; }
+.fdv1 .form-footer.cf-issue-footer > .btn.cf-issue-submit,
+html[data-theme="dark"] .form-footer.cf-issue-footer > .btn.cf-issue-submit,
+.form-footer.cf-issue-footer > .btn.cf-issue-submit { background: #3f5fb4 !important; border: 1px solid #3f5fb4 !important; color: #fff !important; }
+.fdv1 .form-footer.cf-issue-footer > .btn.cf-issue-cancel,
+html[data-theme="dark"] .form-footer.cf-issue-footer > .btn.cf-issue-cancel,
+.form-footer.cf-issue-footer > .btn.cf-issue-cancel { background: transparent !important; border: 1px solid #cbd5e1 !important; color: #172950 !important; }
+html[data-theme="dark"] .form-footer.cf-issue-footer > .btn.cf-issue-cancel { border-color: rgba(255, 255, 255, .28) !important; color: #E6E9F2 !important; }
+@media (max-width: 599px) {
+  .form-footer.cf-issue-footer { flex-direction: column; align-items: stretch; }
+  .form-footer.cf-issue-footer > .btn { width: 100%; }
+}
+
+/* t1115 r2 — «گزارش خطا» in shared Modal headers: icon-only 44×44 below 600px. Same declarations as t1113 r3's
+   `.modal-plan-wizard .modal-head .diag-inline` rule, so the two branches stay compatible; aria-label/title are on the button. */
+@media (max-width: 599px) {
+  .modal .modal-head .diag-inline { width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; margin: 0; font-size: 0; gap: 0; overflow: hidden; display: grid; place-items: center; white-space: nowrap; }
+  .modal .modal-head .diag-inline svg { width: 18px; height: 18px; }
+}
+
+/* t1115 r2 (optional) — wizard «ادامه»: text arrow «←» (U+2190) instead of the chevron icon, like the other RTL wizards. */
+.lwz .lwz-next-arrow { display: inline-block; font-size: 18px; line-height: 1; margin-inline-start: 2px; }
+
+/* t1115 r2 — admin «ثبت ویرایش»: filled primary when enabled; the .fdv1 / dark `button{background:none}` resets would otherwise strip it. */
+.cf-admin [data-testid="admin-edit-submit"].btn-primary:not(:disabled) { background: #3f5fb4 !important; border: 1px solid #3f5fb4 !important; color: #fff !important; min-height: 44px; }
+.cf-admin [data-testid="admin-edit-submit"].btn-primary:disabled { min-height: 44px; cursor: not-allowed; }
