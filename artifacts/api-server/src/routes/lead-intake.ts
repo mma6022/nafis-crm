@@ -15,6 +15,7 @@ import type { AuthUser } from "../lib/auth";
 import { requirePermission } from "../lib/access-control";
 import { crmDb, queryRow, queryRows, runTransaction } from "../lib/crm-db";
 import { URGENT_CLEAR_REASONS, URGENT_REASONS, URGENT_STAFF_OTHER_MAX, URGENT_CLEAR_NOTE_MAX } from "../lib/customer-urgent";
+import { traineeNotInSql } from "../lib/multi-team"; // t1105: trainee set unified (empty)
 import { defaultOwnerDecision } from "../lib/default-owner-rule";
 import {
   applyStaffUrgent, crmCallStartedSql, defaultLeadSourceForUser, defaultSourceBySeller, ensureLeadIntakeSchema, INTAKE_RANKS, intakeStartedAt,
@@ -126,7 +127,7 @@ router.get("/lead-intake/urgent-waiting", guard, (_req, res) => {
 const settingsView = () => ({
   defaultSourceBySeller: defaultSourceBySeller(crmDb), intakeStartedAt: intakeStartedAt(crmDb),
   leadSources: Object.entries(LEAD_SOURCES).filter(([k]) => k !== "other").map(([key, l]) => ({ key, label: l })),
-  sellers: queryRows<{ id: number; name: string }>("SELECT id, name FROM salespersons WHERE active=1 AND id NOT IN (5,19,20) ORDER BY id").map((s) => ({ id: Number(s.id), name: s.name })),
+  sellers: queryRows<{ id: number; name: string }>(`SELECT id, name FROM salespersons WHERE active=1${traineeNotInSql()} ORDER BY id`).map((s) => ({ id: Number(s.id), name: s.name })),
   log: queryRows<any>("SELECT id, key, old_value oldValue, new_value newValue, actor_user_id actorUserId, via, created_at createdAt FROM lead_intake_settings_log ORDER BY id DESC LIMIT 20"),
 });
 router.get("/lead-intake/admin/settings", guard, (_req, res) => {

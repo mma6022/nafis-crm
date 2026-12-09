@@ -16,7 +16,7 @@
  * sits before this one). t961: a per-user allow grant opens that page's own endpoints inside the lockdown (paLockdownOpens); everything else stays locked.
  */
 import { crmDb, execute, queryRow, queryRows, runTransaction } from "./crm-db";
-import { isTraineeUser } from "./multi-team";
+import { isTraineeUser, BASE_TRAINEE_USER_IDS } from "./multi-team";
 import { elLocked } from "./expert-lockdown";
 import { PA_BY_KEY, paLockApi, PA_PAGES, paGrantable, paMatch, paPermissionsFor, paPhase1, type PaPage } from "./page-access-registry";
 import type { NextFunction, Request, Response } from "express";
@@ -26,7 +26,7 @@ export const PA_FLAG = "flag.page_access_v1";
 export const PA_LOCKDOWN_OVERRIDE = true;
 export const PA_NEVER_USER_IDS: readonly number[] = [29];
 /** Trainee users named by Mohammad (t942u) in addition to the system trainee rule (multi-team / base lists). */
-export const PA_TRAINEE_USER_IDS: readonly number[] = [27, 31];
+export const PA_TRAINEE_USER_IDS: readonly number[] = BASE_TRAINEE_USER_IDS; // t1105: empty; was [27, 31]
 export type PaLevel = "view" | "manage";
 type PaUser = { id: number; role: string; salespersonId?: number | null; baseRole?: string; salesManager?: boolean; permissions?: string[]; active?: boolean };
 export type PaEffective = { grants: Record<string, PaLevel>; blocked: string[]; error?: boolean; locked?: boolean };

@@ -30,6 +30,7 @@
     "check:no-request-type": "node scripts/no-request-type-check.mjs",
     "test:voip-anywhere": "node --experimental-strip-types scripts/voip-anywhere-fixture.mjs",
     "test:bottom-nav-v2": "node --experimental-strip-types scripts/bottom-nav-v2-fixture.mjs",
+    "test:t1105-no-trainees": "node --experimental-strip-types scripts/t1105-no-trainees-fixture.mjs",
     "test:t1105-expert-dock": "node --experimental-strip-types scripts/t1105-expert-dock-fixture.mjs",
     "test:my-performance-v11-dock": "node --experimental-strip-types scripts/my-performance-v11-dock-fixture.mjs",
     "test:my-performance-v12-format": "node --experimental-strip-types scripts/my-performance-v12-format-fixture.mjs",

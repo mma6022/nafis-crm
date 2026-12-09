@@ -12,7 +12,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 export const URGENT_BELL_USER_ID = 8;
-const NO_BELL_SALESPERSONS = [5, 19, 20];
+const NO_BELL_SALESPERSONS: number[] = []; // t1105: no trainees (multi-team.ts NO_TRAINEES); was [5, 19, 20]
 const NO_BELL_USERS = [29];
 const MT_FLAG = "flag.multi_team_v1";
 

@@ -16,6 +16,7 @@ import {
   performDummyPasswordCheck,
   verifyPassword,
 } from "../lib/auth";
+import { isTraineeUser } from "../lib/multi-team";
 
 const router: IRouter = Router();
 const failures = new Map<
@@ -88,7 +89,11 @@ router.get("/session", (req, res): void => {
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
-  res.json(GetAuthSessionResponse.parse({ user }));
+  const parsed = GetAuthSessionResponse.parse({ user });
+  // t1105: single trainee source for the UI. Nobody is a trainee now (multi-team.ts NO_TRAINEES), so this is false.
+  let isTrainee = false;
+  try { isTrainee = user.role === "salesperson" && isTraineeUser(Number(user.id), user.salespersonId ?? null); } catch { isTrainee = false; }
+  res.json({ ...parsed, user: { ...parsed.user, isTrainee } });
 });
 
 router.patch("/profile", (req, res): void => {

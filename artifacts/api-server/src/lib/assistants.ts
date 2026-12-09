@@ -37,7 +37,7 @@ import express, { Router, type Request, type Response, type NextFunction } from 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { ensureSchemaObject } from "./schema-objects";
-import { isTraineeSalespersonOn, installAssistantBellGuard } from "./multi-team";
+import { isTraineeSalespersonOn, installAssistantBellGuard, BASE_TRAINEE_SALESPERSON_IDS } from "./multi-team";
 import { maskData, maskText, maskPhone } from "./smart-filing";
 import { loanRequests, allNotes, latestNote, customerFamily } from "./assistant-notes";
 import { expertCallsToday, EXPERT_CALLS_DEFINITION, tehranDayStartMs } from "./expert-calls";
@@ -70,7 +70,7 @@ export type Deps = { db: Db; now?: () => Date; actor: (res: Response) => Actor |
   /** Extra runner routes owned by another module (e.g. Bale POST /bale/send); mounted after auth, before the deny-by-default catch-all. */
   extendRunner?: (runner: Router, h: { inScope: (a: any, customerId: number) => boolean; replyScope?: (a: any, customerId: number) => boolean }) => void };
 
-export const TRAINEE_SALESPERSON_IDS = [5, 19, 20];
+export const TRAINEE_SALESPERSON_IDS: number[] = [...BASE_TRAINEE_SALESPERSON_IDS]; // t1105: empty (no trainees); was [5, 19, 20]
 export const EXCLUDED_USER_IDS = [29];
 /** AR30: an assistant bell row (actor_key 'assistant:*') never goes to user 29, a trainee role or a user bound to a trainee
  *  salesperson id (5/19/20). Checked in code (bell(), expert-analysis bell) AND by the DB trigger trg_assistant_bell_recipient_guard. */
@@ -81,7 +81,7 @@ export function assistantBellBlocked(u: { id?: unknown; role?: unknown; salesper
 }
 export const ASSISTANT_BELL_GUARD_TRIGGER = `CREATE TRIGGER IF NOT EXISTS trg_assistant_bell_recipient_guard BEFORE INSERT ON site_notification_events
   WHEN NEW.actor_key LIKE 'assistant:%' AND NEW.recipient_user_id IS NOT NULL AND (NEW.recipient_user_id IN (${EXCLUDED_USER_IDS.join(",")})
-    OR EXISTS(SELECT 1 FROM users WHERE id=NEW.recipient_user_id AND (role='trainee' OR salesperson_id IN (${TRAINEE_SALESPERSON_IDS.join(",")}))))
+    OR EXISTS(SELECT 1 FROM users WHERE id=NEW.recipient_user_id AND (role='trainee' OR salesperson_id IN (${TRAINEE_SALESPERSON_IDS.join(",") || "NULL"}))))
   BEGIN SELECT RAISE(IGNORE); END`;
 export const MAX_WAIT_S = 25;
 /** Staff thread message polls no longer hold the request for 20s (that was the live ~20s /messages time). */

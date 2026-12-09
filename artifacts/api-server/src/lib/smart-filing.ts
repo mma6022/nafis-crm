@@ -9,7 +9,7 @@
 import express, { Router, type Request, type Response, type NextFunction } from "express";
 import { EXPERT_INTRO_TRAINEE_SALESPERSON_IDS } from "./expert-intro-sms-core";
 import { withPlanPrefix } from "./plan-label";
-const TRAINEE_SALESPERSON_IDS: readonly number[] = EXPERT_INTRO_TRAINEE_SALESPERSON_IDS; // کارآموزها 5/19/20
+const TRAINEE_SALESPERSON_IDS: readonly number[] = EXPERT_INTRO_TRAINEE_SALESPERSON_IDS; // t1105: empty (no trainees); was کارآموزها 5/19/20
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";

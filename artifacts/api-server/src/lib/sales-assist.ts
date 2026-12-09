@@ -23,7 +23,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { crmDb, execute, queryRow, queryRows } from "./crm-db";
 import { getTeamSalesConfig, teamConfigFor } from "./team-sales";
-import { isTraineeSalesperson, mtFlagOn, resolveTeam } from "./multi-team";
+import { BASE_TRAINEE_SALESPERSON_IDS, isTraineeSalesperson, mtFlagOn, resolveTeam } from "./multi-team";
 import { topOfList, realCallSql, type TopEntry } from "./site-leads";
 
 /** Base points at level 5 (×1). */
@@ -64,7 +64,7 @@ export const snoozeLabel = (hours: number) => (hours > 0 ? `${hours.toLocaleStri
 export const SALES_ASSIST_DEFAULTS: SalesAssistSettings = {
   levels: Object.fromEntries(Object.keys(SALES_ASSIST_SIGNALS).map((k) => [k, 5])) as Record<SignalKey, number>, snoozeHours: 3,
 };
-export const SALES_ASSIST_EXCLUDED_SALESPERSONS = [5, 19, 20];
+export const SALES_ASSIST_EXCLUDED_SALESPERSONS: number[] = [...BASE_TRAINEE_SALESPERSON_IDS]; // t1105: empty (no trainees); was [5, 19, 20]
 export const SALES_ASSIST_EXCLUDED_USERS = [29];
 export const NOT_NOW_REASONS = {
   busy: "مشغول تماس دیگه‌ام",

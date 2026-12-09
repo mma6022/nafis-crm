@@ -1,6 +1,7 @@
 /** «دستیار هوشمند» staff client (api-server lib/assistants.ts). The server is the real gate for scope. */
 /** 'manager' = «احمد | مدیر فروش» (admin only, read-only reports). */
 export type AsKind = 'sales' | 'filing' | 'manager';
+import { isTraineeUi, UI_TRAINEE_SALESPERSON_IDS } from '@/lib/trainees';
 export type AsPrefs = { sound: boolean; dndUntil: string | null; dnd: boolean; quiet: boolean };
 export type AsMine = { id: number; slug: string; name: string; label: string; kind: AsKind; threadId: number; unread: number; typing: boolean; online: boolean };
 export type AsMessage = {
@@ -33,10 +34,10 @@ export const faNum = (n: number | string) => String(n).replace(/\d/g, d => '۰۱
 export const asTime = (iso: string | null) => iso ? new Date(iso).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }) : '';
 export const asWhen = (iso: string | null) => iso ? new Date(iso).toLocaleString('fa-IR-u-ca-persian', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Tehran' }) : '—';
 /** Who may see the assistant UI at all (mirrors the server; trainees 5/19/20 and user 29 never). */
-export const AS_TRAINEES: readonly number[] = [19, 22];
-export function asVisibleTo(user: { id?: number; role?: string | null; salespersonId?: number | null } | null | undefined) {
+export const AS_TRAINEES: readonly number[] = UI_TRAINEE_SALESPERSON_IDS; // t1105: empty (no trainees); was [19, 22]
+export function asVisibleTo(user: { id?: number; role?: string | null; salespersonId?: number | null; isTrainee?: boolean | null } | null | undefined) {
   if (!user || user.id === 29) return false;
-  if (user.role === 'salesperson') return Boolean(user.salespersonId && !AS_TRAINEES.includes(user.salespersonId));
+  if (user.role === 'salesperson') return Boolean(user.salespersonId && !isTraineeUi(user));
   return user.role === 'admin' || user.role === 'registrar';
 }
 

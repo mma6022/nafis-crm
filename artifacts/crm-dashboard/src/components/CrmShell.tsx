@@ -39,7 +39,8 @@ import { useHeaderReminder } from '@/components/multi-case/HeaderReminder';
 import { useMultiCaseStatus } from '@/lib/multi-case';
 import { sfScope } from '@/features/smart-filing/access';
 import { baleNavVisible } from '@/features/bale/api';
-import { layoutFor, menuKindFor, TRAINEE_SALESPERSON_IDS } from './nav-layout';
+import { layoutFor, menuKindFor } from './nav-layout';
+import { isTraineeUi } from '../lib/trainees.ts';
 import { EL_UIDS, elPageAllowed, useLockdownMe } from '@/features/expert-lockdown/api';
 import { navHrefAllowedWhenLocked } from '@/features/expert-lockdown/guard';
 import { LockdownNotice } from '@/features/expert-lockdown/LockdownNotice';
@@ -383,8 +384,8 @@ export function CrmShell({ children }: { children: ReactNode }) {
     if ('staffOnly' in item && item.staffOnly) return user?.role === 'admin' || user?.role === 'registrar';
     if ('adminOnly' in item && item.adminOnly) return user?.role === 'admin';
     if (item.segments) return Boolean(segMe?.canView);
-    if (item.perf) { const u = user as { id?: number; role?: string; salespersonId?: number | null } | undefined;
-      return (u?.role === 'admin' && u?.id !== 29) || (u?.role === 'salesperson' && !!u?.salespersonId && !TRAINEE_SALESPERSON_IDS.includes(u.salespersonId)); }
+    if (item.perf) { const u = user as { id?: number; role?: string; salespersonId?: number | null; isTrainee?: boolean | null } | undefined;
+      return (u?.role === 'admin' && u?.id !== 29) || (u?.role === 'salesperson' && !!u?.salespersonId && !isTraineeUi(u)); }
     if (item.bale) return baleNavVisible(user as { id?: number; role?: string; salespersonId?: number | null } | undefined);
     if ('smartFiling' in item && item.smartFiling) return sfScope(user as { role?: string; salespersonId?: number | null } | undefined) !== null;
     const needed = ([] as string[]).concat((item as { permission?: string | string[] }).permission ?? []);

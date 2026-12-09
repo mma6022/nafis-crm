@@ -11,10 +11,10 @@ import { crmDb, execute, executeChanges, queryRow, queryRows, type SqlValue } fr
 import { ensureOfficialHolidaysSchema, isOfficialHoliday } from "./official-holidays";
 import { openUrgentFlags } from "./lead-intake";
 import { ADMIN_LIKE_SQL } from "./sales-manager";
-import { isTraineeSalesperson, isTraineeUser } from "./multi-team";
+import { isTraineeSalesperson, isTraineeUser, BASE_TRAINEE_SALESPERSON_IDS, BASE_TRAINEE_USER_IDS } from "./multi-team";
 
-export const CQ_TRAINEE_SALESPERSON_IDS: readonly number[] = [5, 19, 20];
-export const CQ_TRAINEE_USER_IDS: readonly number[] = [6, 27, 28];
+export const CQ_TRAINEE_SALESPERSON_IDS: readonly number[] = BASE_TRAINEE_SALESPERSON_IDS; // t1105: empty; was [5, 19, 20]
+export const CQ_TRAINEE_USER_IDS: readonly number[] = BASE_TRAINEE_USER_IDS; // t1105: empty; was [6, 27, 28]
 export const CQ_EXCLUDED_USER_IDS: readonly number[] = [29];
 
 export const CQ_FLAGS = ["result", "autoclose", "assistant_reminders", "queue", "modal", "hide_not_now", "p1_notify",

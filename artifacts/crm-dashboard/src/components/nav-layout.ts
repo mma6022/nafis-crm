@@ -5,20 +5,20 @@
  * access — every route stays reachable by link/URL with the same permission checks as before.
  * Roles without a layout here (funder, accounting, salesperson without salespersonId) keep the old grouped menu.
  */
+import { isTraineeUi, UI_TRAINEE_SALESPERSON_IDS } from '../lib/trainees.ts';
 export type MenuKind = 'expert' | 'trainee' | 'registrar' | 'admin' | 'expertLocked';
 export type MainEntry = { href: string; label?: string; fallback?: string } | { action: 'assistant'; label: string };
 export type MoreGroup = { id: string; label?: string; hrefs: string[] };
 export type RoleMenu = { main: MainEntry[]; more: MoreGroup[]; hide?: string[]; shortcuts: string[] };
 
-/** Trainee salespeople (same list as smart filing / sales assist). */
-/** Fallback trainee salespeople (Younesi 19, Milad 22). Arash 5 and Khordkar 20 are team experts (t765u). */
-export const TRAINEE_SALESPERSON_IDS = [19, 22];
+/** t1105: trainees come from lib/trainees.ts (server isTrainee; the fallback list is empty — was [19, 22]). */
+export const TRAINEE_SALESPERSON_IDS: readonly number[] = UI_TRAINEE_SALESPERSON_IDS;
 
-export const menuKindFor = (user?: { role?: string | null; salespersonId?: number | null } | null): MenuKind | null => {
+export const menuKindFor = (user?: { role?: string | null; salespersonId?: number | null; isTrainee?: boolean | null } | null): MenuKind | null => {
   if (!user) return null;
   if (user.role === 'admin') return 'admin';
   if (user.role === 'registrar') return 'registrar';
-  if (user.role === 'salesperson' && user.salespersonId) return TRAINEE_SALESPERSON_IDS.includes(user.salespersonId) ? 'trainee' : 'expert';
+  if (user.role === 'salesperson' && user.salespersonId) return isTraineeUi(user) ? 'trainee' : 'expert';
   return null;
 };
 
