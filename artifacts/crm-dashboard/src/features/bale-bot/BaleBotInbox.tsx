@@ -35,6 +35,8 @@ import { WalletModal, HeadMenu } from '@/features/bale-fullheight/Wallet';
 import { ExpertDropdown, ChipRow, StatusChip, StarChip, FhRowLabels } from '@/features/bale-fullheight/ListHead';
 import '@/features/bale-fullheight/bale-fullheight.css';
 import './inbox-t1068.css'; // t1068: after the full-height sheet so its row states win
+import './inbox-t1106-dark.css'; // t1106: dark-theme row states for «گفتگوها» (after t1068 so it wins; inert in light)
+import './inbox-t1106-layout.css'; // t1106 r2: desktop glass shell — columns fill to the bottom (both themes)
 
 function faChatPreview(text: string | null | undefined) {
   if (!text) return text ?? null;
