@@ -298,6 +298,7 @@ import { registerSignReminderRoutes } from "./bale-sign-reminder";
 import { srChatView, srFlagOn } from "../lib/bale-sign-reminder";
 import { ensureCustomerBaleSchema, cbAnyFlagOn } from "../lib/customer-bale";
 import { bwsOn, ensureBwsSchema, starsOf } from "../lib/bale-workspace";
+import { bbSearchNorm } from "../lib/bale-inbox-search";
 import { ConsultTagError, canWriteCustomerTags, chatMatchesTagFilter, consultTagsOn, customerSendChannel, ensureConsultTagsSchema, parseTagFilter, recordConsultSend, tagCounts, tagsForCustomers } from "../lib/consult-tags";
 import { shFailReasonFa, shRetryable, shSendGate } from "../lib/social-hub-send";
 export function createBaleBotRouter(): IRouter {
@@ -343,17 +344,24 @@ export function createBaleBotRouter(): IRouter {
     const counts = { all: all.length, unread: all.filter(c => c.unread > 0).length, unlinked: pending.length, pending: pending.length, typedPending: all.filter(c => !gOf.get(c.id)!.linked && gOf.get(c.id)!.rows.some(r => r.pending_typed_phone)).length };
     let list = f === "unread" ? all.filter(c => c.unread > 0) : (f === "unlinked" || f === "pending") ? pending : all;
     if (tagMap && tagFilter) { const tf = tagFilter; list = list.filter(c => chatMatchesTagFilter(c.customer_id != null ? tagMap!.get(Number(c.customer_id)) : undefined, tf)); }
+    // t1105: the search is normalised (ي/ی, ك/ک, digits, ZWNJ) and evaluated ONCE over every entry; the status / tag filters then intersect with it.
+    // `counts.search` tells the list how many entries the same search finds under each status filter, so an empty list can say
+    // «در «همه» N مورد پیدا شد» instead of looking broken next to the unfiltered counters.
+    let searchCounts: { all: number; unread: number; pending: number } | null = null;
     if (q) {
-      const qd = q.replace(/^[#@]/, "");
-      const qn = qd.replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
+      const nq = bbSearchNorm(q); const nqd = bbSearchNorm(q.replace(/^[#@]/, ""));
+      const has = (field: string | null | undefined) => { const n = bbSearchNorm(field); return n.includes(nq) || (nqd !== nq && n.includes(nqd)); };
+      const flagOn = bcFlagOn();
       const hit = (c: ChatRow & { owner_id: number }) => {
-        const title = bcFlagOn() ? bcInboxTitle(c, customerBrief(c.customer_id)?.name ?? null) : chatName(c);
         const cust = c.customer_id ? customerBrief(c.customer_id) : null;
-        return title.includes(q) || chatName(c).includes(q) || (c.username ?? "").toLowerCase().includes(qd.toLowerCase())
-          || (cust?.name ?? "").includes(q) || (c.customer_id != null && String(c.customer_id) === qn);
+        const title = flagOn ? bcInboxTitle(c, cust?.name ?? null) : chatName(c);
+        return has(title) || has(chatName(c)) || has(c.username) || has(cust?.name) || (c.customer_id != null && nqd !== "" && String(c.customer_id) === nqd);
       };
-      list = list.filter(c => gOf.get(c.id)!.rows.some(hit));
+      const found = new Set<number>(all.filter(c => gOf.get(c.id)!.rows.some(hit)).map(c => c.id));
+      searchCounts = { all: found.size, unread: all.filter(c => found.has(c.id) && c.unread > 0).length, pending: pending.filter(c => found.has(c.id)).length };
+      list = list.filter(c => found.has(c.id));
     }
+    const countsOut = () => ({ ...counts, ...(searchCounts ? { search: searchCounts } : {}) });
     const labelMemo = new Map<number, string>();
     const labelOf = (r: ChatRow & { owner_id: number }) => {
       let l = labelMemo.get(r.bot_id);
@@ -379,10 +387,10 @@ export function createBaleBotRouter(): IRouter {
       const kept = (sv == null ? withStars : withStars.filter(x => x.s === sv))
         .sort((a, b) => (b.s - a.s) || lastOf(b.c).localeCompare(lastOf(a.c)));
       const pf = prefetchChatList(u, kept.map(x => gOf.get(x.c.id)!.head));
-      return res.json({ counts: { ...counts, stars: starCounts, ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: kept.map(x => viewOf(x.c, pf)), experts });
+      return res.json({ counts: { ...countsOut(), stars: starCounts, ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: kept.map(x => viewOf(x.c, pf)), experts });
     }
     const pf = prefetchChatList(u, list.map(c => gOf.get(c.id)!.head));
-    res.json({ counts: { ...counts, ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: list.map(c => viewOf(c, pf)), experts });
+    res.json({ counts: { ...countsOut(), ...(tagMap ? { tags: tagCounts(all, tagMap) } : {}) }, chats: list.map(c => viewOf(c, pf)), experts });
   });
 
   r.get("/bale-bot/chats/:id", async (req, res) => {
