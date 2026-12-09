@@ -9,6 +9,7 @@ import './bale-bot.css';
 import './bale-contact.css';
 import '../customer-bale/customer-bale.css';
 import { SignReminderActs, SignReminderBanner, SignReminderSys, signStatusLabel } from '../bale-sign-reminder/SignReminderActs';
+import { emptyHint } from './empty-hint';
 import { bbFetch, BbError, useBaleBotMe, bbListTime, bbTime, bbDay, bbDayKey, bbSize, bbDur, fa, fd, toLatin, PHONE_OK, bbUrl,
   type BbMe, type BbChat, type BbChats, type BbMessage } from './api';
 import { I, Ava, Nm, Cid, Ph, Uname, Unverified, useToast, Steps, Modal, copyText, FaPhones, faPhoneString } from './ui';
@@ -270,14 +271,14 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
   const showExperts = me.view === 'all' || (data?.experts?.length ?? 0) > 0;
   return <section className="pane lst" aria-label="گفتگوها" ref={secRef} onScrollCapture={onScrollCap}>
     {me.view === 'own' && me.bot?.status === 'err' ? <div className="offb" role="alert"><I n="alert" /><div><b>ربات شما قطع است</b><span>بله توکن ربات را قبول نکرد و پیام تازه نمی‌رسد. پیام‌های این مدت فقط ۲۴ ساعت روی بله می‌ماند؛ به مدیر سیستم بگویید توکن را عوض کند.</span></div></div> : null}
-    <div className="lh"><div className="r1"><h2>گفتگوهای بله</h2>{fh && me.view === 'own' && u ? <button className="btn lk sm" type="button" title={`ble.ir/${u}`} aria-label={`کپی لینک ربات من، ble.ir/${u}`} onClick={() => copyText(`https://ble.ir/${u}`, toast)}><I n="copy" />لینک ربات من</button> : null}{me.canManage ? <Link className="btn lk sm" href="/bale-bot/admin"><I n="shield" />ربات‌ها</Link> : null}</div>
+    <div className="lh"><div className="r1">{fh && me.view === 'own' && u ? <button className="btn lk sm" type="button" title={`ble.ir/${u}`} aria-label={`کپی لینک ربات من، ble.ir/${u}`} onClick={() => copyText(`https://ble.ir/${u}`, toast)}><I n="copy" />لینک ربات من</button> : null}{me.canManage ? <Link className="btn lk sm" href="/bale-bot/admin"><I n="shield" />ربات‌ها</Link> : null}</div>
       {fh ? (showExperts ? <ExpertDropdown experts={data?.experts ?? []} value={expert} onChange={setExpert} /> : null)
         : showExperts ? <div className="mgf" role="radiogroup" aria-label="کارشناس">
         <button className="fb" type="button" role="radio" aria-checked={expert === ''} onClick={() => setExpert('')}>همه‌ی کارشناس‌ها</button>
         {(data?.experts ?? []).map((e) => <button key={e.id} className="fb" type="button" role="radio" aria-checked={expert === e.id} onClick={() => setExpert(e.id)}>{e.name}</button>)}</div>
         : null}
       {!fh && me.view === 'own' && u ? <div className="botl"><span className="lg-b"><I n="bale" /></span><span className="bk">ربات من</span><span className="u">@{u}</span><button className="btn lk sm" type="button" aria-label={`کپی لینک ربات من، ble.ir/${u}`} onClick={() => copyText(`https://ble.ir/${u}`, toast)}><I n="copy" />لینک ربات من</button></div> : null}
-      <label className="srch"><I n="search" /><input type="search" placeholder="جستجوی نام، نام کاربری یا شناسه" aria-label="جستجوی گفتگو" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+      <label className="srch"><I n="search" /><input type="search" placeholder="جستجوی نام، نام کاربری، شناسه یا شماره" aria-label="جستجوی گفتگو" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       {fh ? <ChipRow label="فیلتر وضعیت و ستاره">
         <span role="radiogroup" aria-label="فیلتر گفتگوها" className="bfh-grp">
           <StatusChip on={filter === 'all'} onClick={() => setFilter('all')}>همه</StatusChip>
@@ -337,10 +338,23 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
           {!fh && tags.length ? <span className="tg">{tags}</span> : null}
           {c.tags?.length ? <span className="ct-root ct-row-chips"><TagChips tags={c.tags} max={2} /></span> : null}
           {me.contactFeature && otherFile(c) && (c.customer?.phone || c.customer?.canOpen) ? <div className="bc-row-more">{c.customer!.phone ? <Ph phone={c.customer!.phone} toast={toast} /> : null}{c.customer!.canOpen ? <Link className="btn gh sm" href={`/customers/${c.customer!.id}`} onClick={(e) => e.stopPropagation()}><I n="file" />مشاهده‌ی پرونده</Link> : null}{c.customer!.expert ? <span className="bc-own">مسئول: {c.customer!.expert}</span> : null}</div> : null}</li>; })}</ul>
-      : <div className="lempty"><b>گفتگویی پیدا نشد</b></div>}
+      : <EmptyList data={data} q={q} filter={filter} expert={expert} tagFilter={tagFilter} star={bw.star} contactFeature={!!me.contactFeature}
+          onAll={() => setFilter('all')} onClear={() => { setQ(''); setFilter('all'); setExpert(''); setTagFilter({ ids: [], none: false, mode: 'any' }); bw.setStar(''); }} />}
     {data && data.counts.all ? <p className="lfoot"><I n="clock" />فقط گفتگوهای ربات‌های بله این‌جا هستند.</p> : null}
     </div>
   </section>;
+}
+
+/** t1105: an empty list that says WHY (search / status / expert / tags / stars persist between visits) and offers the way out. */
+function EmptyList({ data, q, filter, expert, tagFilter, star, contactFeature, onAll, onClear }: { data?: BbChats; q: string; filter: string; expert: number | ''; tagFilter: TagFilterState; star: string; contactFeature: boolean; onAll: () => void; onClear: () => void }) {
+  const h = emptyHint({ q, filter, expert, expertName: data?.experts.find((e) => e.id === expert)?.name, tagsActive: tagFilter.none || tagFilter.ids.length > 0, star, contactFeature, search: data?.counts.search });
+  if (!h.narrowed) return <div className="lempty"><b>گفتگویی پیدا نشد</b></div>;
+  return <div className="lempty" data-testid="bb-empty-hint"><b>گفتگویی پیدا نشد</b>
+    <span className="leh-why">فیلترهای فعال: {h.parts.join('، ')}.</span>
+    <span className="leh-act">
+      {h.searchInAll > 0 ? <button className="btn gh sm" type="button" onClick={onAll} data-testid="bb-empty-all">نمایش {fa(h.searchInAll)} مورد در همه‌ی گفتگوها</button> : null}
+      <button className="btn gh sm" type="button" onClick={onClear} data-testid="bb-empty-clear">پاک کردن فیلترها</button>
+    </span></div>;
 }
 
 function EmptyMain({ me, toast }: { me: BbMe; toast: (t: string) => void }) {

@@ -54,7 +54,7 @@ export type BbMessage = {
   /** t1068 merged thread: the conversation row and the bot this message came through / went out of. */
   chatRow?: number; src?: string;
 };
-export type BbChats = { counts: { all: number; unread: number; unlinked: number; pending?: number; typedPending?: number; stars?: Record<string, number>; tags?: { byTag: Record<number, number>; unreadByTag: Record<number, number>; untagged: number; untaggedUnread: number } }; chats: BbChat[]; experts: { id: number; name: string }[] };
+export type BbChats = { counts: { all: number; unread: number; unlinked: number; pending?: number; typedPending?: number; search?: { all: number; unread: number; pending: number }; stars?: Record<string, number>; tags?: { byTag: Record<number, number>; unreadByTag: Record<number, number>; untagged: number; untaggedUnread: number } }; chats: BbChat[]; experts: { id: number; name: string }[] };
 export type BbAdminExpert = { id: number; name: string; salespersonId: number | null; flagOn: boolean; bot: BbBot; noSend: boolean };
 
 const base = () => (import.meta.env.BASE_URL || '/').replace(/\/$/, '');

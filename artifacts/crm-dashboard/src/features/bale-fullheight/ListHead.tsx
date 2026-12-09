@@ -39,6 +39,22 @@ export function ChipRow({ children, label }: { children: ReactNode; label: strin
   const sc = useRef<HTMLDivElement>(null); const [fade, setFade] = useState({ l: false, r: false });
   const upd = () => { const el = sc.current; if (!el) return; const max = el.scrollWidth - el.clientWidth; const x = Math.abs(el.scrollLeft); const l = max > 2 && x < max - 2; const r = max > 2 && x > 2; setFade((p) => (p.l === l && p.r === r ? p : { l, r })); };
   useLayoutEffect(() => { upd(); const el = sc.current; if (!el) return; const ro = new ResizeObserver(upd); ro.observe(el); return () => ro.disconnect(); });
+  // t1105 r2 (Armita): the active status chip can sit under the edge fade (1280) or be cut off (390) when the page opens with a remembered filter, or after the filter changes.
+  // Bring it into view horizontally inside THIS row only (manual scrollLeft, so the page itself never scrolls vertically). Runs when the active chip changes, not on every render,
+  // so a user who scrolls the row by hand is not pulled back.
+  const seenActive = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = sc.current; if (!el) return;
+    const on = el.querySelector<HTMLElement>('.bfh-chip.on[role="radio"]');
+    if (!on) { seenActive.current = null; return; }
+    if (seenActive.current === on) return;
+    seenActive.current = on;
+    const er = el.getBoundingClientRect(); const cr = on.getBoundingClientRect(); const pad = 28; // room for the edge fade
+    let d = 0;
+    if (cr.left < er.left + pad) d = cr.left - (er.left + pad);
+    else if (cr.right > er.right - pad) d = cr.right - (er.right - pad);
+    if (Math.abs(d) > 1) el.scrollLeft += d;
+  });
   return <div className="bfh-hs" data-fade-l={fade.l || undefined} data-fade-r={fade.r || undefined}>
     <div className="bfh-fl" ref={sc} onScroll={upd} role="group" aria-label={label} data-testid="bfh-filters">{children}</div>
   </div>;

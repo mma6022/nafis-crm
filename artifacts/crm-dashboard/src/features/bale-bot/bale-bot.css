@@ -792,3 +792,13 @@
 .bbt .bdt-retform .bdt-retcancel{min-height:44px;background:#fff;color:#0B1450;border:1px solid #94a3b8;border-radius:10px;padding:0 16px}
 /* Armita r3 (optional): returned reason as one red chip; the explanation is in the tooltip */
 .bbt .bdt-retchip{display:inline-flex;align-self:flex-start;max-width:100%;margin-top:3px;padding:1px 8px;border-radius:999px;background:#fdecea;color:#b42318;font-size:12px;line-height:1.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* t1105: empty-list explanation + actions (inherits .lempty; no new colours) */
+.bbt .lempty .leh-why{display:block;margin:2px 0 12px;font-size:13px;line-height:1.7;color:var(--nf-ink-soft)}
+.bbt .lempty .leh-act{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+html[data-theme="dark"] .bbt .lempty .leh-why{color:var(--nfd-nf-ink-soft-fg,#aeb8ca)}
+
+/* t1105 r2 (Armita): 390 top bar — «گفتگوهای بله» was cut to «گفتگوها...» by the compact top bar's ellipsis. On the Bale inbox page only, let the title wrap onto two lines. */
+@media (max-width:480px){
+  body:has(.bbt.bw-fh) .topbar h1{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:normal;line-height:1.25}
+}
