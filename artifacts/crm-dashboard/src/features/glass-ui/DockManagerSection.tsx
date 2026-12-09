@@ -126,7 +126,7 @@ export function DockManagerSection() {
         <div className="dka-sec">در منوی پایین (از راست به چپ)</div>
         <ul className="dka-list">
           {L.map((h, i) => row(bp, h, i, true))}
-          <li className="dka-row fixed" data-testid={`dock-admin-${bp}-fixed-more`}>
+          <li className="dka-row dka-fixed" data-testid={`dock-admin-${bp}-fixed-more`}>
             <span className="dka-grip" aria-hidden="true"><GripVertical size={18} /></span>
             <span className="dka-pos" aria-hidden="true">{faDigits(L.length + 1)}</span>
             <span className="dka-ti" aria-hidden="true"><DockIc n="more" /></span>

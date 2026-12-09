@@ -29,11 +29,19 @@ const P: Record<string, ReactNode> = {
   wallet: <><path d="M3 7a2 2 0 0 1 2-2h13v4" /><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M16 13h2" /></>,
   chat: <path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.1A8 8 0 1 1 20 12z" />,
   logout: <path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h10" />,
+  // t1105 r3 (designer): real Lucide icons (same 1.8 stroke) for items that fell back to the dot
+  contract: <><path d="m18 5-2.414-2.414A2 2 0 0 0 14.172 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2" /><path d="M21.378 12.626a1 1 0 0 0-3.004-3.004l-4.01 4.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z" /><path d="M8 18h1" /></>,
+  bank: <><path d="M10 18v-7" /><path d="M11.12 2.198a2 2 0 0 1 1.76.006l7.866 3.847c.476.233.31.949-.22.949H3.474c-.53 0-.695-.716-.22-.949z" /><path d="M14 18v-7" /><path d="M18 18v-7" /><path d="M3 22h18" /><path d="M6 18v-7" /></>,
+  pct: <><line x1="19" x2="5" y1="5" y2="19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></>,
+  link: <><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></>,
+  bot: <><path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2" /><path d="M20 14h2" /><path d="M15 13v2" /><path d="M9 13v2" /></>,
+  phonecall: <><path d="M13 2a9 9 0 0 1 9 9" /><path d="M13 6a5 5 0 0 1 5 5" /><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384" /></>,
+  team: <><path d="M18 21a8 8 0 0 0-16 0" /><circle cx="10" cy="8" r="5" /><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3" /></>,
   dot: <circle cx="12" cy="12" r="3" />,
 };
 export const DockIc = ({ n }: { n: string }) => <svg className="xd-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{P[n] ?? P.dot}</svg>;
 export const TILE_ICON: Record<string, string> = { '/today': 'today', '/': 'today', '/payment-orders': 'pay', '/loan-applications': 'files', '/reminders': 'rem', '/my-work': 'perf', '/bale-bot': 'bale',
-  '/customers': 'users', '/goods-purchases': 'cart', '/my-queue': 'phone', '/calls': 'phone', '/callback-requests': 'phone', '/my-wallet': 'wallet', '/my-performance': 'perf', '/sales-performance': 'perf', '/sales-kpi': 'perf', '/customer-segments': 'users', '/smart-filing': 'files', '/loan-plans': 'files', '/consultations': 'chat', '/internal-chat': 'chat' };
+  '/customers': 'users', '/goods-purchases': 'cart', '/my-queue': 'phone', '/calls': 'phone', '/callback-requests': 'phone', '/my-wallet': 'wallet', '/my-performance': 'perf', '/sales-performance': 'perf', '/sales-kpi': 'perf', '/customer-segments': 'users', '/contracts': 'contract', '/bank-accounts': 'bank', '/wallet-management': 'wallet', '/sales-commissions': 'pct', '/settings/bale': 'link', '/bale/autoreply': 'bot', '/phone': 'phonecall', '/sales-teams': 'team', '/smart-filing': 'files', '/loan-plans': 'files', '/consultations': 'chat', '/internal-chat': 'chat' };
 const Bd = ({ b, cls = '' }: { b: Badge; cls?: string }) => (b ? <b className={`xd-bd ${b.tone}${cls ? ` ${cls}` : ''}`} aria-hidden="true">{badgeText(b.n)}</b> : null);
 const aria = (label: string, b: Badge) => (b ? `${label}، ${faDigits(b.n)} ${b.what}` : label);
 

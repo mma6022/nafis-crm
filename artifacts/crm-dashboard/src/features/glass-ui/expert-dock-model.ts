@@ -100,7 +100,7 @@ export function dockLayout(i: DockInput, bp: DockBp): DockLayout {
     ...(account.length ? [{ id: 'account' as const, title: 'حساب من', items: account }] : []),
   ];
   const moreN = sumOf(more.flatMap((g) => g.items.map((t) => t.badge))) + (bp === 'mobile' ? Math.max(0, i.chatUnread ?? 0) : 0);
-  const moreBadge: Badge = moreN > 0 ? { n: moreN, tone: 'r', what: 'مورد تازه' } : null;
+  const moreBadge: Badge = moreN > 0 ? { n: moreN, tone: 'g', what: 'مورد تازه' } : null; // t1105 r3: gold like «پرونده‌ها» (it sums the other badges)
   const slots: DockSlot[] = [
     ...onDock.map((h) => ({ key: keyOf(h), href: h, label: dockLabelOf(h, i.labels), badge: b(h) })),
     { key: 'more', label: 'بیشتر', badge: moreBadge },
