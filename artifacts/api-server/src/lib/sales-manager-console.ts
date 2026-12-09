@@ -1190,12 +1190,19 @@ export function overlayExpertQueue(u: AuthUser, body: any, now = new Date()): an
   if (!ov.length && !model) return body;
   const nBlocks = Array.isArray(body.blocks) ? body.blocks.length : 4;
   let items: any[] = [...body.items];
+  // t1121: explicit place the manager gave a row (move with `sort`), same rule as arrangeQueue; last move wins.
+  const sortOf = new Map<any, number>();
   for (const o of ov) {
     const idx = items.findIndex((x) => x.customer_id === o.customer_id && !x.done);
     const it = idx >= 0 ? items[idx] : null;
     if (it?.urgent) continue;
     if (o.action === "remove" && it) { items.splice(idx, 1); continue; }
-    if (o.action === "move" && it) { if (o.block_idx != null) it.blockIdx = Math.min(Math.max(0, o.block_idx), nBlocks - 1); it.smc_manual = true; continue; }
+    if (o.action === "move" && it) {
+      if (o.block_idx != null) it.blockIdx = Math.min(Math.max(0, o.block_idx), nBlocks - 1);
+      it.smc_manual = true;
+      if (o.sort != null) sortOf.set(it, Number(o.sort));
+      continue;
+    }
     if (o.action === "add" && !it) {
       const c = queryRow<{ name: string }>("SELECT name FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [o.customer_id]);
       if (!c) continue;
@@ -1213,13 +1220,38 @@ export function overlayExpertQueue(u: AuthUser, body: any, now = new Date()): an
     let rest = inB.filter((x) => !x.done && !x.urgent && !x.current);
     if (model) rest = rest.map((x, i) => ({ x, i, s: x.smc_manual ? Infinity : scoreRow({ customerId: x.customer_id, type: KIND_KEY[x.kind as DqKind] ?? "fu" } as QRow, model, cache, now) }))
       .sort((p, q) => q.s - p.s || p.i - q.i).map((p) => p.x);
+    if (sortOf.size) {
+      // t1121: rows the manager placed explicitly (sort) take that place inside the block, as in the manager's own list.
+      const placed = rest.filter((x) => sortOf.has(x)).sort((x, y) => sortOf.get(x)! - sortOf.get(y)!);
+      const free = rest.filter((x) => !sortOf.has(x));
+      for (const f of placed) free.splice(Math.min(free.length, Math.max(0, Math.floor(sortOf.get(f)!))), 0, f);
+      rest = free;
+    }
     sorted.push(...fixed, ...rest);
   }
   sorted.push(...items.filter((x) => x.blockIdx == null || x.blockIdx >= nBlocks));
   items = sorted;
+  // t1121: the engine chose «current» before the manager's rows were applied. If that item was removed (or is gone), pick again with the
+  // engine's own rule: first open non-urgent item of the reference block, else first open item. «جاری» / currentId never point at a removed row.
+  let currentId: string | null = body.currentId ?? null;
+  if (ov.length) {
+    const ref = Number.isInteger(body.refBlock) ? Number(body.refBlock) : 0;
+    const stillThere = currentId != null && items.some((x) => x.id === currentId && !x.done);
+    if (!stillThere) {
+      for (const x of items) { x.current = false; x.next = false; }
+      let ci = items.findIndex((x) => x.blockIdx === ref && !x.done && !x.urgent);
+      if (ci < 0) ci = items.findIndex((x) => !x.done);
+      currentId = ci >= 0 ? String(items[ci].id) : null;
+      if (ci >= 0) {
+        items[ci].current = true;
+        const nx = items.slice(ci + 1).find((x) => !x.done);
+        if (nx) nx.next = true;
+      }
+    }
+  }
   items.forEach((x, i) => { x.turn = i + 1; });
   const counts: Record<string, number> = { ...(body.counts ?? {}) };
   for (const k of Object.keys(counts)) counts[k] = 0;
   for (const x of items) if (!x.done) counts[x.kind] = (counts[x.kind] ?? 0) + 1;
-  return { ...body, items, counts, openCount: items.filter((x) => !x.done).length, smc: { manual: ov.length, model: model?.name ?? null } };
+  return { ...body, items, counts, openCount: items.filter((x) => !x.done).length, currentId, smc: { manual: ov.length, model: model?.name ?? null } };
 }

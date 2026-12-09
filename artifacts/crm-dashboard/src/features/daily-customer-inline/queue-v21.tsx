@@ -26,6 +26,8 @@ export type DqItem = {
   phone_masked?: string | null; phone_full?: boolean;
   /** 450000 Q20: early «جواب نداد» / «خاموش یا اشغال» attempts today (the task stayed open). */
   attempts?: number;
+  /** t1121: row added / moved by the sales manager in «مدیریت فروش ← کارهای روزانه» (smc_daily_override). Small «مدیر فروش» marker. */
+  smc_manual?: boolean;
 };
 export type DqBlock = { k: "actual" | "potential"; from: string; to: string; fromIso: string };
 export type DqQueue = { enabled: true; hasExtension: boolean; date: string; now: string; nowBlock: number; refBlock: number; inHours: boolean;
@@ -172,6 +174,7 @@ export function DqStrip({ q, openId, flt, setFlt, onPick }: { q: DqQueue; openId
     if (t.done) bits.push(t.done_early ? "زودتر انجام شد" : "انجام شد");
     else if (early) bits.push("زودتر از نوبت");
     else if (t.urgent) bits.push("فوری");
+    if (t.smc_manual && !t.done) bits.push("مدیر فروش"); // t1121: manager-assigned row
     const typ = bits.join(" · ");
     const nord = curMark ? "جاری" : (t.next && !t.done) ? "بعدی" : fd(t.turn);
     const al = ["نوبت " + fd(t.turn), t.name, typ, curMark ? "کار جاری" : "", t.next ? "بعدی" : "", t.tm].filter(Boolean).join("، ");
