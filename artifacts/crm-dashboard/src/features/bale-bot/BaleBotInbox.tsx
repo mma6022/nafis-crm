@@ -9,6 +9,7 @@ import './bale-bot.css';
 import './bale-contact.css';
 import '../customer-bale/customer-bale.css';
 import { SignReminderActs, SignReminderBanner, SignReminderSys, signStatusLabel } from '../bale-sign-reminder/SignReminderActs';
+import { emptyHint } from './empty-hint';
 import { bbFetch, BbError, useBaleBotMe, bbListTime, bbTime, bbDay, bbDayKey, bbSize, bbDur, fa, fd, toLatin, PHONE_OK, bbUrl,
   type BbMe, type BbChat, type BbChats, type BbMessage } from './api';
 import { I, Ava, Nm, Cid, Ph, Uname, Unverified, useToast, Steps, Modal, copyText, FaPhones, faPhoneString } from './ui';
@@ -335,10 +336,23 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
           {!fh && tags.length ? <span className="tg">{tags}</span> : null}
           {c.tags?.length ? <span className="ct-root ct-row-chips"><TagChips tags={c.tags} max={2} /></span> : null}
           {me.contactFeature && otherFile(c) && (c.customer?.phone || c.customer?.canOpen) ? <div className="bc-row-more">{c.customer!.phone ? <Ph phone={c.customer!.phone} toast={toast} /> : null}{c.customer!.canOpen ? <Link className="btn gh sm" href={`/customers/${c.customer!.id}`} onClick={(e) => e.stopPropagation()}><I n="file" />مشاهده‌ی پرونده</Link> : null}{c.customer!.expert ? <span className="bc-own">مسئول: {c.customer!.expert}</span> : null}</div> : null}</li>; })}</ul>
-      : <div className="lempty"><b>گفتگویی پیدا نشد</b></div>}
+      : <EmptyList data={data} q={q} filter={filter} expert={expert} tagFilter={tagFilter} star={bw.star} contactFeature={!!me.contactFeature}
+          onAll={() => setFilter('all')} onClear={() => { setQ(''); setFilter('all'); setExpert(''); setTagFilter({ ids: [], none: false, mode: 'any' }); bw.setStar(''); }} />}
     {data && data.counts.all ? <p className="lfoot"><I n="clock" />فقط گفتگوهای ربات‌های بله این‌جا هستند.</p> : null}
     </div>
   </section>;
+}
+
+/** t1105: an empty list that says WHY (search / status / expert / tags / stars persist between visits) and offers the way out. */
+function EmptyList({ data, q, filter, expert, tagFilter, star, contactFeature, onAll, onClear }: { data?: BbChats; q: string; filter: string; expert: number | ''; tagFilter: TagFilterState; star: string; contactFeature: boolean; onAll: () => void; onClear: () => void }) {
+  const h = emptyHint({ q, filter, expert, expertName: data?.experts.find((e) => e.id === expert)?.name, tagsActive: tagFilter.none || tagFilter.ids.length > 0, star, contactFeature, search: data?.counts.search });
+  if (!h.narrowed) return <div className="lempty"><b>گفتگویی پیدا نشد</b></div>;
+  return <div className="lempty" data-testid="bb-empty-hint"><b>گفتگویی پیدا نشد</b>
+    <span className="leh-why">صافی‌های فعال: {h.parts.join('، ')}. شمارنده‌ها کل گفتگوها را نشان می‌دهند، نه فقط همین صافی‌ها را.</span>
+    <span className="leh-act">
+      {h.searchInAll > 0 ? <button className="btn gh sm" type="button" onClick={onAll} data-testid="bb-empty-all">در «همه» {fa(h.searchInAll)} مورد پیدا شد، نمایش بده</button> : null}
+      <button className="btn gh sm" type="button" onClick={onClear} data-testid="bb-empty-clear">پاک کردن صافی‌ها</button>
+    </span></div>;
 }
 
 function EmptyMain({ me, toast }: { me: BbMe; toast: (t: string) => void }) {
