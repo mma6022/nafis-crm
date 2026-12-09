@@ -17,6 +17,7 @@ import { FloatingChat } from '@/chat/FloatingChat';
 import { AssistantDock } from '@/features/assistant/AssistantDock';
 import { usePaOn } from '@/features/plan-advisor/api';
 import { useSegmentsMe } from '@/features/customer-segments/api';
+import { useBroadcastMe } from '@/features/bale-broadcast/api';
 import { PlanAdvisorHost } from '@/features/plan-advisor/PlanAdvisorHost';
 import { usePlanAdvisorOptional } from '@/features/plan-advisor/PlanAdvisorContext';
 import { pa390DockTabs } from '@/features/plan-advisor/dock-tabs';
@@ -85,7 +86,7 @@ import { useTabState } from '@/lib/tab-coordinator';
 
 const nafissLogoUrl = `${import.meta.env.BASE_URL}nafiss-financial-logo.png`;
 
-type NavItem = { href: string; label: string; icon: LucideIcon; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean; ann?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; bbc?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean; ann?: boolean };
 
 // Routes and permission rules are unchanged; only grouping, order, labels of groups and icons are new.
 const allNavItems: NavItem[] = [
@@ -136,6 +137,7 @@ const allNavItems: NavItem[] = [
   { href: '/settings/default-owner', label: 'قانون ثبت مشتری', icon: UserCog, adminOnly: true },
   { href: '/bale-bot', label: 'گفتگوهای بله', icon: Send, bb: 'inbox' }, // bale v1.1: only while flag.bale_bot (+ per-user flag) is ON
   { href: '/bale-bot/admin', label: 'ربات‌های بله', icon: Bot, bb: 'admin' },
+  { href: '/bale-broadcast', label: 'کمپین‌های پیام انبوه', icon: Megaphone, bbc: true }, // t1122: flag.bale_broadcast_v1 + bale.broadcast.view
   { href: '/settings/links', label: 'صفحه‌ی لینک‌ها', icon: Link2, lp: true }, // links v1.0: only while flag.links_page is ON, admin + sales_manager (server decides)
   { href: '/sales-teams', label: 'تیم‌های فروش', icon: UsersRound, mt: true },
   { href: '/sales-team-admin', label: 'مدیریت تیم', icon: UsersRound, smc: true }, // «مدیریت تیم فروش» v1.1 (flag.sales_manager_console_v1)
@@ -160,7 +162,7 @@ const navGroups: NavGroup[] = [
   { id: 'loans', label: 'وام و قرارداد', icon: HandCoins, hrefs: ['/loan-applications', '/smart-filing', '/loan-plans', '/document-catalog', '/contracts', '/credit-rank-overrides'] },
   { id: 'goods', label: 'خرید کالا', icon: Store, hrefs: ['/goods-purchases', '/sales-commissions', '/my-performance', '/my-wallet'] },
   { id: 'finance', label: 'مالی و پرداخت', icon: Banknote, hrefs: ['/payment-orders', '/wallet-management', '/bank-accounts', '/accounting'] },
-  { id: 'comms', label: 'پیام‌ها و تلفن', icon: Headset, hrefs: ['/chat', '/internal-chat', '/messengers', '/settings/bale', '/bale/autoreply', '/instagram-inbox', '/social-hub', '/announcements', '/mobile-calls', '/phone', '/call-center'] },
+  { id: 'comms', label: 'پیام‌ها و تلفن', icon: Headset, hrefs: ['/chat', '/internal-chat', '/messengers', '/bale-broadcast', '/settings/bale', '/bale/autoreply', '/instagram-inbox', '/social-hub', '/announcements', '/mobile-calls', '/phone', '/call-center'] },
   { id: 'reports', label: 'گزارش‌ها', icon: PieChart, hrefs: ['/sales-reports', '/customer-segments', '/sales-performance', '/sales-kpi', '/site-analytics', '/social-monitor-reports', '/voice-notes-usage', '/call-queue-events', '/call-queue-discipline', '/daily-plans'] },
   { id: 'admin', label: 'مدیریت و تنظیمات', icon: SlidersHorizontal, hrefs: ['/users', '/sales-teams', '/sales-team-admin', '/sales-admin', '/settings/notifications', '/settings/assistants', '/settings/default-owner', '/settings/links', '/call-queue-events', '/settings/call-queue', '/settings/releases'] },
 ];
@@ -304,6 +306,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const ctCfg = useCtConfig(Boolean(user) && isAdminUser).data;
   const bbMe = useBaleBotMe().data; // bale v1.1
   const lpMe = useLinkPageMe(Boolean(user) && isAdminUser).data; // links v1.0
+  const bbcMe = useBroadcastMe(Boolean(user)).data; // t1122 پیام انبوه: OFF / no permission → item hidden
   const segMe = useSegmentsMe(Boolean(user)).data; // t878 گزارش مشتریان: admin/SM all, expert/trainee own-only while flag on
   // v1.1 (t815s2681): the server answers 200 only for plain admins; sales managers get 403 → no item. v1.2 merge ON: admins + sales managers (t356s1307).
   const smcMe = useSmcMe(Boolean(user && user.role === 'admin') && !elLocked).data;
@@ -381,6 +384,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     if ('staffOnly' in item && item.staffOnly) return user?.role === 'admin' || user?.role === 'registrar';
     if ('adminOnly' in item && item.adminOnly) return user?.role === 'admin';
     if (item.segments) return Boolean(segMe?.canView);
+    if (item.bbc) return Boolean(bbcMe?.enabled && bbcMe.canView);
     if (item.perf) { const u = user as { id?: number; role?: string; salespersonId?: number | null } | undefined;
       return (u?.role === 'admin' && u?.id !== 29) || (u?.role === 'salesperson' && !!u?.salespersonId && !TRAINEE_SALESPERSON_IDS.includes(u.salespersonId)); }
     if (item.bale) return baleNavVisible(user as { id?: number; role?: string; salespersonId?: number | null } | undefined);
@@ -446,6 +450,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     : mcSurface && /^\/customers\/\d+/.test(location) ? 'پرونده‌ی مشتری'
     : mcSurface && location === '/loan-applications' ? 'ثبت درخواست تسهیلات'
     : (location === '/today' || location.startsWith('/today/')) ? 'کارهای امروز من'
+    : location === '/bale-broadcast/new' ? 'ارسال پیام انبوه'
     : (ssV2 && ssMobile && pageTitleOv) || (shCompact && shMobileTitle(location)) || (roleTitle ?? basePageTitle);
   // «بیشتر» starts collapsed on every load (not persisted); it opens by itself only when the current page lives inside it.
   const moreActive = Boolean(roleLayout?.more.some(g => g.items.some(item => isNavItemActive(item.href))));

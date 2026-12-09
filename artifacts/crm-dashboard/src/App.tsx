@@ -101,6 +101,7 @@ const SocialMonitorReports = lazy(() => import('@/features/SocialMonitorReports'
 const MobileCalls = lazy(() => import('@/pages/MobileCalls'));
 const SalesReports = lazy(() => import('@/pages/SalesReports'));
 const CustomerSegmentsPage = lazy(() => import('@/features/customer-segments/CustomerSegmentsPage'));
+const BaleBroadcastPage = lazy(() => import('@/features/bale-broadcast/BroadcastPage')); // t1122 (flag.bale_broadcast_v1, OFF → «not available» card; nav hidden)
 const SalesPerformancePage = lazy(() => import('@/features/sales-performance/SalesPerformancePage'));
 const SalesKpiPage = lazy(() => import('@/features/sales-kpi/SalesKpiPage'));
 const SiteAnalyticsPage = lazy(() => import('@/features/site-analytics/SiteAnalyticsPage'));
@@ -323,6 +324,8 @@ function AppWithRoutes() {
                     <Route path="/accounting"><PermissionRoute permission="accounting.view"><Accounting /></PermissionRoute></Route>
                     <Route path="/sales-reports"><SalesReports /></Route>
                     <Route path="/customer-segments"><CustomerSegmentsPage /></Route>
+                    <Route path="/bale-broadcast/new"><BaleBroadcastPage /></Route>
+                    <Route path="/bale-broadcast"><BaleBroadcastPage /></Route>
                     <Route path="/sales-performance/expert/:id"><SalesPerformancePage /></Route>
                     <Route path="/sales-performance"><SalesPerformancePage /></Route>
                     <Route path="/sales-kpi"><SalesKpiPage /></Route>

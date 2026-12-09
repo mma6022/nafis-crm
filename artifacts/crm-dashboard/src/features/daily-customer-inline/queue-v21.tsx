@@ -26,6 +26,8 @@ export type DqItem = {
   phone_masked?: string | null; phone_full?: boolean;
   /** 450000 Q20: early «جواب نداد» / «خاموش یا اشغال» attempts today (the task stayed open). */
   attempts?: number;
+  /** t1121: row added / moved by the sales manager in «مدیریت فروش ← کارهای روزانه» (smc_daily_override). Small «مدیر فروش» marker. */
+  smc_manual?: boolean;
 };
 export type DqBlock = { k: "actual" | "potential"; from: string; to: string; fromIso: string };
 export type DqQueue = { enabled: true; hasExtension: boolean; date: string; now: string; nowBlock: number; refBlock: number; inHours: boolean;
@@ -39,6 +41,7 @@ export const KIND_FA: Record<DqKind, string> = { incoming_call: "تماس ورو
 const KIND_SHORT: Record<DqKind, string> = { incoming_call: "ورودی", outgoing_call: "خروجی", new_lead: "لید", follow_up: "پیگیری", reminder: "یادآور", file_action: "پرونده", payment_order: "پرداخت" };
 export const KIND_CLS: Record<DqKind, string> = { incoming_call: "k-in", outgoing_call: "k-out", new_lead: "k-lead", follow_up: "k-fu", reminder: "k-rem", file_action: "k-file", payment_order: "k-pay" };
 const KIND_ORDER: DqKind[] = ["incoming_call", "outgoing_call", "new_lead", "follow_up", "reminder", "file_action", "payment_order"];
+const MGR_FULL = "افزوده‌شده توسط مدیر فروش"; // t1121: full text of the manager badge (title + aria-label)
 const BLK_FA = { actual: "بالفعل", potential: "بالقوه" } as const;
 const DETECT_FA = { customer: "مشتری موجود", lead: "لید شناخته‌شده", unknown: "شماره‌ی ناشناس" } as const;
 const hh = (v: string) => { const [h, m] = v.split(":"); return m === "00" ? fd(Number(h)) : fd(`${Number(h)}:${m}`); };
@@ -172,9 +175,10 @@ export function DqStrip({ q, openId, flt, setFlt, onPick }: { q: DqQueue; openId
     if (t.done) bits.push(t.done_early ? "زودتر انجام شد" : "انجام شد");
     else if (early) bits.push("زودتر از نوبت");
     else if (t.urgent) bits.push("فوری");
+    const mgr = !!t.smc_manual && !t.done; // t1121: manager-assigned row → «· مدیر فروش» (≥600px) / «· مدیر» (<600px), see .dci-mgr-s/.dci-mgr-l
     const typ = bits.join(" · ");
     const nord = curMark ? "جاری" : (t.next && !t.done) ? "بعدی" : fd(t.turn);
-    const al = ["نوبت " + fd(t.turn), t.name, typ, curMark ? "کار جاری" : "", t.next ? "بعدی" : "", t.tm].filter(Boolean).join("، ");
+    const al = ["نوبت " + fd(t.turn), t.name, typ, mgr ? MGR_FULL : "", curMark ? "کار جاری" : "", t.next ? "بعدی" : "", t.tm].filter(Boolean).join("، ");
     nodes.push(<a key={t.id} ref={isOpen ? nodeRef : undefined} data-id={t.id} data-testid={`dq-node-${t.id}`}
       className={`dci-node ${KIND_CLS[t.kind]}${t.overdue ? " is-late" : ""}${t.done ? " is-done" : ""}${t.urgent && !t.done ? " is-urgent" : ""}${curMark && !isOpen ? " is-cur" : ""}${early ? " is-early" : ""}`}
       href={`#${t.id}`} aria-current={isOpen ? "true" : undefined} title={[t.tm, t.remText, t.tagReason].filter(Boolean).join(" — ") || undefined} aria-label={al}
@@ -182,7 +186,7 @@ export function DqStrip({ q, openId, flt, setFlt, onPick }: { q: DqQueue; openId
       <span className="dci-nord" aria-hidden="true">{nord}</span>
       <span className="dci-dot" aria-hidden="true" />
       <b>{fd(t.name)}</b>
-      <span className="dci-kind">{typ}</span>
+      <span className="dci-kind">{typ}{mgr ? <>{" · "}<span className="dci-mgr" role="note" title={MGR_FULL} aria-label={MGR_FULL} data-testid="dq-mgr"><span className="dci-mgr-l">مدیر فروش</span><span className="dci-mgr-s" aria-hidden="true">مدیر</span></span></> : null}</span>
     </a>);
   }
   const fstate = flt ? <p className="dci-fstate" role="status" data-testid="dq-fstate"><span>فقط <b className={KIND_CLS[flt]}>{KIND_FA[flt]}</b>، {fd(q.counts[flt] ?? 0)} کار باز</span>

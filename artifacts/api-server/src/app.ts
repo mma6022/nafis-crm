@@ -33,6 +33,7 @@ import { socialMonitorFeature } from "./lib/social-monitor";
 import { mountPublicLeads } from "./routes/public-leads";
 import { mountPublicLinkPage } from "./routes/link-page";
 import { mountPublicSiteAnalytics } from "./routes/site-analytics";
+import { mountBroadcastClickRedirect } from "./routes/bale-broadcast";
 import { smartFilingRunnerRouter } from "./routes/smart-filing";
 import { assistantRunnerRouter } from "./routes/assistants";
 import { baleInternalRouter } from "./routes/bale";
@@ -74,6 +75,8 @@ mountPublicLeads(app);
 mountPublicLinkPage(app);
 // t1042 site analytics: nafisvam.com beacon (own CORS; falls through while flag.site_analytics_v1 is OFF)
 mountPublicSiteAnalytics(app);
+// t1122 r3: Bale broadcast click tracking — public GET /api/r/<opaque token> → 302 to the stored https target (404 while flag.bale_broadcast_v1 is OFF)
+mountBroadcastClickRedirect(app);
 app.use(cors({ credentials: true, origin: true }));
 // Meta signature verification must operate on the exact unparsed request bytes.
 app.use(
