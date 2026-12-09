@@ -9,6 +9,7 @@ import { bbFetch, BbError, type BbAdminExpert } from '../bale-bot/api';
 import { I, useToast, Confirm } from '../bale-bot/ui';
 import { jalaliWeekdayDate } from '../bale-bot/jalali';
 import { BotWizard, Saved } from '../bale-bot/BaleBotAdmin';
+import MainBotCard from '../bale-broadcast/MainBotCard'; // t1122: renders nothing while flag.bale_broadcast_v1 is OFF
 
 export type KbRow = {
   id: number; title: string; body: string; active: number | boolean;
@@ -463,6 +464,7 @@ function BotsTab({ d, toast, reload }: { d: KbAdminPayload; toast: (t: string) =
     : <span className="chip off">قطع</span>;
 
   return <>
+    <MainBotCard />
     <ul className="bk-bots">
       <li className="shared">
         <span className="ava c2 lg2" aria-hidden="true">ن</span>
