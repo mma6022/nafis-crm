@@ -25,6 +25,7 @@ import { advanceWizard, filingFeeIsZero, WIZARD_STEP_PARTS, zeroFeeOnHydrate } f
 import { ConfirmDialog, useMinWidth } from "@/pages/customers-ui";
 import "@/pages/customers.css";
 import "@/pages/loan-requests.css";
+import { ContractManualField } from "@/features/contract-manual-fields/ContractManualField";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   useListCustomers,
@@ -2209,23 +2210,18 @@ function Step5Review({ customer, plan, amount, duration, onNext, onPrev, isPendi
     <div className="lwz-step" data-testid="wizard-step-5" data-part={part}>
       <div className="lwz-step-scroll">
       {part === 0 && (manualVariables.length > 0 ? (
-        <div className="lwz-form" data-testid="wizard-contract-fields">
-          {manualVariables.map((item: any) => {
-            const missing = attempted && !String(manualValues[item.variable] ?? '').trim();
-            return (
-            <label key={item.variable} className="field">
-              <span>{item.label}</span>
-              <input
-                value={manualValues[item.variable] ?? ""}
-                onChange={(event) => setManualValues((current) => ({ ...current, [item.variable]: event.target.value }))}
-                disabled={isPending}
-                aria-invalid={Boolean(missing || serverErrors[item.variable])}
-                data-testid={`contract-variable-${item.variable}`}
-              />
-              {missing && <small role="alert" className="lwz-err" data-testid={`error-contract-variable-${item.variable}`}>تکمیل این فیلد برای تولید قرارداد الزامی است.</small>}
-              {serverErrors[item.variable] && <small role="alert" className="lwz-err" data-testid={`error-contract-variable-server-${item.variable}`}>{serverErrors[item.variable]}</small>}
-            </label>
-          ); })}
+        <div className="lwz-form lwz-contract-fields" data-testid="wizard-contract-fields">
+          {manualVariables.map((item: any) => (
+            <ContractManualField
+              key={item.variable}
+              item={item}
+              value={manualValues[item.variable] ?? ""}
+              onChange={(raw) => setManualValues((current) => ({ ...current, [item.variable]: raw }))}
+              disabled={isPending}
+              missing={attempted && !String(manualValues[item.variable] ?? '').trim()}
+              serverError={serverErrors[item.variable]}
+            />
+          ))}
         </div>
       ) : <p className="lwz-note" role="note" data-testid="wizard-no-contract-fields"><Info size={18} aria-hidden="true" /> قالب قرارداد این طرح فیلد دستی ندارد؛ ادامه دهید.</p>)}
 

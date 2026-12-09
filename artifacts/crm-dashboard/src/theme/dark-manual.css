@@ -110,3 +110,19 @@ html[data-theme="dark"] .sh-bar i, html[data-theme="dark"] .tsr-fun .tr i { back
 
 /* Armita r2: off-switch ≥ 3:1 — track stays #3A4570, 1px #8F9BB9 outline (knocked out when the switch sits on a dark card) */
 html[data-theme="dark"] .sh-sw:not(.on) i { box-shadow: inset 0 0 0 1px #8F9BB9; }
+
+/* t1115: wizard step 9 «اطلاعات تکمیلی قرارداد» — dynamic manual contract fields. Root cause: dark-generated.css kept
+   `.lwz .field > span` on var(--nf-ink-2, var(--nf-ink)); --nf-ink-2 is undefined, so the label fell back to navy --nf-ink. */
+html[data-theme="dark"] {
+  --nf-cf-label: #E6E9F2;
+  --nf-cf-label-paren: rgba(255, 255, 255, .6);
+  --nf-cf-input-bg: rgba(255, 255, 255, .05);
+  --nf-cf-input-border: rgba(255, 255, 255, .18);
+  --nf-cf-input-focus: rgba(212, 175, 55, .6);
+  --nf-cf-input-text: #F2F4FA;
+}
+html[data-theme="dark"] .lwz .lwz-contract-fields .field > .lwz-cf-label { font-size: 14px; font-weight: 600; color: var(--nf-cf-label); }
+html[data-theme="dark"] .lwz .lwz-contract-fields .lwz-cf-paren { color: var(--nf-cf-label-paren); font-weight: 600; }
+html[data-theme="dark"] .lwz .lwz-contract-fields .field input { background: var(--nf-cf-input-bg); border: 1px solid var(--nf-cf-input-border); color: var(--nf-cf-input-text); }
+html[data-theme="dark"] .lwz .lwz-contract-fields .field input:focus { border-color: var(--nf-cf-input-focus); box-shadow: 0 0 0 3px rgba(212, 175, 55, .18); }
+html[data-theme="dark"] .lwz .lwz-contract-fields .field input[aria-invalid="true"] { border-color: var(--nfd-nf-danger-border, #FF9AA5); }

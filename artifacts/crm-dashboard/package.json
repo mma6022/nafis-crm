@@ -55,7 +55,8 @@
     "test:t1026-fonts-menu": "node scripts/t1026-fonts-menu-fixture.mjs",
     "test:t1032-portal-font": "node --experimental-strip-types scripts/t1032-portal-font-fixture.mjs",
     "test:t1036-contact-sync-eta": "node --experimental-strip-types scripts/t1036-contact-sync-eta-fixture.mjs",
-    "test:t1038-no-dnd": "node --experimental-strip-types scripts/t1038-no-dnd-fixture.mjs"
+    "test:t1038-no-dnd": "node --experimental-strip-types scripts/t1038-no-dnd-fixture.mjs",
+    "test:t1115-contract-fields": "node --experimental-strip-types scripts/t1115-contract-fields-fixture.mjs"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",
