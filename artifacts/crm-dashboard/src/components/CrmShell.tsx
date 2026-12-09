@@ -74,6 +74,7 @@ import { GlassNav } from '@/features/glass-ui/GlassNav';
 import { ExpertDock } from '@/features/glass-ui/ExpertDock';
 import { expertDockOn, type Badge as XdBadge } from '@/features/glass-ui/expert-dock-model';
 import '@/features/bottom-nav-v2/bottom-nav-v2.css';
+import '@/components/topbar-title.css'; // t1105 r3 (Armita): top-bar title never truncates — after ShellTools' social-hub.css (compact ellipsis)
 import { SalesShellNav, useDockHeight, useSsOverlay, type SsItem, type SsGroup } from '@/features/sales-shell/SalesShellNav';
 import { CustLocked, RemLocked } from '@/features/sales-shell/LockedPages';
 import { useSf480 } from '@/features/sales-fixes/api';
