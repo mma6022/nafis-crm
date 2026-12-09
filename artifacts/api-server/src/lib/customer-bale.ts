@@ -11,7 +11,7 @@ type BotRow = { id: number; user_id: number; [k: string]: unknown };
 type ChatRow = { id: number; owner_id?: number; customer_id?: number | null; [k: string]: unknown };
 import { LOAN_STAGE_LABELS } from "./manager-work";
 import { normalizeMobile } from "./ics24";
-import { planChoiceLabel, planLabelForCustomer, publicBankNames } from "./plan-label";
+import { caseDisplayLabel, hasPlanSnapshotColumn, planChoiceLabel, planLabelForCustomer, publicBankNames, snapshotPlanNameSql } from "./plan-label";
 import { aiAutoOffIfNoKey, aiEnabled } from "./ai-master";
 import {
   CB_IDENTITY_STEPS_TEXTS, extractIdentity, formatJalaliConfirm, isNo, isYes, parseNationalId, normalizeDigits as normalizeDigitsFa,
@@ -510,13 +510,14 @@ function feeForApp(appId: number): { amount: number; paid: boolean } | null {
 
 export function cbListCasesForCustomer(customerId: number): TrackedCase[] {
   const rows = queryRows(
-    `SELECT a.id, a.stage, a.created_at, a.status, p.bank_name
+    `SELECT a.id, a.stage, a.created_at, a.status, p.bank_name, p.name AS plan_name,
+            ${snapshotPlanNameSql("a", hasPlanSnapshotColumn())} AS snapshot_plan_name
      FROM loan_applications a
      LEFT JOIN loan_plans p ON p.id = a.plan_id
      WHERE a.customer_id=? AND a.deleted_at IS NULL
      ORDER BY a.id DESC`,
     [customerId],
-  ) as { id: number; stage: string; created_at: string; status: string; bank_name: string | null }[];
+  ) as { id: number; stage: string; created_at: string; status: string; bank_name: string | null; plan_name: string | null; snapshot_plan_name: string | null }[];
   const fromBale = new Set(
     (queryRows("SELECT application_id FROM customer_bale_apps WHERE customer_id=?", [customerId]) as { application_id: number }[])
       .map((x) => x.application_id),
@@ -525,7 +526,8 @@ export function cbListCasesForCustomer(customerId: number): TrackedCase[] {
     const fee = feeForApp(r.id);
     return {
       id: r.id,
-      plan: planLabelForCustomer(r.bank_name),
+      // t1137 (Mohammad): the tracking card names the case's loan plan, not «لندتک / {بانک}».
+      plan: caseDisplayLabel(r),
       feePaid: !!fee,
       feeAmount: fee?.amount ?? null,
       feeText: fee ? `${fee.amount}` : CB_TEXTS.feeUnpaid,

@@ -332,6 +332,8 @@ body:has([data-testid="dci-page"]) .ts-wz{
 .dci-page .dci-ps .csx-chip[data-p]::before{content:"";width:10px;height:10px;border-radius:3px;background:var(--c,var(--csx-line-strong,#c9cedf))}
 .dci-page .dci-ps .csx-chip[data-s]::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c)}
 .dci-page .dci-ps .csx-chip:disabled{opacity:.5;cursor:not-allowed}
+/* t1137 r2 (Armita, optional): on the case cards of the today customer card, the disabled «اتمام» chip was too faint at .5 — text contrast ≥ .6. */
+.dci-page .dci-cases .dci-case .dci-ps .csx-chip:disabled{opacity:.72}
 .dci-page .dci-ps .csx-chip:focus-visible{outline:2px solid var(--nf-brand-600);outline-offset:2px}
 /* perm-status v1.0 — P1 chip stays a chip; hover/focus ring; inert when no-perm or already P1. */
 .dci-page .dci-ps .csx-chip.p1-up{cursor:pointer}

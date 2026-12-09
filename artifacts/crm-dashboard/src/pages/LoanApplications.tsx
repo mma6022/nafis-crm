@@ -29,7 +29,7 @@ import { useMultiCaseStatus } from "@/lib/multi-case";
 import "./customers.css";
 import "./loan-requests.css";
 import { CustomerIdBadge, CustomerName, customerNameText } from '@/components/customer/CustomerName';
-import { planLabelForCustomer } from '../features/bale-bot/plan-label';
+import { caseDisplayLabel } from '@/lib/multi-case-plan-label';
 
 const STAGE_LABELS: Record<string, string> = {
   draft: "پیش‌نویس",
@@ -71,8 +71,11 @@ const amountEmpty = (value?: string | null) => {
 };
 const fromBaleAmount = (app: { fromBale?: boolean; requestedAmount?: string | null }) =>
   app.fromBale && amountEmpty(app.requestedAmount) ? "—" : toman(app.requestedAmount);
-type LoanRow = LoanApplication & { customerSalespersonName?: string | null; customerSubmitted?: boolean; fromBale?: boolean; planBankName?: string | null };
-const publicPlan = (app: LoanRow) => app.fromBale && app.planBankName ? planLabelForCustomer(app.planBankName) : (app.planName || 'بدون طرح');
+type LoanRow = LoanApplication & { customerSalespersonName?: string | null; customerSubmitted?: boolean; fromBale?: boolean; planBankName?: string | null; snapshotPlanName?: string | null };
+// t1137 (Mohammad): every case shows its loan plan name — also cases that came from Bale, which used to show «لندتک / {بانک}».
+// Old bank label only when the case has no plan name; «بدون طرح» when there is neither.
+// t1137 r2 (Armita): no plan name and no snapshot → «بدون طرح» for every case (Bale-origin too), never «لندتک / بانک».
+const publicPlan = (app: LoanRow) => caseDisplayLabel({ planName: app.planName, snapshotPlanName: app.snapshotPlanName });
 
 function turnLabel(app: LoanRow, bs: string) {
   if (bs === "completed" || bs === "canceled") return "—";

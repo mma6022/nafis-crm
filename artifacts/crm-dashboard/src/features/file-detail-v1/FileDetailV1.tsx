@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useGetCustomer, useUploadLoanApplicationDocument, getGetCustomerQueryKey } from '@workspace/api-client-react';
 import { useMultiCaseCase, useMultiCaseStatus } from '@/lib/multi-case';
-import { multiCasePlanLabel } from '@/lib/multi-case-plan-label';
+import { caseDisplayLabel } from '@/lib/multi-case-plan-label';
 import { ACTION_ROLE_NAMES, BUSINESS_STATUS_LABELS, LOAN_STAGE_LABELS, loanBusinessStatus } from '@/lib/loan-labels';
 // @ts-ignore -- untyped .mjs helper, imported the same way as CaseHistoryDialog
 import { historyActionLabel } from '@/lib/loan-history-fa.mjs';
@@ -300,7 +300,7 @@ export function FileDetailV1(p: Props) {
 
   const mcOn = useMultiCaseStatus().data?.enabled === true;
   const mcCase = useMultiCaseCase(appId, mcOn);
-  const planHead = mcOn ? multiCasePlanLabel({ planId: mcCase.data?.case?.planId ?? app.planId, bankName: mcCase.data?.case?.bankName, planName: mcCase.data?.case?.planName ?? app.planName }) : (app.planName ? (/^\s*طرح/.test(app.planName) ? app.planName : `طرح ${app.planName}`) : 'طرح ثبت نشده');
+  const planHead = mcOn ? caseDisplayLabel({ planId: mcCase.data?.case?.planId ?? app.planId, bankName: mcCase.data?.case?.bankName, planName: mcCase.data?.case?.planName ?? app.planName }) : (app.planName ? (/^\s*طرح/.test(app.planName) ? app.planName : `طرح ${app.planName}`) : 'طرح ثبت نشده');
   const head = <section className={`card fhd${mcOn ? ' mc-host' : ''}`} aria-label="سربرگ پرونده">
     <div className="crow"><nav className="crumb" aria-label="مسیر"><Link href="/loan-applications"><ChevronRight {...I} />پرونده‌های من</Link></nav>
 </div>
