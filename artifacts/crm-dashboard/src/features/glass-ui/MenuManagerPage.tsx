@@ -12,6 +12,7 @@ import { toast } from '@/hooks/use-toast';
 import { GLASS_ME_KEY, menuAdminApi, useGlassMe, MenuApiError, type AdminMenuConfig, type MenuConfig, type MenuGroupCfg, type MenuItemCfg, type MenuRole } from './api';
 import { DEFAULT_GROUPS, HREF_LABELS, MENU_ADMIN_HREF, REMOVED_LABELS } from './menu-tree';
 import { groupIcon } from './GlassNav';
+import { DockManagerSection } from './DockManagerSection';
 import './menu-manager.css';
 
 const ROLES: Array<{ id: MenuRole; label: string }> = [{ id: 'expert', label: 'کارشناس' }, { id: 'sales_manager', label: 'مدیر فروش' }, { id: 'admin', label: 'مدیر' }];
@@ -138,6 +139,7 @@ export default function MenuManagerPage() {
           );
         })}
       </div>
+      {me.data?.dockAdmin ? <DockManagerSection /> : null}{/* t1105: only while flag.crm_glass_expert_dock_v1 is ON (server sends dockAdmin) */}
       {removed.length ? (
         <div className="mm-card" data-testid="menu-admin-removed">
           <div className="mm-card-head"><b>حذف‌شده‌ها</b><small>با «بازگرداندن» دوباره به گروه خودش برمی‌گردد. صفحه حذف نمی‌شود.</small></div>
