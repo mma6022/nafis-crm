@@ -45,6 +45,7 @@ export type BbChat = {
 };
 
 export type BbMessage = {
+  campaign?: boolean; // t1122: campaign message (pending flag.bale_broadcast_v1)
   id: number; dir: 'in' | 'out' | 'sys'; kind: string; text: string | null; at: string; editedAt: string | null; deleted: boolean;
   file: { name: string | null; mime: string | null; size: number | null; duration: number | null; state: string; url: string | null } | null;
   contact: { phone: string | null; name: string | null; own: boolean; hidden?: boolean } | null; location: { lat: number; lng: number } | null; replyTo: number | null; askContact: boolean;

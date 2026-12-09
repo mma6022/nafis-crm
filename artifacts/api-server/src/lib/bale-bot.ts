@@ -66,6 +66,10 @@ type ShSendHooks = {
 };
 let shSendHooks: ShSendHooks | null = null;
 export const setShSendHooks = (h: ShSendHooks | null) => { shSendHooks = h; };
+/** t1122 (flag.bale_broadcast_v1, default OFF): /stop opt-out + campaign tag in the inbox. Set by lib/bale-broadcast; null = no-op. */
+export type BroadcastHooks = { onInbound: (bot: BotRow, chatRow: number, text: string | null | undefined) => "stop" | null; messageExtra: (m: any) => { campaign?: boolean; noRetry?: boolean } | null };
+let broadcastHooks: BroadcastHooks | null = null;
+export const setBroadcastHooks = (h: BroadcastHooks | null) => { broadcastHooks = h; };
 
 
 /* ---------------- flags ---------------- */
@@ -439,6 +443,8 @@ export function storeUpdate(bot: BotRow, u: any): number[] {
     VALUES(?,'in',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [c.id, m.message_id ?? null, p.kind, p.text, p.fileId ?? null, p.fileName ?? null, p.mime ?? null, p.size ?? null, p.duration ?? null, fileState,
     p.contact?.phone ?? null, p.contact?.name ?? null, own, p.lat ?? null, p.lng ?? null, replyTo, t]);
   executeChanges("UPDATE bale_bot_chats SET unread=unread+1, last_at=?, last_preview=?, last_out=0 WHERE id=?", [t, preview(p.kind, p.text), c.id]);
+  // t1122: /stop on the shared bot = opt-out from campaigns; nothing else (no first-ask, no auto-lead) answers it.
+  if (p.kind === "text" && broadcastHooks?.onInbound(bot, c.id, p.text) === "stop") return [];
   // t1036u (flag.bale_contact_sync_v1, default OFF): an unlinked chat whose bale user id is in the synced contact map (or already linked on
   // another bot) is linked here, BEFORE the first-ask below, so the «اشتراک شماره» prompt is skipped for it. Never sends; never throws.
   if (!c.customer_id) contactSync.csOnInbound(c.id);
@@ -749,6 +755,7 @@ export function messageView(m: any, ownerId: number | null = null, opts?: { hide
   const signUrl = signReminder.srKeyboardUrl(m.keyboard);
   const shMk = !signUrl && m.keyboard && !m.deleted_at ? shSendHooks?.shReplyMarkup(m.keyboard) : null;
   const shBtn = (shMk as { inline_keyboard?: { text: string; url: string }[][] } | null)?.inline_keyboard?.[0]?.[0];
+  const bx = broadcastHooks?.messageExtra(m) ?? null;
   const inlineButtons = signUrl && !m.deleted_at ? [{ text: signReminder.SR_BUTTON, url: signUrl }] : shBtn ? [{ text: shBtn.text, url: shBtn.url }] : undefined;
   return { id: m.id, dir: m.dir, kind: m.kind, text, at: m.created_at, editedAt: m.edited_at, deleted: !!m.deleted_at,
     file: m.file_state ? { name: m.file_name, mime: m.mime, size: m.size, duration: m.duration, state: m.file_state, url: m.file_state === "stored" ? `/api/bale-bot/files/${m.id}` : null } : null,
@@ -758,8 +765,9 @@ export function messageView(m: any, ownerId: number | null = null, opts?: { hide
     status: m.dir === "out" ? (m.status === "sending" && m.error_code === "rate_limited" ? "wait" : m.status) : null,
     errorCode: m.dir === "out" && m.status === "failed" ? m.error_code : null,
     failReason: m.dir === "out" && m.status === "failed" ? (shSendHooks?.shFailReasonFa(m.error_code) ?? null) : null,
-    retryable: m.dir === "out" && m.status === "failed" && !!shSendHooks?.shRetryable(m.error_code),
+    retryable: m.dir === "out" && m.status === "failed" && !bx?.noRetry && !!shSendHooks?.shRetryable(m.error_code),
+    campaign: bx?.campaign ? true : undefined,
     auto: m.dir === "out" && !m.deleted_at && !!shSendHooks?.shAutoKeyboard(m.keyboard),
-    author, canEdit: m.dir === "out" && m.status === "sent" && m.kind === "text" && !m.deleted_at && !m.keyboard,
+    author, canEdit: m.dir === "out" && m.status === "sent" && m.kind === "text" && !m.deleted_at && !m.keyboard && !bx?.campaign,
     canDelete: m.dir === "out" && m.status === "sent" && !m.deleted_at && ageH < BB_LIMITS.deleteHours, deleteExpired: m.dir === "out" && m.status === "sent" && !m.deleted_at && ageH >= BB_LIMITS.deleteHours };
 }
