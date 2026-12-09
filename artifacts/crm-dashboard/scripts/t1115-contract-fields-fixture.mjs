@@ -181,4 +181,11 @@ t('r3: admin edit field labels 16px/600; wizard «قبلی» text arrow →', ()
   assert.doesNotMatch(wiz, /<ChevronRight size=\{18\} \/>\s*قبلی/);
 });
 
+// r3b — admin «طرح» select must stay inside its grid column (a native select is otherwise as wide as its longest option and overlapped «شرط طرح»).
+t('r3b: admin edit controls constrained to their grid cell', () => {
+  const css = read('src/features/contract-manual-fields/contract-manual-fields.css');
+  assert.match(css, /\.cf-admin select,\s*\.cf-admin input,\s*\.cf-admin textarea,\s*\.cf-admin \.field\.lwz-cf \{ width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; \}/);
+  assert.match(css, /\.cf-admin div\[style\*="grid"\] > \* \{ min-width: 0; \}/);
+});
+
 console.log(`t1115 fixture: ${n}/${n} passed`);

@@ -97,3 +97,12 @@ html[data-theme="dark"] .form-footer.cf-issue-footer > .btn.cf-issue-cancel { bo
 }
 /* t1115 r3 — wizard «قبلی»: text arrow «→» (U+2192), pairs with «ادامه ←». */
 .lwz .lwz-prev-arrow { display: inline-block; font-size: 18px; line-height: 1; margin-inline-end: 2px; }
+
+/* t1115 r3b — admin «ویرایش اطلاعات پرونده»: a native <select> is as wide as its longest <option> (e.g. «بازنشسته های تامین اجتماعی»),
+   so the «طرح» select grew past its 212px grid column and overlapped the «شرط طرح» select; the overlapping rounded borders drew the faint oval.
+   Keep every control inside its grid cell. */
+.cf-admin select,
+.cf-admin input,
+.cf-admin textarea,
+.cf-admin .field.lwz-cf { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.cf-admin div[style*="grid"] > * { min-width: 0; }
