@@ -2,7 +2,7 @@
    bale.broadcast.view (the «ارسال پیام انبوه» button needs bale.broadcast.send). Mockup: bale-broadcast/index.html?view=bots. */
 import { useQuery } from '@tanstack/react-query';
 import { useLocation } from 'wouter';
-import { bc, faDate, faN, faTime, fa, STATUS_FA, useBroadcastMe, type Overview, type Campaign } from './api';
+import { bc, faDate, faN, faTime, fa, campaignName, STATUS_FA, useBroadcastMe, type Overview, type Campaign } from './api';
 import { I, Lt } from './ui';
 
 export function campLine(c: Campaign) {
@@ -37,7 +37,7 @@ export default function MainBotCard() {
       <div className="bm-camps"><div className="hd"><b>کمپین‌های اخیر</b><span className="sp" /><button type="button" className="lnk" onClick={() => nav('/bale-broadcast')}>همه‌ی کمپین‌ها <I n="chevl" /></button></div>
         {(o?.recent ?? []).length ? o!.recent.map((c) => {
           const s = STATUS_FA[c.status]; const tot = Math.max(1, (c.counts?.recipients ?? 0) - (c.counts?.optedOut ?? 0)); const pct = Math.round(((c.counts?.sent ?? 0) / tot) * 100);
-          return <div key={c.id} className="mini"><div><div className="nm2">{c.name || 'بدون نام'}</div><div className="sub2">{campWhen(c)}، {c.createdBy.name}</div></div>
+          return <div key={c.id} className="mini"><div><div className="nm2">{campaignName(c)}</div><div className="sub2">{campWhen(c)}، {c.createdBy.name}</div></div>
             <span className={`pill ${s.c}`}>{s.t}</span>
             {c.status === 'sending' || c.status === 'paused' ? <div className="minibar" aria-label={`${fa(pct)}٪ ارسال شد`}><i style={{ width: `${pct}%` }} /></div> : <div />}
             <div className="c4">{campLine(c)}</div></div>;

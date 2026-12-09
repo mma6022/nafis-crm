@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useSearch } from 'wouter';
 import { jalaliValueToGregorian, gregorianToJalaliValue, jalaliToIso, tehranPersianParts } from '@/lib/jalali';
-import { bc, BcErr, download, fa, faN, faSize, faDate, durationFa, SOURCE_FA, VARS, OPTOUT, useBroadcastMe,
+import { bc, BcErr, download, fa, faN, faSize, faDate, durationFa, faDayMonth, SOURCE_FA, VARS, OPTOUT, useBroadcastMe,
   type Audience, type AudRow, type Btn, type Campaign, type FilterOptions, type FilterSpec, type Report, type SourceRef, type Upload } from './api';
 import { I, Idb, Lt, Ph, Stepper, ActBar, AudPanel, BaleView } from './ui';
 
@@ -148,6 +148,19 @@ function nextDays(n: number) {
   return out;
 }
 
+/* r2: small modal instead of window.prompt for «ذخیره به‌عنوان گزارش» */
+function SaveReportModal({ onClose, onSave }: { onClose: () => void; onSave: (name: string) => Promise<void> }) {
+  const [nm, setNm] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
+  const go = async () => { if (!nm.trim()) { setErr('نام گزارش را بنویسید.'); return; } setBusy(true); setErr(null);
+    try { await onSave(nm); } catch (e) { setErr(e instanceof BcErr ? e.message : 'ذخیره نشد.'); } finally { setBusy(false); } };
+  return <div className="bbx-modal" role="dialog" aria-modal="true" aria-label="ذخیره به‌عنوان گزارش" onClick={onClose} data-testid="bbx-report-modal"><div className="card bbx" onClick={(e) => e.stopPropagation()}>
+    <div className="ch"><h2>ذخیره به‌عنوان گزارش</h2><div className="end"><button type="button" className="ib sm44" aria-label="بستن" onClick={onClose}><I n="x" /></button></div></div>
+    <div className="fld"><label htmlFor="bbx-report-name">نام گزارش</label><div className="inp"><input id="bbx-report-name" autoFocus maxLength={80} value={nm} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void go(); if (e.key === 'Escape') onClose(); }} placeholder="مثلاً مشتریان فعال آذر" data-testid="bbx-report-name" style={{ background: 'none', border: 0, outline: 0, flex: 1, minWidth: 0 }} /></div></div>
+    {err ? <div className="perm" style={{ marginTop: 10, color: 'var(--red)' }}><I n="alert" /><span>{err}</span></div> : null}
+    <div className="row" style={{ marginTop: 16 }}><span className="sp" /><button type="button" className="btn ghost" onClick={onClose}>انصراف</button><button type="button" className="btn" disabled={busy || !nm.trim()} onClick={() => void go()} data-testid="bbx-report-save">{busy ? 'صبر کنید…' : 'ذخیره'}</button></div>
+  </div></div>;
+}
+
 /* ---------------- the wizard ---------------- */
 export default function Wizard() {
   const me = useBroadcastMe().data;
@@ -168,6 +181,7 @@ export default function Wizard() {
   const days = useMemo(() => nextDays(7), []);
   const [dayIdx, setDayIdx] = useState(1); const [hh, setHh] = useState(10); const [mm, setMm] = useState(30);
   const [sure, setSure] = useState(false);
+  const [reportModal, setReportModal] = useState(false);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null); const [toast, setToast] = useState<string | null>(null);
   const [pv, setPv] = useState(0);
   const attRef = useRef<HTMLInputElement>(null); const attKind = useRef<'image' | 'file'>('image');
@@ -213,8 +227,11 @@ export default function Wizard() {
     } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   const saveReport = async () => {
-    const nm = window.prompt('نام گزارش'); if (!nm?.trim()) return;
-    try { await bc('/broadcast/reports', { body: { name: nm.trim(), filter } }); await qc.invalidateQueries({ queryKey: ['bbx-reports'] }); say('گزارش ذخیره شد'); } catch (e) { setErr(errMsg(e)); }
+    setErr(null); setReportModal(true);
+  };
+  const saveReportAs = async (nm: string) => {
+    await bc('/broadcast/reports', { body: { name: nm.trim(), filter } }); await qc.invalidateQueries({ queryKey: ['bbx-reports'] });
+    setReportModal(false); say('گزارش ذخیره شد');
   };
   const onAtt = async (f: File | undefined) => {
     if (!f) return; setErr(null); setBusy(true);
@@ -308,7 +325,7 @@ export default function Wizard() {
 
     {step === 4 ? <div className="wiz"><div className="col">
       <section className="card"><div className="ch"><h2>خلاصه‌ی ارسال</h2></div><div className="kv">
-        <div><span className="k">نام کمپین</span><span className="v">{name || text.trim().split(/[.،!؟\n]/)[0].slice(0, 60)}</span></div>
+        <div><span className="k">نام کمپین</span><span className="v">{name.trim() ? name : `بدون نام · ${faDayMonth(camp?.createdAt)}`}</span></div>
         <div><span className="k">مخاطبین</span><span className="v">{srcLabel}<small>{faN(ok)} نفر قابل ارسال، {faN(aud?.counts.nobale ?? 0)} بدون بله و {faN(aud?.counts.opt ?? 0)} لغو دریافت حذف شدند</small></span></div>
         <div><span className="k">پیام</span><span className="v">{text.trim().slice(0, 60)}{text.trim().length > 60 ? '…' : ''}<small>{[camp?.attachment ? (camp.attachment.kind === 'image' ? 'یک تصویر' : 'یک فایل') : null, buttons.filter((b) => b.label.trim()).length ? `${fa(buttons.filter((b) => b.label.trim()).length)} دکمه` : null, 'با خط لغو دریافت'].filter(Boolean).join('، ')}</small></span></div>
         <div><span className="k">زمان</span><span className="v">{whenFa}<small>پخش در {durationFa(ok, rate)}، {faN(rate)} پیام در ثانیه</small></span></div>
@@ -319,7 +336,8 @@ export default function Wizard() {
 
     <ActBar prev={step > 1 ? 'قبلی' : undefined} onPrev={() => setStep(step - 1)} onCancel={() => nav('/bale-bot/admin?tab=bots')}
       next={step === 4 ? 'ارسال ←' : 'بعدی ←'} onNext={() => void next()} sumd={step === 4 ? [`${faN(ok)} نفر`, 'ارسال تبلیغاتی'] : sumd}
-      gold={step === 4} disabled={(step === 1 && !ok) || (step === 2 && (!text.trim() || used > max)) || (step === 4 && !sure)} busy={busy} />
+      gold={step === 4} hint={step === 4 && !sure ? 'برای ارسال، تأیید بالا را بزنید' : null} disabled={(step === 1 && !ok) || (step === 2 && (!text.trim() || used > max)) || (step === 4 && !sure)} busy={busy} />
     {toast ? <div className="bbx-toast" role="status">{toast}</div> : null}
+    {reportModal ? <SaveReportModal onClose={() => setReportModal(false)} onSave={saveReportAs} /> : null}
   </div>;
 }

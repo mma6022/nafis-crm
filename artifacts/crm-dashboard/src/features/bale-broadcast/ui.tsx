@@ -1,5 +1,5 @@
 /* t1122 shared pieces, ported 1:1 from crm-redesign/bale-broadcast/bb.js (markup + classes); styles in bale-broadcast.css under .bbx. */
-import { useState, type ReactNode } from 'react';
+import { useState, type ReactNode, useLayoutEffect, useRef } from 'react';
 import { ICONS } from './icons';
 import { fa, faN, type AudCounts, type Btn, OPTOUT, renderPreview } from './api';
 import './bale-broadcast.css';
@@ -37,12 +37,27 @@ export function Stepper({ n, go }: { n: number; go?: (i: number) => void }) {
       <span className="n">{c === 'done' ? <I n="check" /> : fa(i + 1)}</span><span className="tt">{t}</span><span className="ln" /></div>;
   })}</div>;
 }
-export function ActBar({ prev, onPrev, onCancel, next, onNext, sumd, gold, disabled, busy }: { prev?: string; onPrev?: () => void; onCancel?: () => void; next: string; onNext: () => void; sumd?: [string, string]; gold?: boolean; disabled?: boolean; busy?: boolean }) {
-  return <div className="card actbar">
+export function ActBar({ prev, onPrev, onCancel, next, onNext, sumd, gold, disabled, busy, hint }: { prev?: string; onPrev?: () => void; onCancel?: () => void; next: string; onNext: () => void; sumd?: [string, string]; gold?: boolean; disabled?: boolean; busy?: boolean; hint?: string | null }) {
+  // r2: publish the footer's height (and the phone tab bar's) so the wizard body can pad its bottom by footer + 24px.
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current, host = el?.closest<HTMLElement>('.bbx-wiz'); if (!el || !host) return;
+    const upd = () => {
+      host.style.setProperty('--bbx-actbar-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
+      const dock = [...document.querySelectorAll<HTMLElement>('.gl-tabs, nav, .app-sidebar')].find((n) => {
+        const cs = getComputedStyle(n); const b = n.getBoundingClientRect();
+        return cs.position === 'fixed' && cs.display !== 'none' && cs.visibility !== 'hidden' && b.height > 30 && b.width > innerWidth * 0.6 && b.bottom > innerHeight - 40;
+      });
+      host.style.setProperty('--bbx-dock-h', dock ? `${Math.ceil(dock.getBoundingClientRect().height)}px` : '0px');
+    };
+    upd(); const ro = new ResizeObserver(upd); ro.observe(el); window.addEventListener('resize', upd);
+    return () => { ro.disconnect(); window.removeEventListener('resize', upd); };
+  }, []);
+  return <div className="card actbar" ref={ref}>
     {prev ? <button type="button" className="btn ghost" onClick={onPrev}>→ {prev}</button> : <button type="button" className="btn ghost" onClick={onCancel}>انصراف</button>}
     <span className="sp" />
     {sumd ? <span className="sumd"><b>{sumd[0]}</b><small>{sumd[1]}</small></span> : null}
-    <button type="button" className={`btn ${gold ? 'gold lg' : ''}`} disabled={disabled || busy} onClick={onNext} data-testid="bbx-next">{busy ? 'صبر کنید…' : next}</button>
+    <span className="nextw"><button type="button" className={`btn ${gold ? 'gold lg' : ''}`} disabled={disabled || busy} onClick={onNext} data-testid="bbx-next">{busy ? 'صبر کنید…' : next}</button>{hint && disabled && !busy ? <small className="acthint" data-testid="bbx-send-hint">{hint}</small> : null}</span>
   </div>;
 }
 export function AudPanel({ c, onInvite }: { c: AudCounts | null | undefined; onInvite?: () => void }) {

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useRoute, useSearch } from 'wouter';
 import { jalaliToIso, tehranPersianParts } from '@/lib/jalali';
-import { bc, BcErr, download, fa, faN, faDate, STATUS_FA, PAUSE_FA, SOURCE_FA, useBroadcastMe, type Campaign } from './api';
+import { bc, BcErr, download, fa, faN, faDate, campaignName, STATUS_FA, PAUSE_FA, SOURCE_FA, useBroadcastMe, type Campaign } from './api';
 import { I } from './ui';
 import Wizard from './Wizard';
 
@@ -49,7 +49,7 @@ function CampCard({ c, can, act }: { c: Campaign; can: boolean; act: (c: Campaig
     : c.status === 'scheduled' ? [B('reschedule', 'clock', 'ویرایش زمان'), B('cancel', 'x', 'لغو کمپین', 'danger')]
     : c.status === 'paused' ? [B('resume', 'play', 'ادامه‌ی ارسال', ''), B('cancel', 'stop', 'لغو ارسال', 'danger')]
     : c.status === 'completed' && c.counts?.failed ? [B('retry', 'retry', 'ارسال دوباره‌ی ناموفق‌های موقت')] : [];
-  return <article className="card camp" data-testid={`bbx-camp-${c.id}`}><div className="ct"><div style={{ flex: 1, minWidth: 0 }}><h3>{c.name || 'بدون نام'}</h3><div className="ex">{c.text.replace(/\s+/g, ' ').slice(0, 110)}{c.text.length > 110 ? '…' : ''}</div></div><span className={`pill ${s.c}`}>{s.t}</span></div>
+  return <article className="card camp" data-testid={`bbx-camp-${c.id}`}><div className="ct"><div style={{ flex: 1, minWidth: 0 }}><h3>{campaignName(c)}</h3><div className="ex">{c.text.replace(/\s+/g, ' ').slice(0, 110)}{c.text.length > 110 ? '…' : ''}</div></div><span className={`pill ${s.c}`}>{s.t}</span></div>
     <div className="mt2"><span><I n="cal" />{faDate(c.startedAt ?? c.scheduledAt ?? c.createdAt)}</span><span><I n="user" />{c.createdBy.name}</span><span><I n="users" />{SOURCE_FA[c.sourceType]}</span></div>
     {c.status === 'paused' && c.pausedReason ? <div className="perm" style={{ margin: '4px 0 10px' }}><I n="alert" /><span>{PAUSE_FA[c.pausedReason] ?? c.pausedReason}</span></div> : null}
     <Cells c={c} />

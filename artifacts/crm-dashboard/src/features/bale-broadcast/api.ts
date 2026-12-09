@@ -73,6 +73,9 @@ export const faDate = (iso: string | null | undefined, withTime = true) => {
   const lbl = that === today ? 'امروز' : that === tom ? `فردا ${day}` : day;
   return withTime ? `${lbl}، ${t}` : lbl;
 };
+/** r2: «بدون نام · ۱۸ آذر» — always the Jalali day + month (no «امروز»/«فردا» label). */
+export const faDayMonth = (iso: string | null | undefined) => { const d = iso ? new Date(iso) : new Date(); return new Intl.DateTimeFormat('fa-IR-u-ca-persian', { timeZone: TZ, day: 'numeric', month: 'long' }).format(Number.isNaN(+d) ? new Date() : d); };
+export const campaignName = (c: { name: string | null | undefined; createdAt?: string | null }) => (c.name && c.name.trim()) ? c.name : `بدون نام · ${faDayMonth(c.createdAt)}`;
 export const faTime = (iso: string | null | undefined) => iso ? new Intl.DateTimeFormat('fa-IR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)) : '';
 export const faSize = (b: number | null | undefined) => { const n = Number(b) || 0; return n >= 1048576 ? `${fa((n / 1048576).toFixed(1))} مگابایت` : `${faN(Math.max(1, Math.round(n / 1024)))} کیلوبایت`; };
 export const durationFa = (count: number, rate: number) => {

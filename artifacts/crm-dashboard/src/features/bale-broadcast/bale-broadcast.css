@@ -514,3 +514,20 @@ html[data-theme="dark"] .bbx-camptag{color:#F7C96B;background:rgba(242,184,75,.1
 .bbx-camptag+*{display:block}
 
 @media (max-width:640px){.bbx-wiz{padding-bottom:84px}}
+
+/* t1122 r2 */
+/* ≥641: the footer is sticky and in flow, so the clearance goes BEFORE it (margin-top) → 24px between the last element and the footer */
+.bbx.bbx-wiz>.card.actbar{margin-top:30px} /* 24px visible gap: sticky bottom:14px lifts the footer 6px */
+/* ≤640: the footer is fixed above the floating tab bar (and .app-main already pads 100px for the tab bar); pad the end of the body by footer + tab bar + 24px */
+@media (max-width:640px){.bbx-wiz{padding-bottom:max(0px,calc(var(--bbx-actbar-h,74px) + var(--bbx-dock-h,72px) + 24px - 82px))}}
+
+.bbx .actbar .nextw{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.bbx .actbar .nextw>.btn{width:100%}
+.bbx .actbar .acthint{font-size:12px;line-height:1.4;color:var(--text2);text-align:center;white-space:normal}
+@media (max-width:640px){.bbx .actbar .nextw{flex:1}}
+.bbx .prog{align-items:center}
+.bbx .prog .bar{flex:1 1 auto;width:auto;max-width:none;min-width:0;height:8px;min-height:0;border-radius:8px}
+.bbx .prog .bar i{border-radius:8px}
+html[data-theme="dark"] .bbx .kv .v{color:#F2F4FA}
+html[data-theme="dark"] .bbx .kv .k{color:rgba(255,255,255,.62)}
+html[data-theme="dark"] .bbx .kv .v small{color:rgba(255,255,255,.7)}
