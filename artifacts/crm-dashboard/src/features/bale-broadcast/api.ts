@@ -51,7 +51,7 @@ export type FilterOptions = { loanStatus: Opt[]; owners: Opt[]; teams: Opt[]; pu
 export type Report = { id: number; name: string; by: string; updatedAt: string; count: number };
 export type Upload = { uploadId: string; fileName: string; size: number; rowsTotal: number; columns: Array<{ index: number; title: string; sample: string; guess: 'phone' | 'first' | 'last' | 'code' | 'ignore' }>; headerRow: boolean };
 export type Btn = { label: string; url: string };
-export type Counts = { recipients: number; queued: number; sent: number; failed: number; cancelled: number; optedOut: number; skippedNoBale: number };
+export type Counts = { clicked?: number; recipients: number; queued: number; sent: number; failed: number; cancelled: number; optedOut: number; skippedNoBale: number };
 export type Campaign = { id: number; name: string; sourceType: 'excel' | 'filter' | 'report'; source: { fileName: string | null; size: number | null; rowsTotal: number | null; filter: FilterSpec | null; reportId: number | null };
   text: string; buttons: Btn[]; attachment: { kind: 'image' | 'file'; name: string; size: number } | null; status: 'draft' | 'scheduled' | 'sending' | 'paused' | 'completed' | 'cancelled' | 'failed';
   sendMode: 'now' | 'scheduled'; scheduledAt: string | null; startedAt: string | null; finishedAt: string | null; rate: number; audience: AudCounts | null; pausedReason: string | null;

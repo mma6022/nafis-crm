@@ -18,6 +18,7 @@ function Cells({ c }: { c: Campaign }) {
   if (!n || (!n.sent && !n.failed && c.status === 'scheduled')) return <div className="cnts"><div className="cn2"><div className="v">{faN(c.audience?.ok ?? reach)}</div><div className="l">مخاطب</div></div></div>;
   const a: Array<[string, number, string]> = [['مخاطب', reach, ''], ['ارسال‌شده', n.sent, ''], ['ناموفق', n.failed, 'f'], ['لغو دریافت', n.optedOut, '']];
   if (n.cancelled) a.push(['لغو شده', n.cancelled, '']);
+  if (c.status !== 'scheduled') a.push(['کلیک', n.clicked ?? 0, '']); // r3: recipients who clicked a tracked link/button (mockup «کلیک روی دکمه»)
   return <div className="cnts">{a.map(([l, v, k]) => <div key={l} className={`cn2 ${k === 'f' && v > 0 ? 'f' : ''}`}><div className="v">{faN(v)}</div><div className="l">{l}</div></div>)}</div>;
 }
 function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {

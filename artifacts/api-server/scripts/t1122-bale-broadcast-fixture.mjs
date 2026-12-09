@@ -39,7 +39,9 @@ try {
   const router = (await import("../src/routes/index.ts")).default;
   const B = await import("../src/lib/bale-broadcast.ts");
   const BB = await import("../src/lib/bale-bot.ts");
-  const app = express(); app.use(express.json({ limit: "2mb" })); app.use(cookieParser()); app.use("/api", requireAuth, router);
+  const app = express(); app.use(express.json({ limit: "2mb" })); app.use(cookieParser());
+  const { mountBroadcastClickRedirect } = await import("../src/routes/bale-broadcast.ts"); mountBroadcastClickRedirect(app); // before auth, as in app.ts
+  app.use("/api", requireAuth, router);
   const sock = path.join(dir, "api.sock"); server = app.listen(sock); await once(server, "listening");
   const call = (method, p, tok, body) => new Promise((resolve, reject) => {
     const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
@@ -85,10 +87,12 @@ try {
   executeChanges("UPDATE users SET mobile=? WHERE id=1", [ph(40)]); // admin's own Bale = chat 40
   const rows = (list) => list.map((p, i) => [p, `نام${i}`, `خانواده${i}`, String(500 + i)]);
 
-  await ok("permission: main admin can; sales_manager / salesperson / never-user cannot (button hidden, 403)", async () => {
+  await ok("permission: main admin + sales_manager (r3 code default) can; salesperson / never-user cannot (button hidden, 403)", async () => {
     let r = await call("GET", "/bale/broadcast/me", ADMIN); assert.equal(r.body.enabled, true); assert.equal(r.body.canSend, true); assert.equal(r.body.isMainAdmin, true);
     assert.equal(r.body.rate, 3); assert.equal(r.body.permission, "bale.broadcast.send");
-    for (const t of [SM, SP, NEVER]) {
+    r = await call("GET", "/bale/broadcast/me", SM); assert.equal(r.body.canSend, true, "sales_manager has send by default (r3)");
+    assert.equal(queryRow("SELECT COUNT(*) n FROM bale_broadcast_grants").n, 0, "no grant row written for the default");
+    for (const t of [SP, NEVER]) {
       r = await call("GET", "/bale/broadcast/me", t); assert.ok(r.status === 401 || r.body.canSend === false, `status ${r.status}`); if (r.status === 401) continue; assert.equal(r.body.canSend, false); assert.equal(r.body.canView, false);
       assert.equal((await call("GET", "/bale/broadcast/overview", t)).status, 403);
       assert.equal((await call("POST", "/bale/broadcast/campaigns", t, { source_type: "excel" })).status, 403);
@@ -96,12 +100,13 @@ try {
     }
     assert.ok(!(await import("../src/lib/access-control.ts")).PERMISSIONS?.includes?.("bale.broadcast.send"), "not in the implicit-all PERMISSIONS list");
   });
-  await ok("grants: admin grants sales_manager → can send; revoke → hidden again; admin role fixed", async () => {
-    let r = await call("PUT", "/bale/broadcast/grants", ADMIN, { role: "sales_manager", permission: "bale.broadcast.send", on: true }); assert.equal(r.status, 200);
-    assert.equal((await call("GET", "/bale/broadcast/me", SM)).body.canSend, true);
+  await ok("grants: admin grants salesperson → can send; revoke → hidden again; admin role fixed; sales_manager default stays", async () => {
+    let r = await call("PUT", "/bale/broadcast/grants", ADMIN, { role: "salesperson", permission: "bale.broadcast.send", on: true }); assert.equal(r.status, 200);
+    assert.equal((await call("GET", "/bale/broadcast/me", SP)).body.canSend, true);
     assert.equal((await call("PUT", "/bale/broadcast/grants", SM, { role: "salesperson", permission: "bale.broadcast.send", on: true })).status, 403, "only the main admin grants");
-    r = await call("PUT", "/bale/broadcast/grants", ADMIN, { role: "sales_manager", permission: "bale.broadcast.send", on: false }); assert.equal(r.status, 200);
-    assert.equal((await call("GET", "/bale/broadcast/me", SM)).body.canSend, false);
+    r = await call("PUT", "/bale/broadcast/grants", ADMIN, { role: "salesperson", permission: "bale.broadcast.send", on: false }); assert.equal(r.status, 200);
+    assert.equal((await call("GET", "/bale/broadcast/me", SP)).body.canSend, false);
+    const gt = (await call("GET", "/bale/broadcast/grants", ADMIN)).body.roles; const smr = gt.find((x) => x.slug === "sales_manager"); assert.equal(smr.send, true); assert.equal(smr.fixed, true);
     assert.equal((await call("PUT", "/bale/broadcast/grants", ADMIN, { role: "admin", permission: "bale.broadcast.send", on: false })).status, 400);
     const nv = await call("GET", "/bale/broadcast/me", NEVER); assert.ok(nv.status === 401 || nv.body.canSend === false, "user 29 never");
     assert.equal(B.bcCan({ id: 29, role: "admin", baseRole: "admin" }, "bale.broadcast.send"), false, "user 29 never, even as admin");
@@ -263,6 +268,50 @@ try {
     assert.ok(vals.every((x) => ["queued", "sent", "failed"].includes(x.status)));
     assert.ok(vals.some((x) => x.status === "failed")); assert.ok(vals.some((x) => x.campaign));
     assert.equal(queryRow("SELECT COUNT(*) n FROM bale_campaign_recipients WHERE delivered_at IS NOT NULL OR seen_at IS NOT NULL").n, 0);
+  });
+
+  await ok("click tracking: per-recipient opaque /api/r/<token> links, no PII in URL, open-redirect guard, click counted once per recipient", async () => {
+    calls.length = 0;
+    const c = await mk([ph(20), ph(21)], { message_text: "سلام {نام} ببینید https://nafisvam.com/plans?x=1.", buttons: [{ label: "مشاوره", url: "https://nafisvam.com/consult" }] });
+    const w = new B.BroadcastWorker({ now: () => clock.t, sleep }, { budgetMs: 10_000 }); await w.tick(); await w.tick();
+    assert.equal(calls.length, 2);
+    const links = queryRows("SELECT * FROM bale_campaign_links WHERE campaign_id=?", [c.id]);
+    assert.equal(links.length, 4, "2 recipients × (1 text url + 1 button)");
+    const recips = queryRows("SELECT * FROM bale_campaign_recipients WHERE campaign_id=?", [c.id]);
+    for (const x of calls) {
+      const txt = String(x.body.text); const btn = x.body.reply_markup.inline_keyboard[0][0].url;
+      const m = txt.match(/https:\/\/crm\.nafisvam\.com\/api\/r\/([A-Za-z0-9_-]{22})/); assert.ok(m, "text url rewritten: " + txt);
+      assert.match(btn, /^https:\/\/crm\.nafisvam\.com\/api\/r\/[A-Za-z0-9_-]{22}$/, "button url rewritten");
+      assert.ok(!txt.includes("nafisvam.com/plans"), "original link not left in text");
+      assert.ok(txt.endsWith("لغو دریافت: /stop"));
+    }
+    // no PII in tokens/urls
+    for (const l of links) {
+      assert.match(l.token, /^[A-Za-z0-9_-]{22}$/);
+      for (const r of recips) for (const pii of [r.phone, r.bale_chat_id, r.bale_user_id, r.customer_id && String(r.customer_id)].filter(Boolean)) assert.ok(!l.token.includes(String(pii)), "token has no PII");
+    }
+    assert.equal(new Set(links.map((l) => l.token)).size, 4, "unique per recipient+link");
+    // public redirect, no cookie
+    const raw = (p) => new Promise((resolve, reject) => { const rq = http.request({ socketPath: sock, path: p, method: "GET" }, (r) => { let s = ""; r.on("data", (c) => (s += c)); r.on("end", () => resolve({ status: r.statusCode, loc: r.headers.location, body: s })); }); rq.on("error", reject); rq.end(); });
+    const textLink = links.find((l) => l.kind === "text");
+    let r = await raw("/api/r/" + textLink.token); assert.equal(r.status, 302); assert.equal(r.loc, "https://nafisvam.com/plans?x=1");
+    r = await raw("/api/r/" + textLink.token); assert.equal(r.status, 302);
+    assert.equal(B.counters(c.id).clicked, 1, "same recipient twice = 1");
+    const other = links.find((l) => l.kind === "button" && l.recipient_id !== textLink.recipient_id);
+    r = await raw("/api/r/" + other.token); assert.equal(r.status, 302); assert.equal(r.loc, "https://nafisvam.com/consult");
+    assert.equal(B.counters(c.id).clicked, 2);
+    // unknown / malformed / injection tokens → 404, no redirect
+    for (const bad of ["AAAAAAAAAAAAAAAAAAAAAA", "..%2F..%2Fetc", "abc", "a".repeat(22) + "?url=https://evil.example"]) { r = await raw("/api/r/" + bad); assert.equal(r.status, 404, bad); assert.equal(r.loc, undefined); }
+    // open-redirect guard: a tampered stored target (non-https / javascript) is refused
+    execute("UPDATE bale_campaign_links SET target_url='javascript:alert(1)' WHERE token=?", [other.token]);
+    r = await raw("/api/r/" + other.token); assert.equal(r.status, 404); assert.equal(r.loc, undefined);
+    execute("UPDATE bale_campaign_links SET target_url='http://evil.example/' WHERE token=?", [other.token]);
+    r = await raw("/api/r/" + other.token); assert.equal(r.status, 404);
+    assert.equal(B.safeClickTarget("https://user:pw@x.example/"), null);
+    // flag OFF → 404
+    flag("flag.bale_broadcast_v1", "0");
+    r = await raw("/api/r/" + textLink.token); assert.equal(r.status, 404);
+    flag("flag.bale_broadcast_v1", "1");
   });
 
   await ok("no SMS, no network, no live outbox row left by campaigns", async () => {

@@ -531,3 +531,8 @@ html[data-theme="dark"] .bbx-camptag{color:#F7C96B;background:rgba(242,184,75,.1
 html[data-theme="dark"] .bbx .kv .v{color:#F2F4FA}
 html[data-theme="dark"] .bbx .kv .k{color:rgba(255,255,255,.62)}
 html[data-theme="dark"] .bbx .kv .v small{color:rgba(255,255,255,.7)}
+
+/* t1122 r3: save-report modal — «ذخیره» first (right in RTL), «انصراف» after it; placeholder faint so it can't be mistaken for a value */
+.bbx-modal .mdl-acts{margin-top:16px;justify-content:flex-start}
+.bbx-modal .inp input[data-testid="bbx-report-name"]::placeholder{color:rgba(18,27,63,.45)}
+html[data-theme="dark"] .bbx-modal .inp input[data-testid="bbx-report-name"]::placeholder{color:rgba(255,255,255,.45)}

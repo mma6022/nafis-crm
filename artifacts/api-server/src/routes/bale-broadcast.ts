@@ -113,3 +113,16 @@ router.put("/bale/broadcast/rate", requireAuth, on, admin, wrap((req, res) => ({
 if (process.env.BALE_BOT_WORKER !== "0" && process.env.BALE_BROADCAST_WORKER !== "0" && process.env.NODE_ENV !== "test") B.broadcastWorker.start();
 
 export default router;
+
+/* r3: public click-tracking redirect (mounted in app.ts BEFORE the global /api auth). GET only. */
+export function mountBroadcastClickRedirect(app: import("express").Express): void {
+  app.get("/api/r/:token", (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    let target: string | null = null;
+    try { target = B.resolveClick(String(req.params.token ?? "")); } catch { target = null; }
+    if (!target) { res.status(404).type("text/plain; charset=utf-8").send("این پیوند معتبر نیست."); return; }
+    res.redirect(302, target);
+  });
+}

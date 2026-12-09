@@ -94,6 +94,11 @@ export function ensureBroadcastSchema(): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor_user_id INTEGER, action TEXT NOT NULL, campaign_id INTEGER,
       recipients INTEGER, source_type TEXT, text_hash TEXT, detail TEXT);
     CREATE INDEX IF NOT EXISTS ix_bba_campaign ON bale_broadcast_audit(campaign_id, id);
+    CREATE TABLE IF NOT EXISTS bale_campaign_links(
+      token TEXT PRIMARY KEY, campaign_id INTEGER NOT NULL REFERENCES bale_campaigns(id) ON DELETE CASCADE, recipient_id INTEGER,
+      kind TEXT NOT NULL CHECK(kind IN ('button','text')), idx INTEGER NOT NULL DEFAULT 0, target_url TEXT NOT NULL,
+      clicks INTEGER NOT NULL DEFAULT 0, first_clicked_at TEXT, last_clicked_at TEXT, created_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS ix_bcl_recipient ON bale_campaign_links(recipient_id);
     CREATE TABLE IF NOT EXISTS bale_customer_reports(
       id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, query TEXT NOT NULL, created_by INTEGER NOT NULL, created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL, deleted_at TEXT);
@@ -106,6 +111,8 @@ export const _resetBroadcastSchemaForTests = () => { schemaReady = false; };
 const baseRoleOf = (u: BcUser) => (u.baseRole ?? u.role);
 /** «مدیر اصلی» = base role admin (not a sales manager, who otherwise acts as admin everywhere). */
 export const bcIsMainAdmin = (u: BcUser | null | undefined): boolean => !!u && !BBC_NEVER_USER_IDS.includes(Number(u.id)) && baseRoleOf(u) === "admin" && !u.salesManager;
+/** r3 (Mohammad): default roles with bale.broadcast.send besides the main admin. Code default only — never seeded into the DB. */
+export const BBC_DEFAULT_SEND_ROLES: readonly string[] = ["sales_manager"];
 export function bcRoleGrants(role: string): string[] {
   ensureBroadcastSchema();
   return queryRows<{ permission: string }>("SELECT permission FROM bale_broadcast_grants WHERE role_slug=?", [role]).map((r) => r.permission);
@@ -113,6 +120,7 @@ export function bcRoleGrants(role: string): string[] {
 export function bcCan(u: BcUser | null | undefined, perm: typeof BBC_PERM_SEND | typeof BBC_PERM_VIEW): boolean {
   if (!u || !bcOn() || BBC_NEVER_USER_IDS.includes(Number(u.id))) return false;
   if (bcIsMainAdmin(u)) return true;
+  if (BBC_DEFAULT_SEND_ROLES.includes(baseRoleOf(u))) return true; // r3: «مدیر فروش» has send by code default (no DB grant row)
   const g = bcRoleGrants(baseRoleOf(u));
   return perm === BBC_PERM_VIEW ? g.includes(BBC_PERM_VIEW) || g.includes(BBC_PERM_SEND) : g.includes(BBC_PERM_SEND);
 }
@@ -130,9 +138,9 @@ export function bcGrantTable(): Array<{ slug: string; name: string; send: boolea
   ensureBroadcastSchema();
   const g = queryRows<{ role_slug: string; permission: string }>("SELECT role_slug, permission FROM bale_broadcast_grants");
   return queryRows<{ slug: string; name: string }>("SELECT slug, name FROM app_roles ORDER BY is_system DESC, name").map((r) => ({
-    slug: r.slug, name: r.name, fixed: r.slug === "admin",
-    send: r.slug === "admin" || g.some((x) => x.role_slug === r.slug && x.permission === BBC_PERM_SEND),
-    view: r.slug === "admin" || g.some((x) => x.role_slug === r.slug && (x.permission === BBC_PERM_VIEW || x.permission === BBC_PERM_SEND)),
+    slug: r.slug, name: r.name, fixed: r.slug === "admin" || BBC_DEFAULT_SEND_ROLES.includes(r.slug),
+    send: r.slug === "admin" || BBC_DEFAULT_SEND_ROLES.includes(r.slug) || g.some((x) => x.role_slug === r.slug && x.permission === BBC_PERM_SEND),
+    view: r.slug === "admin" || BBC_DEFAULT_SEND_ROLES.includes(r.slug) || g.some((x) => x.role_slug === r.slug && (x.permission === BBC_PERM_VIEW || x.permission === BBC_PERM_SEND)),
   }));
 }
 
@@ -484,7 +492,8 @@ export function counters(id: number) {
   const queued = g("queued") + g("sending");
   const total = queued + g("sent") + g("failed") + g("cancelled") + g("delivered") + g("seen");
   const optedLate = g("skipped_opted_out");
-  return { recipients: total + optedLate, queued, sent: g("sent") + g("delivered") + g("seen"), failed: g("failed"), cancelled: g("cancelled"), optedOut: optedLate, skippedNoBale: g("skipped_no_bale") };
+  const clicked = Number(queryRow<{ n: number }>("SELECT COUNT(*) n FROM bale_campaign_recipients WHERE campaign_id=? AND clicked_at IS NOT NULL", [id])?.n ?? 0);
+  return { clicked, recipients: total + optedLate, queued, sent: g("sent") + g("delivered") + g("seen"), failed: g("failed"), cancelled: g("cancelled"), optedOut: optedLate, skippedNoBale: g("skipped_no_bale") };
 }
 export function campaignView(c: CampaignRow) {
   const att = parse<Attachment | null>(c.attachment, null);
@@ -782,8 +791,9 @@ export class BroadcastWorker {
     if (!executeChanges("UPDATE bale_campaign_recipients SET status='sending', attempts=attempts+1 WHERE id=? AND status='queued'", [r.id])) return;
     const buttons = parse<Btn[]>(c.buttons, []); const att = parse<Attachment | null>(c.attachment, null);
     const text = renderText(c.message_text, { first: r.first_name, last: r.last_name, code: r.customer_code ?? (r.customer_id ? String(r.customer_id) : null) });
+    const tracked = trackedContent(c.id, Number(r.id), text, buttons);
     let out: Outcome;
-    try { out = await deliver(token, String(r.bale_chat_id), text, buttons, att); } catch { out = { ok: false, kind: "temp", code: "exception" }; }
+    try { out = await deliver(token, String(r.bale_chat_id), tracked.text, tracked.buttons, att); } catch { out = { ok: false, kind: "temp", code: "exception" }; }
     const kind = att ? (att.kind === "image" ? "photo" : "document") : "text";
     if (out.ok) {
       this.rate429.delete(c.id);
@@ -855,4 +865,55 @@ export function lastOutStatus(chatRows: number[]): Record<number, { status: "que
     out[Number(r.chat_row)] = { status: r.status === "failed" ? "failed" : r.status === "sent" ? "sent" : "queued", lastIsOut: true, campaign: camp.has(Number(r.id)) || String(r.error_code ?? "").startsWith("bcast_") };
   }
   return out;
+}
+
+/* ---------------- r3: click tracking (redirect route /api/r/<token>) ----------------
+ * Every https link of a campaign — inline-keyboard URL buttons and plain https URLs in the text — is replaced, per recipient, by
+ * <public base>/api/r/<opaque token>. The token is 128 random bits (base64url): no phone, chat id, customer id or campaign id in the URL.
+ * The target is stored server-side and re-validated (https only) on redirect, and the request carries no target → no open redirect.
+ * Test sends are not tracked. */
+export const BBC_CLICK_PATH = "/api/r/";
+export function bcPublicBase(): string {
+  const raw = (process.env.CRM_PUBLIC_BASE_URL || "https://crm.nafisvam.com").trim().replace(/\/+$/, "");
+  try { const u = new URL(raw); return u.protocol === "https:" ? u.origin : "https://crm.nafisvam.com"; } catch { return "https://crm.nafisvam.com"; }
+}
+const newClickToken = () => crypto.randomBytes(16).toString("base64url");
+export function safeClickTarget(raw: string | null | undefined): string | null {
+  try { const u = new URL(String(raw ?? "")); return u.protocol === "https:" && !!u.hostname && !u.username && !u.password ? u.toString() : null; } catch { return null; }
+}
+const isOwnTracker = (url: string) => { try { return new URL(url).pathname.startsWith(BBC_CLICK_PATH); } catch { return false; } };
+const TEXT_URL_RE = /https:\/\/[^\s<>"'«»]+/g;
+function mintLink(campaignId: number, recipientId: number, kind: "button" | "text", idx: number, target: string): string {
+  const token = newClickToken();
+  execute("INSERT INTO bale_campaign_links(token,campaign_id,recipient_id,kind,idx,target_url,created_at) VALUES(?,?,?,?,?,?,?)", [token, campaignId, recipientId, kind, idx, target, nowIso()]);
+  return bcPublicBase() + BBC_CLICK_PATH + token;
+}
+/** Returns the text and buttons as the recipient will get them, with tracked links. */
+export function trackedContent(campaignId: number, recipientId: number, text: string, buttons: Btn[]): { text: string; buttons: Btn[] } {
+  ensureBroadcastSchema();
+  let i = 0;
+  const outText = text.replace(TEXT_URL_RE, (m) => {
+    const trail = (m.match(/[.,،؛:!؟)\]]+$/) ?? [""])[0];
+    const core = trail ? m.slice(0, -trail.length) : m;
+    const t = safeClickTarget(core);
+    if (!t || isOwnTracker(t)) return m;
+    return mintLink(campaignId, recipientId, "text", i++, t) + trail;
+  });
+  const outButtons = buttons.map((b, k) => {
+    const t = safeClickTarget(b.url);
+    return t && !isOwnTracker(t) ? { ...b, url: mintLink(campaignId, recipientId, "button", k, t) } : b;
+  });
+  return { text: outText, buttons: outButtons };
+}
+/** Public redirect: records the click, returns the stored https target (null → 404). */
+export function resolveClick(token: string): string | null {
+  if (!bcOn() || !/^[A-Za-z0-9_-]{22}$/.test(token)) return null;
+  ensureBroadcastSchema();
+  const l = queryRow<{ campaign_id: number; recipient_id: number | null; target_url: string }>("SELECT campaign_id, recipient_id, target_url FROM bale_campaign_links WHERE token=?", [token]);
+  if (!l) return null;
+  const target = safeClickTarget(l.target_url); if (!target) return null;
+  const t = nowIso();
+  executeChanges("UPDATE bale_campaign_links SET clicks=clicks+1, first_clicked_at=COALESCE(first_clicked_at,?), last_clicked_at=? WHERE token=?", [t, t, token]);
+  if (l.recipient_id != null) executeChanges("UPDATE bale_campaign_recipients SET clicked_at=COALESCE(clicked_at,?) WHERE id=?", [t, l.recipient_id]);
+  return target;
 }

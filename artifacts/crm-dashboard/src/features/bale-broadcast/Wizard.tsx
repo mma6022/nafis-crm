@@ -157,7 +157,7 @@ function SaveReportModal({ onClose, onSave }: { onClose: () => void; onSave: (na
     <div className="ch"><h2>ذخیره به‌عنوان گزارش</h2><div className="end"><button type="button" className="ib sm44" aria-label="بستن" onClick={onClose}><I n="x" /></button></div></div>
     <div className="fld"><label htmlFor="bbx-report-name">نام گزارش</label><div className="inp"><input id="bbx-report-name" autoFocus maxLength={80} value={nm} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void go(); if (e.key === 'Escape') onClose(); }} placeholder="مثلاً مشتریان فعال آذر" data-testid="bbx-report-name" style={{ background: 'none', border: 0, outline: 0, flex: 1, minWidth: 0 }} /></div></div>
     {err ? <div className="perm" style={{ marginTop: 10, color: 'var(--red)' }}><I n="alert" /><span>{err}</span></div> : null}
-    <div className="row" style={{ marginTop: 16 }}><span className="sp" /><button type="button" className="btn ghost" onClick={onClose}>انصراف</button><button type="button" className="btn" disabled={busy || !nm.trim()} onClick={() => void go()} data-testid="bbx-report-save">{busy ? 'صبر کنید…' : 'ذخیره'}</button></div>
+    <div className="row mdl-acts"><button type="button" className="btn" disabled={busy || !nm.trim()} onClick={() => void go()} data-testid="bbx-report-save">{busy ? 'صبر کنید…' : 'ذخیره'}</button><button type="button" className="btn ghost" onClick={onClose}>انصراف</button></div>
   </div></div>;
 }
 
