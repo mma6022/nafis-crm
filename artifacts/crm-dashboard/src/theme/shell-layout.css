@@ -1,0 +1,24 @@
+/* t1123 — shared-shell layout contract (desktop ≥1024px).
+ *
+ * A CRM page that renders the sidebar shells (glass `.gl-side`, legacy `.app-sidebar`) is a two-column grid:
+ * the sidebar is a fixed-width column on the inline-start (right, RTL) edge and `.app-main` fills the rest with
+ * `minmax(0, 1fr)`, so a wide table / kanban scrolls inside its own column instead of widening the page.
+ *
+ * Why this exists: the base shell is a flex ROW (index.css `.app-shell`). A page-level stylesheet that is loaded with a route
+ * (daily-customer-inline `body:has([data-testid="dci-page"]) .app-shell { flex-direction: column }`, written for the
+ * sidebar-less sales shell v2) used to turn that row into a column on «کارهای امروز» and on the customer file that redirects
+ * to it, so the sidebar sat ABOVE the page and the content started a full screen lower. Page CSS may still change the shell's
+ * HEIGHT / overflow (document-scroll pages do), but never its column structure — hence `!important` on exactly these three
+ * declarations, so a lazily-loaded route stylesheet cannot win by order or specificity.
+ *
+ * Sidebar-less shells (sales shell v2 `.app-shell.ssv2`, panel mode) have no `.gl-side` / `.app-sidebar` child and are untouched.
+ * Below 1024px the existing tablet / phone rules (rail, bottom tabs, drawer) apply unchanged. */
+@media (min-width: 1024px) {
+  .app-shell:has(> .gl-side, > .app-sidebar) {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) !important;
+    grid-template-rows: minmax(0, auto) !important;
+  }
+  .app-shell:has(> .gl-side, > .app-sidebar) > :is(.gl-side, .app-sidebar) { grid-column: 1; grid-row: 1; }
+  .app-shell:has(> .gl-side, > .app-sidebar) > .app-main { grid-column: 2; grid-row: 1; min-width: 0; max-width: 100%; }
+}

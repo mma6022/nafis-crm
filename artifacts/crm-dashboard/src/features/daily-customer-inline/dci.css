@@ -437,6 +437,10 @@ body:has([data-testid="dci-page"]) .ts-wz{
     height: auto;
     max-height: none;
     overflow: visible;
+  }
+  /* t1123: stack the shell into a column ONLY for the sidebar-less sales shell v2. This rule used to hit every `.app-shell`, which
+     put the glass / legacy sidebar above the page on «کارهای امروز» (theme/shell-layout.css now also pins the sidebar shells). */
+  body:has([data-testid="dci-page"]) .app-shell.ssv2 {
     display: flex;
     flex-direction: column;
   }
