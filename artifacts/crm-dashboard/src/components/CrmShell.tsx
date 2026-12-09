@@ -71,6 +71,8 @@ import { bnv2Slots, bnv2Rest } from '@/features/bottom-nav-v2/layout';
 import { useGlassMe } from '@/features/glass-ui/api';
 import { buildGlassMenu, glassRedirect, registrarMenu, MENU_ADMIN_HREF } from '@/features/glass-ui/menu-tree';
 import { GlassNav } from '@/features/glass-ui/GlassNav';
+import { ExpertDock } from '@/features/glass-ui/ExpertDock';
+import { expertDockOn, type Badge as XdBadge } from '@/features/glass-ui/expert-dock-model';
 import '@/features/bottom-nav-v2/bottom-nav-v2.css';
 import { SalesShellNav, useDockHeight, useSsOverlay, type SsItem, type SsGroup } from '@/features/sales-shell/SalesShellNav';
 import { CustLocked, RemLocked } from '@/features/sales-shell/LockedPages';
@@ -340,8 +342,11 @@ export function CrmShell({ children }: { children: ReactNode }) {
   // t1082: while the glass flag is ON the glass shell replaces the sales-shell v2 dock too; the multi-case customer / wizard surfaces keep the sales shell (phase 2).
   const glassOn = glassFlag && !mcSurface;
   const shellOn = (ssV2 && !glassOn) || mcSurface;
+  // t1105 «منوی پایین کارشناس فروش»: only while glass is ON and the server sends expertDock:true (flag.crm_glass_expert_dock_v1 ON + salesperson).
+  // Sub-flag OFF → expertDock absent → xdOn false → the glass sidebar renders exactly as before.
+  const xdOn = expertDockOn({ glassOn, serverDock: glassMe?.expertDock, menuKind: menuKindFor(user as { role?: string | null; salespersonId?: number | null } | undefined) });
   const ssMobile = useMediaQuery('(max-width: 1023px)');
-  const ssBadges = useNavBadges(shellOn).data;
+  const ssBadges = useNavBadges(shellOn || xdOn).data;
   useEffect(() => { if (!shellOn) return; document.documentElement.classList.add('ssv2-on'); return () => document.documentElement.classList.remove('ssv2-on'); }, [shellOn]);
   useEffect(() => {
     document.documentElement.toggleAttribute('data-mc-on', mcOn);
@@ -702,8 +707,28 @@ export function CrmShell({ children }: { children: ReactNode }) {
     <DiagnosticsProvider actorId={user?.id ?? 'anon'} isAdmin={user?.role === 'admin'}>
     <NotificationProvider user={user}>
     <DarkThemeBoot userId={user?.id} />
-    <div className={`app-shell${glassOn ? ' glass-ui' : ''}`} data-glass={glassOn ? 'on' : undefined}>
-      {glassOn ? (
+    <div className={`app-shell${glassOn ? ' glass-ui' : ''}${xdOn ? ' gl-dock' : ''}`} data-glass={glassOn ? 'on' : undefined} data-xd={xdOn ? 'on' : undefined}>
+      {glassOn && xdOn ? (
+        <ExpertDock location={location} isActive={isNavItemActive} mainEl={mainEl} healthOk={health?.status === 'ok'}
+          onLogout={() => logoutMutation.mutate()} logoutPending={logoutMutation.isPending}
+          input={{
+            visible: navItems.map((i) => i.href),
+            order: glassMe?.dock ?? null,
+            hasOwnBaleInbox: Boolean(bbMe?.enabled && (bbMe.view === 'own' || bbMe.view === 'all')),
+            labels: Object.fromEntries(navItems.map((i) => [i.href, i.label])),
+            badges: {
+              '/payment-orders': pendingPayments > 0 ? { n: pendingPayments, tone: 'g', what: 'خرید در انتظار ایجاد دستور پرداخت' } : (awaitingMark.data ?? 0) > 0 ? { n: awaitingMark.data!, tone: 'g', what: 'دستور در انتظار علامت پرداخت' } : null,
+              '/loan-applications': pendingDrafts > 0 ? { n: pendingDrafts, tone: (draftCounts.data?.paidOver24h ?? 0) > 0 ? 'r' : 'g', what: 'درخواست در انتظار ثبت' } : null,
+              '/reminders': (ssBadges?.reminders.overdue ?? 0) > 0 ? { n: ssBadges!.reminders.overdue, tone: 'r', what: 'یادآور سررسیده' } : null,
+              '/bale-bot': (bbMe?.unread ?? 0) > 0 ? { n: bbMe!.unread, tone: 'n', what: 'پیام خوانده‌نشده' } : null,
+              '/goods-purchases': pendingGoods > 0 ? { n: pendingGoods, tone: 'r', what: 'مشتری در انتظار ایجاد خرید کالا' } : null,
+              '/callback-requests': (callbacksBadge.data?.new ?? 0) > 0 ? { n: callbacksBadge.data!.new, tone: 'r', what: 'درخواست تماس جدید' } : null,
+            } satisfies Record<string, XdBadge>,
+            chatUnread: (canChat ? unread.data?.count ?? 0 : 0) + (canTeam ? team.data?.unreadCount ?? 0 : 0),
+          }}
+          assistant={hasAssistant ? { name: asMine.data?.assistants?.[0]?.name ?? 'دستیار', open: () => window.dispatchEvent(new CustomEvent('nafis:assistant-open', { detail: { first: true } })) } : null}
+          chat={canChat ? { href: '/chat', n: (unread.data?.count ?? 0) + (canTeam ? team.data?.unreadCount ?? 0 : 0) } : canTeam ? { href: '/internal-chat', n: team.data?.unreadCount ?? 0 } : null} />
+      ) : glassOn ? (
         <GlassNav groups={glassGroups} location={location} isActive={isNavItemActive} renderLink={renderNavLink} phone={phone} phoneTabs={glassPhoneTabs}
           user={user ? { id: user.id, name: user.fullName || user.username || 'کاربر', roleName: user.roleName || 'کاربر' } : null} menuAdmin={Boolean(glassMe?.menuAdmin)}
           onProfile={() => setProfileOpen(true)} onLogout={() => logoutMutation.mutate()} logoutPending={logoutMutation.isPending} logoUrl={nafissLogoUrl}
@@ -782,7 +807,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
                   <span className="account-menu-role">{user?.roleName || 'کاربر'}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                {glassOn ? null : <ThemeSwitcher userId={user?.id} />}{/* t1082 r2: under glass the only theme control is the one in the glass avatar menu */}
+                {glassOn && !xdOn ? null : <ThemeSwitcher userId={user?.id} />}{/* t1082 r2: under glass the only theme control is the one in the glass avatar menu; t1105: the dock has no avatar menu → back here */}
                 <DropdownMenuItem onSelect={() => setProfileOpen(true)} disabled={logoutMutation.isPending} data-testid="button-open-profile" className="account-menu-item">
                   <Pencil size={16} /> ویرایش کاربر
                 </DropdownMenuItem>
@@ -796,9 +821,9 @@ export function CrmShell({ children }: { children: ReactNode }) {
         </header>
         <DiagnosticPageBoundary key={pageKey(location)}>{elPending ? <div className="el-page" role="status" aria-busy="true" data-testid="el-pending" /> : sfMyCustomers ?? (elLocked && !elPageAllowed(elMe, location)) ? (sfMyCustomers ?? <LockdownNotice />) : cqRestricted && !cqAllowed(location) ? <div className="cq-page" data-testid="cq-restricted-guard"><div className="cq-restricted" role="alert"><b>پنل محدود شد</b> · {faNum(cqCfg?.restriction?.overdue ?? 0)} یادآور عقب‌افتاده داری. تا وقتی به {faNum(cqCfg?.restriction?.threshold ?? 0)} یا کمتر برسد فقط یادآورهای عقب‌افتاده باز است.</div><Link className="btn btn-primary" href={dpOnForMe ? '/today' : '/my-queue'}>{dpOnForMe ? 'رفتن به کارهای امروز' : 'رفتن به صف تماس من'}</Link></div> : children}</DiagnosticPageBoundary>
       </main>
-      {user && (canChat || canTeam) && !onChatPage ? <FloatingChat key={phone ? 'phone' : 'wide'} bottomOffset={phone ? 84 : 20} slot={glassOn ? (phone ? chatSheetSlot : chatTopSlot) : undefined} actor={`staff:${user.id}`} items={[...(canChat ? [{ href: '/chat', label: 'گفتگو با مشتریان', count: unread.data?.count ?? 0 }] : []), ...(canTeam ? [{ href: '/internal-chat', label: 'گفتگوی داخلی', count: team.data?.unreadCount ?? 0 }] : [])]} /> : null}
+      {user && (canChat || canTeam) && !onChatPage ? <FloatingChat key={phone ? 'phone' : 'wide'} bottomOffset={phone ? 84 : 20} slot={glassOn ? (phone && !xdOn ? chatSheetSlot : chatTopSlot) : undefined} actor={`staff:${user.id}`} items={[...(canChat ? [{ href: '/chat', label: 'گفتگو با مشتریان', count: unread.data?.count ?? 0 }] : []), ...(canTeam ? [{ href: '/internal-chat', label: 'گفتگوی داخلی', count: team.data?.unreadCount ?? 0 }] : [])]} /> : null}
       {/* «دستیار هوشمند» (HANDOFF §1): avatars portal into the sidebar-bottom slot (desktop) or the top-bar slot next to the bell (phone); renders nothing unless the server lists an assistant for this user. */}
-      {user ? <AssistantDock user={user as { id: number; role?: string | null; salespersonId?: number | null }} phone={phone} slot={glassOn ? (phone ? asSheetSlot : asSideSlot) : undefined} bottomOffset={(phone ? 84 : 20) + 66} /> : null}
+      {user ? <AssistantDock user={user as { id: number; role?: string | null; salespersonId?: number | null }} phone={phone} slot={glassOn ? (xdOn ? asTopSlot : phone ? asSheetSlot : asSideSlot) : undefined} bottomOffset={(phone ? 84 : 20) + 66} /> : null}
       {profileOpen && user ? <ProfileModal user={user} onClose={() => setProfileOpen(false)} /> : null}
       {headerReminder.node}
       {sf.openLists ? <SfSearchHost /> : null}
