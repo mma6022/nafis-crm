@@ -66,7 +66,7 @@ function AdminPanel() {
   if (!g.data) return null;
   return <section className="card" style={{ marginTop: 16 }} data-testid="bbx-admin"><div className="ch"><h2>دسترسی و سرعت ارسال</h2><span className="chip">فقط مدیر اصلی</span></div>
     <div className="rt"><div className="rr hd2"><span>نقش</span><span>دیدن کمپین‌ها</span><span>ارسال پیام انبوه</span></div>
-      {g.data.roles.map((r) => <div key={r.slug} className="rr"><div className="nm"><span className="name">{r.name}</span></div>
+      {g.data.roles.map((r) => <div key={r.slug} className="rr"><div className="nm"><span className="name">{r.name}</span>{r.fixed ? <span className="lockic" title="ادمین همیشه دسترسی دارد" aria-label="ادمین همیشه دسترسی دارد" role="img" data-testid="bbx-admin-lock"><I n="lock" /></span> : null}</div>
         {(['view', 'send'] as const).map((k) => { const on = r[k]; const perm = k === 'send' ? 'bale.broadcast.send' : 'bale.broadcast.view';
           return <button type="button" key={k} className={`tag ${on ? 'on' : ''}`} disabled={r.fixed || (k === 'view' && r.send)} aria-pressed={on} onClick={() => void set(r.slug, perm, !on)}>{on ? <I n="check" /> : null}{on ? 'دارد' : 'ندارد'}</button>; })}</div>)}</div>
     <div className="row" style={{ marginTop: 14, gap: 10 }}><b>سرعت ارسال</b><div className="segs" style={{ margin: 0 }}>{[1, 2, 3, 4, 5].map((n) => <button type="button" key={n} className={`sg ${g.data.rate === n ? 'on' : ''}`} onClick={() => void rate(n)}>{fa(n)} در ثانیه</button>)}</div></div>

@@ -90,6 +90,9 @@ export function ensureBroadcastSchema(): void {
     CREATE TABLE IF NOT EXISTS bale_broadcast_grants(
       role_slug TEXT NOT NULL, permission TEXT NOT NULL CHECK(permission IN ('bale.broadcast.send','bale.broadcast.view')),
       granted_by INTEGER NOT NULL, granted_at TEXT NOT NULL, PRIMARY KEY(role_slug, permission));
+    CREATE TABLE IF NOT EXISTS bale_broadcast_grant_overrides(
+      role_slug TEXT NOT NULL, permission TEXT NOT NULL CHECK(permission IN ('bale.broadcast.send','bale.broadcast.view')),
+      allowed INTEGER NOT NULL CHECK(allowed IN (0,1)), set_by INTEGER NOT NULL, set_at TEXT NOT NULL, PRIMARY KEY(role_slug, permission));
     CREATE TABLE IF NOT EXISTS bale_broadcast_audit(
       id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor_user_id INTEGER, action TEXT NOT NULL, campaign_id INTEGER,
       recipients INTEGER, source_type TEXT, text_hash TEXT, detail TEXT);
@@ -120,9 +123,21 @@ export function bcRoleGrants(role: string): string[] {
 export function bcCan(u: BcUser | null | undefined, perm: typeof BBC_PERM_SEND | typeof BBC_PERM_VIEW): boolean {
   if (!u || !bcOn() || BBC_NEVER_USER_IDS.includes(Number(u.id))) return false;
   if (bcIsMainAdmin(u)) return true;
-  if (BBC_DEFAULT_SEND_ROLES.includes(baseRoleOf(u))) return true; // r3: «مدیر فروش» has send by code default (no DB grant row)
-  const g = bcRoleGrants(baseRoleOf(u));
-  return perm === BBC_PERM_VIEW ? g.includes(BBC_PERM_VIEW) || g.includes(BBC_PERM_SEND) : g.includes(BBC_PERM_SEND);
+  // r4: role default (sales_manager → send) unless the main admin stored an explicit override (deny / allow) for that role + permission.
+  const role = baseRoleOf(u);
+  const send = roleAllows(role, BBC_PERM_SEND);
+  return perm === BBC_PERM_VIEW ? send || roleAllows(role, BBC_PERM_VIEW) : send;
+}
+const overrideOf = (role: string, perm: string): boolean | null => {
+  const r = queryRow<{ allowed: number }>("SELECT allowed FROM bale_broadcast_grant_overrides WHERE role_slug=? AND permission=?", [role, perm]);
+  return r ? Number(r.allowed) === 1 : null;
+};
+/** Effective allow for a non-admin role: explicit override wins, else explicit grant row, else the code default. */
+function roleAllows(role: string, perm: string): boolean {
+  ensureBroadcastSchema();
+  const o = overrideOf(role, perm); if (o !== null) return o;
+  if (bcRoleGrants(role).includes(perm)) return true;
+  return perm === BBC_PERM_SEND && BBC_DEFAULT_SEND_ROLES.includes(role);
 }
 export function bcSetRoleGrant(actor: BcUser, role: string, perm: string, on: boolean): void {
   if (!bcIsMainAdmin(actor)) throw new BcError(403, "forbidden", "فقط مدیر اصلی دسترسی می‌دهد.");
@@ -130,7 +145,10 @@ export function bcSetRoleGrant(actor: BcUser, role: string, perm: string, on: bo
   if (role === "admin") throw new BcError(400, "admin_fixed", "مدیر اصلی همیشه این دسترسی را دارد.");
   if (!queryRow("SELECT 1 hit FROM app_roles WHERE slug=?", [role])) throw new BcError(404, "role_not_found", "نقش پیدا نشد.");
   ensureBroadcastSchema();
-  if (on) execute("INSERT OR IGNORE INTO bale_broadcast_grants(role_slug,permission,granted_by,granted_at) VALUES(?,?,?,?)", [role, perm, actor.id, nowIso()]);
+  // r4: a default role gets an explicit override record (allowed 0 = revoked, 1 = re-granted); other roles keep the plain grant rows.
+  if (BBC_DEFAULT_SEND_ROLES.includes(role) && perm === BBC_PERM_SEND) {
+    execute("INSERT INTO bale_broadcast_grant_overrides(role_slug,permission,allowed,set_by,set_at) VALUES(?,?,?,?,?) ON CONFLICT(role_slug,permission) DO UPDATE SET allowed=excluded.allowed, set_by=excluded.set_by, set_at=excluded.set_at", [role, perm, on ? 1 : 0, actor.id, nowIso()]);
+  } else if (on) execute("INSERT OR IGNORE INTO bale_broadcast_grants(role_slug,permission,granted_by,granted_at) VALUES(?,?,?,?)", [role, perm, actor.id, nowIso()]);
   else executeChanges("DELETE FROM bale_broadcast_grants WHERE role_slug=? AND permission=?", [role, perm]);
   bcAudit(actor.id, on ? "bale_campaign.grant" : "bale_campaign.revoke_grant", null, { detail: { role, perm } });
 }
@@ -138,9 +156,9 @@ export function bcGrantTable(): Array<{ slug: string; name: string; send: boolea
   ensureBroadcastSchema();
   const g = queryRows<{ role_slug: string; permission: string }>("SELECT role_slug, permission FROM bale_broadcast_grants");
   return queryRows<{ slug: string; name: string }>("SELECT slug, name FROM app_roles ORDER BY is_system DESC, name").map((r) => ({
-    slug: r.slug, name: r.name, fixed: r.slug === "admin" || BBC_DEFAULT_SEND_ROLES.includes(r.slug),
-    send: r.slug === "admin" || BBC_DEFAULT_SEND_ROLES.includes(r.slug) || g.some((x) => x.role_slug === r.slug && x.permission === BBC_PERM_SEND),
-    view: r.slug === "admin" || BBC_DEFAULT_SEND_ROLES.includes(r.slug) || g.some((x) => x.role_slug === r.slug && (x.permission === BBC_PERM_VIEW || x.permission === BBC_PERM_SEND)),
+    slug: r.slug, name: r.name, fixed: r.slug === "admin",
+    send: r.slug === "admin" || roleAllows(r.slug, BBC_PERM_SEND),
+    view: r.slug === "admin" || roleAllows(r.slug, BBC_PERM_SEND) || g.some((x) => x.role_slug === r.slug && (x.permission === BBC_PERM_VIEW || x.permission === BBC_PERM_SEND)),
   }));
 }
 

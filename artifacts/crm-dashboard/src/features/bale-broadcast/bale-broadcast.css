@@ -536,3 +536,7 @@ html[data-theme="dark"] .bbx .kv .v small{color:rgba(255,255,255,.7)}
 .bbx-modal .mdl-acts{margin-top:16px;justify-content:flex-start}
 .bbx-modal .inp input[data-testid="bbx-report-name"]::placeholder{color:rgba(18,27,63,.45)}
 html[data-theme="dark"] .bbx-modal .inp input[data-testid="bbx-report-name"]::placeholder{color:rgba(255,255,255,.45)}
+
+/* t1122 r4: only the admin row is locked */
+.bbx .rr .nm .lockic{display:inline-flex;align-items:center;margin-inline-start:6px;color:var(--text2);cursor:help}
+.bbx .rr .nm .lockic svg.i{width:15px;height:15px}

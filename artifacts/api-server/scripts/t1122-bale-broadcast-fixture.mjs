@@ -100,13 +100,24 @@ try {
     }
     assert.ok(!(await import("../src/lib/access-control.ts")).PERMISSIONS?.includes?.("bale.broadcast.send"), "not in the implicit-all PERMISSIONS list");
   });
-  await ok("grants: admin grants salesperson → can send; revoke → hidden again; admin role fixed; sales_manager default stays", async () => {
+  await ok("grants: admin grants salesperson → can send; revoke → hidden again; admin role fixed; sales_manager: default ON → revoke → re-grant (override record)", async () => {
     let r = await call("PUT", "/bale/broadcast/grants", ADMIN, { role: "salesperson", permission: "bale.broadcast.send", on: true }); assert.equal(r.status, 200);
     assert.equal((await call("GET", "/bale/broadcast/me", SP)).body.canSend, true);
     assert.equal((await call("PUT", "/bale/broadcast/grants", SM, { role: "salesperson", permission: "bale.broadcast.send", on: true })).status, 403, "only the main admin grants");
     r = await call("PUT", "/bale/broadcast/grants", ADMIN, { role: "salesperson", permission: "bale.broadcast.send", on: false }); assert.equal(r.status, 200);
     assert.equal((await call("GET", "/bale/broadcast/me", SP)).body.canSend, false);
-    const gt = (await call("GET", "/bale/broadcast/grants", ADMIN)).body.roles; const smr = gt.find((x) => x.slug === "sales_manager"); assert.equal(smr.send, true); assert.equal(smr.fixed, true);
+    const smRow = async () => (await call("GET", "/bale/broadcast/grants", ADMIN)).body.roles.find((x) => x.slug === "sales_manager");
+    let sm = await smRow(); assert.equal(sm.send, true, "default ON"); assert.equal(sm.fixed, false, "not locked");
+    assert.equal(queryRow("SELECT COUNT(*) n FROM bale_broadcast_grant_overrides").n, 0, "no override row before any change");
+    r = await call("PUT", "/bale/broadcast/grants", ADMIN, { role: "sales_manager", permission: "bale.broadcast.send", on: false }); assert.equal(r.status, 200);
+    sm = await smRow(); assert.equal(sm.send, false, "revoked");
+    assert.equal((await call("GET", "/bale/broadcast/me", SM)).body.canSend, false);
+    assert.equal((await call("GET", "/bale/broadcast/overview", SM)).status, 403);
+    const ovr = queryRows("SELECT role_slug, permission, allowed FROM bale_broadcast_grant_overrides"); assert.equal(ovr.length, 1); assert.equal(ovr[0].role_slug, "sales_manager"); assert.equal(ovr[0].permission, "bale.broadcast.send"); assert.equal(ovr[0].allowed, 0);
+    r = await call("PUT", "/bale/broadcast/grants", ADMIN, { role: "sales_manager", permission: "bale.broadcast.send", on: true }); assert.equal(r.status, 200);
+    sm = await smRow(); assert.equal(sm.send, true, "re-granted");
+    assert.equal((await call("GET", "/bale/broadcast/me", SM)).body.canSend, true);
+    assert.equal(queryRow("SELECT allowed FROM bale_broadcast_grant_overrides WHERE role_slug='sales_manager'").allowed, 1);
     assert.equal((await call("PUT", "/bale/broadcast/grants", ADMIN, { role: "admin", permission: "bale.broadcast.send", on: false })).status, 400);
     const nv = await call("GET", "/bale/broadcast/me", NEVER); assert.ok(nv.status === 401 || nv.body.canSend === false, "user 29 never");
     assert.equal(B.bcCan({ id: 29, role: "admin", baseRole: "admin" }, "bale.broadcast.send"), false, "user 29 never, even as admin");
