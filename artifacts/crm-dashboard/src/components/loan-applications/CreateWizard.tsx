@@ -1193,7 +1193,7 @@ function StepFilingFee({ customer, selectedPlan, feeChargeId, setFeeChargeId, on
     <div className="form-footer">
       <button type="button" className="btn btn-ghost" onClick={onPrev}><ChevronRight size={18} /> قبلی</button>
       {!feeChargeId && !feeIsZero && <button type="button" className="btn btn-primary" disabled={!plan || (!affordable && !hasPendingKey) || pending} onClick={pay} data-testid="btn-pay-filing-fee">{pending ? 'در حال ثبت...' : hasPendingKey ? 'بازیابی نتیجه پرداخت و ادامه' : 'کسر هزینه و ادامه'}</button>}
-      {(feeChargeId || feeIsZero) && <button type="button" className="btn btn-primary" onClick={() => { if (feeIsZero) onZeroFee?.(); onNext(); }} data-testid="btn-next-fee">ادامه <ChevronLeft size={18} /></button>}
+      {(feeChargeId || feeIsZero) && <button type="button" className="btn btn-primary" onClick={() => { if (feeIsZero) onZeroFee?.(); onNext(); }} data-testid="btn-next-fee">ادامه <ArrowLeft size={18} aria-hidden="true" /></button>}
     </div>
   </div>;
 }
@@ -1209,7 +1209,7 @@ function Step1Customer({ search, setSearch, customers, otherOwnerPage, loading, 
       <div className="form-footer">
         <span />
         <button type="button" className="btn btn-primary" onClick={() => { setAttempted(true); if (selectedCustomer) onNext(); }} data-testid="btn-next-1">
-          ادامه <ChevronLeft size={18} />
+          ادامه <ArrowLeft size={18} aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -1261,7 +1261,7 @@ function Step1Customer({ search, setSearch, customers, otherOwnerPage, loading, 
       <div className="form-footer">
         <span />
         <button type="button" className="btn btn-primary" onClick={() => { setAttempted(true); if (selectedCustomer) onNext(); }} data-testid="btn-next-1">
-          ادامه <ChevronLeft size={18} />
+          ادامه <ArrowLeft size={18} aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -1719,7 +1719,7 @@ function Step2ProfileAndCredit({ customer, onNext, onPrev, onCustomerUpdate, can
         {prevButton}
         {part === 0 && editMode
           ? <button type="submit" form={profileFormId} className="btn btn-primary" disabled={updateCustomer.isPending} data-testid="btn-save-profile">{updateCustomer.isPending ? 'در حال ذخیره...' : 'ذخیره و ادامه'} <ChevronLeft size={18} /></button>
-          : <button type="button" className="btn btn-primary" onClick={continuePart} data-testid={part === 2 ? 'btn-next-2' : `btn-next-2-${part}`}>ادامه <ChevronLeft size={18} /></button>}
+          : <button type="button" className="btn btn-primary" onClick={continuePart} data-testid={part === 2 ? 'btn-next-2' : `btn-next-2-${part}`}>ادامه <ArrowLeft size={18} aria-hidden="true" /></button>}
       </div>
     </div>
   );
@@ -2067,10 +2067,10 @@ function Step3PlanAndTerms({ customer, selectedPlanId, selectedPlan, onSelectPla
         {part === 0
           ? blockedCaseId
             ? <button type="button" className="btn pri" aria-disabled="true" tabIndex={-1} data-testid="btn-next-3-0" onClick={(event) => event.preventDefault()}>ادامه</button>
-            : <button type="button" className="btn btn-primary" onClick={continuePlan} disabled={isLoading} data-testid="btn-next-3-0">ادامه <ChevronLeft size={18} /></button>
+            : <button type="button" className="btn btn-primary" onClick={continuePlan} disabled={isLoading} data-testid="btn-next-3-0">ادامه <ArrowLeft size={18} aria-hidden="true" /></button>
           : blockedCaseId
             ? <button type="button" className="btn pri" aria-disabled="true" tabIndex={-1} data-testid="btn-next-3" onClick={(event) => event.preventDefault()}>ادامه</button>
-            : <button type="button" className="btn btn-primary" onClick={continueTerms} disabled={!eligibleResponse || (!ignoreCreditRank && !eligibleResponse.credit.fresh) || isLoading || isError} data-testid="btn-next-3">ادامه <ChevronLeft size={18} /></button>}
+            : <button type="button" className="btn btn-primary" onClick={continueTerms} disabled={!eligibleResponse || (!ignoreCreditRank && !eligibleResponse.credit.fresh) || isLoading || isError} data-testid="btn-next-3">ادامه <ArrowLeft size={18} aria-hidden="true" /></button>}
       </div>
     </div>
   );
@@ -2183,7 +2183,7 @@ function Step4IdentityDocs({ customer, onNext, onPrev }: any) {
 
        <div className="form-footer">
         <button type="button" className="btn btn-ghost" onClick={onPrev} data-testid="btn-prev-4"><ChevronRight size={18} /> قبلی</button>
-         <button type="button" className="btn btn-primary" onClick={continueToReview} disabled={Boolean(uploadingType)} data-testid="btn-next-4">ادامه <ChevronLeft size={18} /></button>
+         <button type="button" className="btn btn-primary" onClick={continueToReview} disabled={Boolean(uploadingType)} data-testid="btn-next-4">ادامه <ArrowLeft size={18} aria-hidden="true" /></button>
       </div>
     </div>
   );
@@ -2277,7 +2277,7 @@ function Step5Review({ customer, plan, amount, duration, onNext, onPrev, isPendi
       </div>
       <div className="form-footer">
           {part === 0
-            ? <button type="button" className="btn btn-primary" onClick={continueManual} data-testid="btn-next-5-0">ادامه <ChevronLeft size={18} /></button>
+            ? <button type="button" className="btn btn-primary" onClick={continueManual} data-testid="btn-next-5-0">ادامه <ArrowLeft size={18} aria-hidden="true" /></button>
             : <button type="button" className={`btn ${multiCase ? "pri" : "btn-primary"}`} onClick={submitReview} disabled={isPending} data-testid="btn-submit-wizard">
                 {isPending ? <><RefreshCw size={18} className="spin" /> در حال ثبت پرونده...</> : (multiCase ? "ثبت پرونده‌ی جدید" : "ثبت پرونده و مشاهده جزئیات")}
               </button>}
