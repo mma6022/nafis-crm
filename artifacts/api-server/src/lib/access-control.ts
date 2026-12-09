@@ -45,6 +45,8 @@ export const PERMISSIONS = [
   "callbacks.view", "callbacks.manage", "callbacks.assign",
   // G6c (general ledger): read-only per-seller commission totals; manual vouchers need two people (drafter != approver).
   "gl.commission_totals.view", "gl.manual_voucher.draft", "gl.manual_voucher.approve",
+  // t1113 «اعلام عمومی»: publish a popup announcement to chosen users (admin / sales manager always; grantable to any role).
+  "announcements.publish",
 ] as const;
 
 export type Permission = typeof PERMISSIONS[number];
@@ -80,7 +82,7 @@ const defaults = [
 for (const role of defaults) {
   execute("INSERT OR IGNORE INTO app_roles (slug, name, description, customer_scope, is_system, created_at) VALUES (?, ?, ?, ?, ?, ?)", [...role, now]);
 }
-const standard = PERMISSIONS.filter((permission) => !/^(goods_|payment_orders\.|bank_accounts\.|accounting\.|callbacks\.)/.test(permission) && !permission.startsWith("users.") && !permission.startsWith("notifications.") && permission !== "database.manage" && permission !== "customers.delete" && permission !== "loan_applications.approve" && permission !== "loan_applications.delete" && permission !== "wallets.transfer");
+const standard = PERMISSIONS.filter((permission) => !/^(goods_|payment_orders\.|bank_accounts\.|accounting\.|callbacks\.|announcements\.)/.test(permission) && !permission.startsWith("users.") && !permission.startsWith("notifications.") && permission !== "database.manage" && permission !== "customers.delete" && permission !== "loan_applications.approve" && permission !== "loan_applications.delete" && permission !== "wallets.transfer");
 for (const permission of PERMISSIONS) execute("INSERT OR IGNORE INTO role_permissions (role_slug, permission) VALUES ('admin', ?)", [permission]);
 for (const permission of PERMISSIONS) execute("INSERT OR IGNORE INTO role_permissions (role_slug, permission) VALUES ('sales_manager', ?)", [permission]);
 for (const role of ["funder","accounting"]) execute("INSERT OR IGNORE INTO role_permissions(role_slug,permission) VALUES(?,'internal_chat.use')",[role]);

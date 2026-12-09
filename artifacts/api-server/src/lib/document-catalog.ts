@@ -365,9 +365,9 @@ export function planRequirements(planId: number): PlanReq[] {
   return queryRows<any>("SELECT party,doc_key,required,sort_order FROM loan_plan_document_requirements WHERE plan_id=? ORDER BY party, sort_order, id", [planId])
     .map((r) => ({ party: r.party, key: r.doc_key, required: r.required === 1, sortOrder: r.sort_order }));
 }
-export function setPlanRequirements(planId: number, items: unknown, actorId: number): DcResult<PlanReq[]> {
+/** Validate a plan's catalog selection (no writes). */
+export function cleanPlanRequirements(items: unknown): DcResult<PlanReq[]> {
   ensureDcSchema();
-  if (!queryRow("SELECT 1 x FROM loan_plans WHERE id=?", [planId])) return { ok: false, status: 404, error: "not_found" };
   if (!Array.isArray(items) || items.length > 80) return { ok: false, status: 400, error: "bad_items" };
   const known = new Set(dcList().map((t) => t.key));
   const seen = new Set<string>(); const clean: PlanReq[] = [];
@@ -377,12 +377,20 @@ export function setPlanRequirements(planId: number, items: unknown, actorId: num
     if (seen.has(party + ":" + key)) continue; seen.add(party + ":" + key);
     clean.push({ party, key, required: it?.required !== false, sortOrder: i + 1 });
   }
-  runImmediateTransaction(() => {
-    executeChanges("DELETE FROM loan_plan_document_requirements WHERE plan_id=?", [planId]); // the plan's own selection rows only (new table)
-    const at = nowIso();
-    for (const r of clean) execute("INSERT INTO loan_plan_document_requirements(plan_id,party,doc_key,required,sort_order,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?)",
-      [planId, r.party, r.key, r.required ? 1 : 0, r.sortOrder, actorId, at]);
-  });
+  return { ok: true, value: clean };
+}
+/** Replace the plan's own selection rows (new table only). No transaction of its own: callers wrap it (plan save, or setPlanRequirements). */
+export function writePlanRequirements(planId: number, clean: PlanReq[], actorId: number): void {
+  executeChanges("DELETE FROM loan_plan_document_requirements WHERE plan_id=?", [planId]);
+  const at = nowIso();
+  for (const r of clean) execute("INSERT INTO loan_plan_document_requirements(plan_id,party,doc_key,required,sort_order,created_by_user_id,created_at) VALUES(?,?,?,?,?,?,?)",
+    [planId, r.party, r.key, r.required ? 1 : 0, r.sortOrder, actorId, at]);
+}
+export function setPlanRequirements(planId: number, items: unknown, actorId: number): DcResult<PlanReq[]> {
+  ensureDcSchema();
+  if (!queryRow("SELECT 1 x FROM loan_plans WHERE id=?", [planId])) return { ok: false, status: 404, error: "not_found" };
+  const c = cleanPlanRequirements(items); if (!c.ok) return c;
+  runImmediateTransaction(() => writePlanRequirements(planId, c.value, actorId)); // the plan's own selection rows only (new table)
   return { ok: true, value: planRequirements(planId) };
 }
 

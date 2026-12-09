@@ -38,6 +38,7 @@ export const PA_NEVER_PERMISSIONS: ReadonlySet<string> = new Set([
   "customers.delete", "loan_applications.approve", "loan_applications.delete", "wallets.transfer",
   "payment_orders.admin_approve", "payment_orders.pay", "accounting.opening", "database.manage", "users.manage", "users.view",
   "callbacks.assign", "notifications.manage", "gl.manual_voucher.approve", "gl.manual_voucher.draft", "gl.commission_totals.view",
+  "announcements.publish",
 ]);
 
 const G = (p: string): RegExp => new RegExp(`^${p}/?$`);

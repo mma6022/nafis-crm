@@ -106,7 +106,8 @@
     "test:t1068-access-levels": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1068-access-levels-fixture.mjs",
     "test:t1047-register-team": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1047-register-team-fixture.mjs",
     "test:site-analytics": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1042-site-analytics-fixture.mjs",
-    "test:bale-doc-tagging": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1049-bale-doc-tagging-fixture.mjs"
+    "test:bale-doc-tagging": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1049-bale-doc-tagging-fixture.mjs",
+    "test:t1113-plan-news": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1113-plan-news-fixture.mjs"
   },
   "dependencies": {
     "@google-cloud/storage": "^8.3.0",

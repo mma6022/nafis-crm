@@ -184,6 +184,8 @@ import {
   validateSqliteDatabase,
 } from "../lib/database-backup";
 import { databasePath } from "../lib/crm-db";
+import { cleanPlanRequirements, dcCanManage, dcOn, writePlanRequirements, type PlanReq } from "../lib/document-catalog";
+import { pnOn, planSnapshot, recordPlanNews } from "../lib/plan-news";
 import { PERMISSIONS, requirePermission } from "../lib/access-control";
 import { installPlanRates, recordRateChange } from "../lib/plan-rates";
 import {
@@ -6361,6 +6363,19 @@ router.get(
   },
 );
 
+/** t1113: the wizard's «مدارک» step may send the plan's catalog selection (borrower / guarantor) with the plan itself, so it is saved in the same transaction. */
+function planCatalogDocsInput(body: unknown, actor: AuthUser): { ok: true; items: PlanReq[] | null } | { ok: false; status: number; error: string } {
+  const raw = (body as { catalogDocuments?: unknown } | null)?.catalogDocuments;
+  if (raw === undefined || !dcOn()) return { ok: true, items: null };
+  if (!dcCanManage(actor)) return { ok: false, status: 403, error: "فقط مدیر می‌تواند مدارک طرح را از «تعریف مدارک» انتخاب کند." };
+  const c = cleanPlanRequirements(raw);
+  return c.ok ? { ok: true, items: c.value } : { ok: false, status: 400, error: "فهرست مدارک طرح معتبر نیست." };
+}
+/** t1113 «خبر فوری»: never lets a news failure break a plan save. */
+function recordPlanNewsSafe(opts: Parameters<typeof recordPlanNews>[0]): void {
+  try { recordPlanNews(opts); } catch (error) { console.error("plan_news_record_failed", error instanceof Error ? error.message : error); }
+}
+
 router.post(
   "/loan-plans",
   requirePermission("loan_plans.manage"),
@@ -6377,6 +6392,8 @@ router.post(
       res.status(400).json({ error: error instanceof Error ? error.message : "اطلاعات طرح معتبر نیست." });
       return;
     }
+    const catalogDocs = planCatalogDocsInput(req.body, res.locals.authUser as AuthUser);
+    if (!catalogDocs.ok) { res.status(catalogDocs.status).json({ error: catalogDocs.error }); return; }
     const values = planFields(input);
     const columns = values.map(([column]) => column);
     const params = values.map(([, value]) => value);
@@ -6388,6 +6405,7 @@ router.post(
         params,
       );
       replacePlanConditions(createdId, (input.conditions as PlanConditionInput[] | undefined) ?? []);
+      if (catalogDocs.items) writePlanRequirements(createdId, catalogDocs.items, (res.locals.authUser as AuthUser).id);
       recordRateChange(createdId, null, values.find(([column]) => column === "annual_interest")?.[1] ?? null, res.locals.authUser, "create");
       return createdId;
     });
@@ -6396,6 +6414,7 @@ router.post(
       res.status(500).json({ error: "Loan plan was not created" });
       return;
     }
+    if (pnOn()) recordPlanNewsSafe({ planId: plan.id, planName: plan.name, before: null, after: planSnapshot(plan), actorId: (res.locals.authUser as AuthUser).id });
     res.status(201).json(CreateLoanPlanResponse.parse(plan));
   },
 );
@@ -6470,12 +6489,16 @@ router.patch(
       res.status(400).json({ error: error instanceof Error ? error.message : "اطلاعات طرح معتبر نیست." });
       return;
     }
+    const catalogDocs = planCatalogDocsInput(req.body, res.locals.authUser as AuthUser);
+    if (!catalogDocs.ok) { res.status(catalogDocs.status).json({ error: catalogDocs.error }); return; }
     const values = planFields(input);
-    if (!values.length && input.conditions === undefined) {
+    if (!values.length && input.conditions === undefined && !catalogDocs.items) {
       res.status(400).json({ error: "At least one field is required" });
       return;
     }
+    const newsBefore = pnOn() && existingPlan ? planSnapshot(existingPlan) : null;
     runTransaction(() => {
+      if (catalogDocs.items) writePlanRequirements(params.data.id, catalogDocs.items, (res.locals.authUser as AuthUser).id);
       if (values.length) {
         const setClause = values.map(([column]) => `${column} = ?`).join(", ");
         executeChanges(`UPDATE loan_plans SET ${setClause} WHERE id = ?`, [
@@ -6502,6 +6525,7 @@ router.patch(
       res.status(404).json({ error: "Loan plan not found" });
       return;
     }
+    if (newsBefore) recordPlanNewsSafe({ planId: plan.id, planName: plan.name, before: newsBefore, after: planSnapshot(plan), actorId: (res.locals.authUser as AuthUser).id });
     res.json(UpdateLoanPlanResponse.parse(plan));
   },
 );

@@ -184,6 +184,8 @@ const ALLOW: RegExp[] = [
   // customers-priority-kanban v1: flag probe only (no customer rows). OFF still 404s from the route.
   /^\/customers-priority-kanban\/me$/,
   /^\/plan-advisor\/me$/,
+  // t1113: the popup queue + its «متوجه شدم» (own queue only; both flags OFF → empty list / 404)
+  /^\/news\/(pending|ack)$/,
   /^\/plan-advisor\/customers$/,
   // Instant credit check: its per-user flag read only (no customer rows; the check routes are customer routes above).
   /^\/instant-credit-check\/me$/,
