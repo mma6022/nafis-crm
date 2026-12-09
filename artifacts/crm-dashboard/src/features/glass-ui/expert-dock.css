@@ -1,6 +1,6 @@
 /* t1105 «منوی پایین کارشناس فروش» (HANDOFF §8) — flag.crm_glass_ui_v1 › flag.crm_glass_expert_dock_v1. Every rule is scoped to
  * .xd-* / .gl-dock / html[data-xdock], which exist only while the dock is rendered; nothing here applies while the sub-flag is OFF. */
-html[data-xdock] {
+html[data-xdock], .xd-scope {
   --xd-h: 84px; --xd-gap: 16px; --xd-hd-w: 44px; --xd-hd-h: 72px;
   --xd-safe-b: env(safe-area-inset-bottom, 0px); --xd-safe-r: env(safe-area-inset-right, 0px); --xd-safe-l: env(safe-area-inset-left, 0px);
   --xd-e-io: cubic-bezier(.65,0,.35,1); --xd-e-out: cubic-bezier(.2,.8,.2,1); --xd-e-spring: cubic-bezier(.34,1.56,.64,1);
@@ -12,15 +12,15 @@ html[data-xdock] {
   --xd-tile: rgba(36,54,154,.07); --xd-tile-hv: rgba(36,54,154,.13); --xd-sep: rgba(18,27,63,.14);
   --xd-ring: #fff; --xd-act-ic: #8A5B00; --xd-act-tile: rgba(227,166,47,.22); --xd-gold: #E3A62F;
   --xd-scrim: rgba(18,27,63,.28); --xd-sheet: rgba(255,255,255,.86);
-  --xd-text: #121B3F; --xd-text2: #3E4A70; --xd-muted: #5D6889; --xd-primary: #24369A; --xd-urgent: #D93B66; --xd-green: #0E7A4E;
+  --xd-text: #121B3F; --xd-text2: #26304F; --xd-muted: #5D6889; --xd-primary: #24369A; --xd-urgent: #D93B66; --xd-green: #0E7A4E;
 }
-html[data-xdock][data-theme='dark'] {
+html[data-xdock][data-theme='dark'], html[data-theme='dark'] .xd-scope {
   --xd-bg: rgba(16,23,52,.60); --xd-edge: rgba(255,255,255,.14);
   --xd-sh: 0 28px 64px -14px rgba(0,0,0,.65), 0 2px 6px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.10);
   --xd-tile: rgba(255,255,255,.07); --xd-tile-hv: rgba(255,255,255,.13); --xd-sep: rgba(255,255,255,.14);
   --xd-ring: #141B3C; --xd-act-ic: #F2B84B; --xd-act-tile: rgba(242,184,75,.17); --xd-gold: #F2B84B;
   --xd-scrim: rgba(5,8,20,.55); --xd-sheet: rgba(18,25,56,.80);
-  --xd-text: #E8ECF8; --xd-text2: #B4BDD8; --xd-muted: #8F9BB9; --xd-primary: #4256BE; --xd-urgent: #FF6B8E; --xd-green: #5EDDA4;
+  --xd-text: #E8ECF8; --xd-text2: #D3D9EC; --xd-muted: #8F9BB9; --xd-primary: #4256BE; --xd-urgent: #FF6B8E; --xd-green: #5EDDA4;
 }
 html[data-xdock='collapsed'] { --xd-pad-b: calc(var(--xd-hd-h) + 14px + 16px); } /* collapsed: 102px */
 
@@ -106,7 +106,7 @@ html[data-xdock='collapsed'] .xd-dock > * { opacity: 0; transform: translateY(8p
 
 /* ---- phone ≤ 1023: five-slot bar + bottom sheet ---- */
 @media (max-width: 1023px) {
-  html[data-xdock] { --xd-h: 76px; --xd-gap: 10px; }
+  html[data-xdock], .xd-scope { --xd-h: 76px; --xd-gap: 10px; }
   html[data-xdock]:not([data-xdock='collapsed']) { --xd-pad-b: calc(var(--xd-h) + var(--xd-gap) + 28px); } /* 114px */
   .xd-wrap { inset-inline: calc(10px + var(--xd-safe-l)) calc(10px + var(--xd-safe-r)); }
   .xd-dock { width: 100%; display: grid; grid-template-columns: 44px repeat(var(--xd-cols, 4), minmax(0, 1fr)); align-items: end; gap: 0; padding: 6px 8px; border-radius: 28px; min-height: var(--xd-h); }
@@ -128,3 +128,67 @@ html[data-xdock='collapsed'] .xd-dock > * { opacity: 0; transform: translateY(8p
   html[data-xdock='collapsed'] .xd-dock, html[data-xdock='collapsed'] .xd-dock > *, .xd-hd { transform: none !important; }
   .xd-i:hover .xd-ic, .xd-i:focus-visible .xd-ic, .xd-c:hover { transform: none !important; }
 }
+
+/* ---- t1105 r3 (Armita, exact values): fully glassy dock + collapsed handle + «بیشتر» in BOTH themes ---- */
+html[data-xdock], .xd-scope {
+  --xd-bg: rgba(255,255,255,.38); --xd-edge: rgba(255,255,255,.7);
+  --xd-sh: inset 0 1px 0 rgba(255,255,255,.9), 0 12px 32px rgba(18,27,63,.14);
+  --xd-sheen: .5;
+  --xd-tile: transparent; --xd-tile-hv: rgba(18,27,63,.06);
+  --xd-act-tile: rgba(212,175,55,.16); --xd-act-edge: rgba(212,175,55,.45);
+  --xd-sheet: rgba(255,255,255,.38);
+}
+html[data-xdock][data-theme='dark'], html[data-theme='dark'] .xd-scope {
+  --xd-bg: rgba(18,26,58,.32); --xd-edge: rgba(255,255,255,.14);
+  --xd-sh: inset 0 1px 0 rgba(255,255,255,.18), 0 12px 40px rgba(0,0,0,.45);
+  --xd-sheen: .12;
+  --xd-tile: transparent; --xd-tile-hv: rgba(255,255,255,.08);
+  --xd-act-tile: rgba(212,175,55,.16); --xd-act-edge: rgba(212,175,55,.45);
+  --xd-sheet: rgba(18,26,58,.32);
+}
+.xd-dock, .xd-hd, .xd-more {
+  background: var(--xd-bg);
+  -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+  border-color: var(--xd-edge); box-shadow: var(--xd-sh);
+}
+.xd-dock { position: relative; isolation: isolate; }
+.xd-more { isolation: isolate; } /* already position:fixed */
+.xd-dock::before, .xd-hd::before, .xd-more::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0;
+  background: linear-gradient(180deg, rgba(255,255,255,var(--xd-sheen)), transparent 45%);
+}
+.xd-dock > *, .xd-hd > *, .xd-more > * { position: relative; z-index: 1; }
+.xd-hd .xd-bd { position: absolute; z-index: 2; }
+/* item cells: no solid tile */
+.xd-ic { background: transparent; }
+.xd-i:hover .xd-ic, .xd-i:focus-visible .xd-ic, .xd-c:hover, .xd-mt:hover, .xd-mfoot button:hover { background: var(--xd-tile-hv); }
+.xd-c, .xd-mrow .xd-mt { background: transparent; }
+.xd-i[aria-current='page'] .xd-ic { background: var(--xd-act-tile); box-shadow: inset 0 0 0 1px var(--xd-act-edge); }
+.xd-hd:hover { background: var(--xd-bg); }
+/* no backdrop-filter support → less transparent so text stays readable */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-xdock], .xd-scope { --xd-bg: rgba(255,255,255,.9); --xd-sheet: rgba(255,255,255,.9); }
+  html[data-xdock][data-theme='dark'], html[data-theme='dark'] .xd-scope { --xd-bg: rgba(18,26,58,.85); --xd-sheet: rgba(18,26,58,.85); }
+}
+/* bottom clearance: just enough for the last row to clear the dock (no big empty band); content scrolls under the glass */
+html[data-xdock] { --xd-pad-b: calc(var(--xd-gap) + var(--xd-h) + 12px); }                         /* desktop 112 */
+html[data-xdock='collapsed'] { --xd-pad-b: calc(14px + var(--xd-hd-h) + 12px); }                  /* handle 98 */
+@media (max-width: 1023px) {
+  html[data-xdock]:not([data-xdock='collapsed']) { --xd-pad-b: calc(var(--xd-gap) + var(--xd-h) + 12px); } /* phone 98 */
+  html[data-xdock='collapsed'] { --xd-pad-b: calc(10px + var(--xd-hd-h) + 12px); }
+}
+
+/* ---- t1105 r3 (designer finding): mobile screens with their own fixed bottom bar under the expert dock ----
+ * Open Bale chat «گفتگو، پرونده، اعتبار، تماس‌ها» (.bws-tabs, bottom: var(--bws-dock, 0)) and the /calls mobile action bar
+ * (.clx-mbar, bottom: 0) sat under the dock at 390. While the dock is rendered, lift them to sit just above the dock (open) or the
+ * collapsed handle. Only html[data-xdock] (dock rendered = both glass flags ON, salesperson) — nothing changes otherwise. */
+@media (max-width: 1023.98px) {
+  html[data-xdock] { --xd-clear: calc(var(--xd-gap) + var(--xd-h) + var(--xd-safe-b) + 8px); --bws-dock: var(--xd-clear); }
+  html[data-xdock='collapsed'] { --xd-clear: calc(10px + var(--xd-hd-h) + var(--xd-safe-b) + 8px); }
+  html[data-xdock] .clx-mbar { bottom: var(--xd-clear); }
+}
+/* t1105 r3: label/icon contrast over busy content behind the glass (transparency unchanged; halo behind glyphs only) */
+.xd-lb, .xd-mt, .xd-mrow .xd-mt { text-shadow: 0 1px 2px rgba(255,255,255,.85), 0 0 6px rgba(255,255,255,.6); }
+.xd-dock .xd-svg, .xd-hd .xd-svg, .xd-more .xd-svg { filter: drop-shadow(0 1px 1px rgba(255,255,255,.7)); }
+html[data-theme='dark'] .xd-lb, html[data-theme='dark'] .xd-mt { text-shadow: 0 1px 2px rgba(5,8,20,.85), 0 0 6px rgba(5,8,20,.6); }
+html[data-theme='dark'] .xd-dock .xd-svg, html[data-theme='dark'] .xd-hd .xd-svg, html[data-theme='dark'] .xd-more .xd-svg { filter: drop-shadow(0 1px 1px rgba(5,8,20,.7)); }
