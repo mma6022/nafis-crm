@@ -1,6 +1,6 @@
 import { CustomerName } from '@/components/customer/CustomerName';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowRight, Bug, ExternalLink, FileText, Info, MessageSquare, MoreVertical, RefreshCw, Search, UserRound, X } from 'lucide-react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { getGetAuthSessionQueryKey, getGetCustomerQueryKey, getListLoanApplicationsQueryKey, useGetAuthSession, useGetCustomer, useListLoanApplications, type LoanApplication } from '@workspace/api-client-react';
@@ -32,6 +32,8 @@ const previewKind = (s: string | null) => {
 
 export default function StaffChatPage() {
   const qc = useQueryClient();
+  // t1138 r2: emoji picker flag (flag.bale_chat_emoji_v1); absent → ChatPane renders exactly as before.
+  const emojiFlag = useQuery<{ chatEmoji?: boolean }>({ queryKey: ['chat', 'emoji-flag'], queryFn: () => api<{ chatEmoji?: boolean }>('/emoji-flag'), staleTime: 60_000, retry: false });
   const [q, setQ] = useState(''); const [term, setTerm] = useState(''); const [searchOn, setSearchOn] = useState(false);
   const [sel, setSel] = useState<number | null>(null);
   const [info, setInfo] = useState(false);
@@ -100,7 +102,7 @@ export default function StaffChatPage() {
     </button>;
   };
 
-  return <div className={`tg nf-chat ${sel != null ? 'has-sel' : ''} ${info && sel != null ? 'has-info' : ''}`} data-testid="page-staff-chat">
+  return <div className={`tg nf-chat ${sel != null ? 'has-sel' : ''} ${info && sel != null ? 'has-info' : ''}${emojiFlag.data?.chatEmoji ? ' bce-on' : ''}`} data-testid="page-staff-chat">
     <aside className="tg-list nf-list" aria-label="فهرست گفتگوها">
       <div className="nf-lhead">
         <label className={`nf-search ${searchOn ? 'on' : ''}`}><Search aria-hidden="true" />
@@ -138,7 +140,7 @@ export default function StaffChatPage() {
             </div>}
           </div>
         </div>
-        <ChatPane adapter={adapter} me={me} />
+        <ChatPane adapter={adapter} me={me} emojiPicker={!!emojiFlag.data?.chatEmoji} />
       </> : <div className="tg-empty"><MessageSquare /><p>یک گفتگو را انتخاب کنید.</p></div>}
     </section>
     {info && sel != null && <>

@@ -10,6 +10,7 @@ import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
+import { execSync } from 'node:child_process';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dash = path.resolve(here, '..');
@@ -227,6 +228,153 @@ else {
     ok((await page.locator('[data-testid=bce-panel]').count()) === 0, 'mobile: tapping the field closes the sheet');
     const modal2 = await page.evaluate(() => document.body.classList.contains('modal-open'));
     ok(!modal2, 'mobile: modal-open signal released after closing');
+    await ctx.close();
+  }
+  // ---------- r2 ----------
+  // C1) «گفتگو با مشتریان» (StaffChatPage → src/chat/ChatPane.tsx): same picker behind the same flag; old strip only while OFF.
+  {
+    const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 't1138r2-'));
+    fs.writeFileSync(path.join(tmp2, 'entry.tsx'), `
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Router } from 'wouter';
+import { memoryLocation } from 'wouter/memory-location';
+import StaffChatPage from '@/chat/StaffChatPage';
+const { hook } = memoryLocation({ path: '/chat?customerId=5', static: true });
+const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={qc}><Router hook={hook}><StaffChatPage /></Router></QueryClientProvider>);
+`);
+    await esbuild.build({
+      entryPoints: [path.join(tmp2, 'entry.tsx')], bundle: true, outfile: path.join(tmp2, 'app.js'), format: 'iife', jsx: 'automatic',
+      alias: { '@': SRC }, absWorkingDir: dash, nodePaths: [path.join(dash, 'node_modules')], logLevel: 'error',
+      define: { 'import.meta.env.BASE_URL': '"/"', 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true', 'import.meta.env.MODE': '"production"', 'process.env.NODE_ENV': '"production"' },
+      loader: { '.png': 'dataurl', '.svg': 'dataurl', '.jpg': 'dataurl', '.woff2': 'dataurl', '.woff': 'dataurl' },
+    });
+    const chatSheets = ['index.css', 'theme/nafis-theme.css', 'theme/tokens.css', 'theme/theme-switch.css', 'chat/chat.css'];
+    const links2 = [...chatSheets, 'theme/dark-generated.css', 'theme/dark-manual.css'].filter((x) => fs.existsSync(path.join(SRC, x))).map((x) => `<style data-src="${x}">${fs.readFileSync(path.join(SRC, x), 'utf8')}</style>`).join('\n');
+    fs.writeFileSync(path.join(tmp2, 'index.html'), `<!doctype html><html dir="rtl" lang="fa"><head><meta charset="utf-8">${links2}${fs.existsSync(path.join(tmp2, 'app.css')) ? '<link rel="stylesheet" href="/app.css">' : ''}</head><body><div id="root"></div><script src="/app.js"></script></body></html>`);
+    const srv2 = createServer((rq, rs) => {
+      const f = rq.url === '/app.js' ? 'app.js' : rq.url === '/app.css' ? 'app.css' : 'index.html';
+      rs.writeHead(200, { 'content-type': f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8' }); rs.end(fs.readFileSync(path.join(tmp2, f)));
+    }).listen(0, '127.0.0.1');
+    await new Promise((r) => srv2.once('listening', r));
+    const BASE2 = `http://127.0.0.1:${srv2.address().port}`;
+    const nowIso = new Date().toISOString();
+    const thread = { customerId: 5, name: 'مشتری نمونه', mobile: null, online: false, lastMessage: 'سلام', lastMessageAt: nowIso, unreadCount: 0 };
+    const cmsgs = [
+      { id: 1, senderType: 'customer', kind: 'text', text: 'سلام 🌹', createdAt: nowIso, fileUrl: null },
+      { id: 2, senderType: 'staff', kind: 'text', text: 'سلام 🙏 خوش اومدید ✅', createdAt: nowIso, fileUrl: null },
+    ];
+    async function mountChat(flag, width = 1280) {
+      const ctx = await browser.newContext({ viewport: { width, height: 800 }, locale: 'fa-IR' });
+      await ctx.route((u) => !u.href.startsWith(BASE2), (r) => r.abort());
+      await ctx.route('**/api/**', async (r) => {
+        const p = new URL(r.request().url()).pathname.replace(/^.*\/api/, '');
+        const j = (data, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
+        if (p === '/chat/emoji-flag') return j(flag ? { chatEmoji: true } : {});
+        if (p === '/chat/threads') return j({ items: [thread], nextCursor: null });
+        if (/^\/chat\/5\/messages/.test(p)) return j({ items: cmsgs, nextCursor: null, lastReadId: null });
+        if (p === '/auth/session') return j({ user: { id: 42, role: 'admin', permissions: ['customers.view'], fullName: 'مدیر نمونه' } });
+        return j({});
+      });
+      const page = await ctx.newPage();
+      await page.goto(BASE2 + '/');
+      await page.waitForSelector('[data-testid=page-staff-chat]', { timeout: 20000 });
+      await page.waitForSelector('[data-testid=input-chat-text]', { timeout: 15000 });
+      return { ctx, page };
+    }
+    {
+      const { ctx, page } = await mountChat(false);
+      ok((await page.locator('[data-testid=bce-button]').count()) === 0, 'r2 chat: flag OFF → no new emoji button');
+      const oldBtn = page.locator('.fld button[aria-label="ایموجی"]');
+      ok((await oldBtn.count()) === 1, 'r2 chat: flag OFF → old emoji button inside the field (as live)');
+      await oldBtn.click();
+      ok((await page.locator('.tg-emoji').count()) === 1 && (await page.locator('[data-testid=bce-panel]').count()) === 0, 'r2 chat: flag OFF → old inline strip opens (as live)');
+      await ctx.close();
+    }
+    {
+      const { ctx, page } = await mountChat(true);
+      const btn = page.locator('[data-testid=bce-button]');
+      ok((await btn.count()) === 1, 'r2 chat: flag ON → new emoji button');
+      ok((await page.locator('.fld button[aria-label="ایموجی"]').count()) === 0, 'r2 chat: flag ON → old emoji button removed (one emoji pattern)');
+      const order = await page.evaluate(() => { const a = document.querySelector('[data-testid=button-chat-attach]'); const b = document.querySelector('[data-testid=bce-button]'); return !!(a && b && a.nextElementSibling === b); });
+      ok(order, 'r2 chat: new button right after «پیوست»');
+      const ta = page.locator('[data-testid=input-chat-text]');
+      await ta.click(); await ta.fill('سلام دنیا');
+      await ta.evaluate((el) => { el.focus(); el.setSelectionRange(4, 4); el.dispatchEvent(new Event('select', { bubbles: true })); });
+      await btn.click();
+      const panel = page.locator('[data-testid=bce-panel]');
+      ok((await panel.count()) === 1, 'r2 chat: shared picker panel opens');
+      ok((await page.locator('.tg-emoji').count()) === 0, 'r2 chat: flag ON → old inline strip never shown');
+      const pb = await panel.boundingBox(); const comp = await page.locator('.tg-compose.nf-comp').boundingBox();
+      ok(pb && Math.round(pb.width) === 340 && Math.round(pb.height) === 320, 'r2 chat: panel 340×320', pb && `${pb.width}×${pb.height}`);
+      ok(pb && comp && pb.y + pb.height <= comp.y + 1, 'r2 chat: panel above the composer');
+      await page.click('[data-testid=bce-tab-smileys]');
+      await page.locator('.bce-cell', { hasText: '😀' }).first().click();
+      const v = await ta.inputValue();
+      ok(v === 'سلام😀 دنیا', 'r2 chat: pick inserts at the caret', v);
+      ok((await panel.count()) === 1, 'r2 chat: stays open after a pick');
+      await page.keyboard.press('Escape');
+      ok((await page.locator('[data-testid=bce-panel]').count()) === 0, 'r2 chat: Esc closes');
+      await ctx.close();
+    }
+    srv2.close(); fs.rmSync(tmp2, { recursive: true, force: true });
+  }
+  // C2) r2 required: mobile Bale conversation detail hides the expert dock (dock CSS from feat/t1105-expert-dock, static markup).
+  {
+    let dockCss = '';
+    try { dockCss = execSync(`git -C ${JSON.stringify(dash)} show origin/feat/t1105-expert-dock:artifacts/crm-dashboard/src/features/glass-ui/expert-dock.css`, { encoding: 'utf8' }); } catch { /* branch missing */ }
+    if (!dockCss) console.log('SKIP r2 dock check: origin/feat/t1105-expert-dock not available');
+    else {
+      const ourCss = fs.readFileSync(path.join(SRC, 'features/bale-bot/emoji/bale-emoji.css'), 'utf8');
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const page = await ctx.newPage();
+      const doc = (detail) => `<!doctype html><html dir="rtl" data-xdock="open"><head><style>${dockCss}</style><style>${ourCss}</style></head><body>
+        <nav class="gl-tabs"><div class="gl-tab"><a class="side-link">خانه</a></div></nav>
+        <div class="xd-scrim"></div><div class="xd-wrap"><nav class="xd-dock mobile"><button class="xd-i"><span class="xd-bd">۱</span></button></nav></div><button class="xd-hd"></button>
+        <div class="bbt bw-on"><main class="pg bbpg${detail ? ' chv' : ''}"><div class="bx"><section class="pane ch"><div class="cz"><div class="row"></div></div></section><nav class="bws-tabs"></nav></div></main></div></body></html>`;
+      const vis = (sel) => page.locator(sel).evaluate((el) => getComputedStyle(el).visibility);
+      await page.setContent(doc(false));
+      ok((await vis('.xd-dock')) === 'visible', 'r2 dock: visible on the Bale list (no conversation open)');
+      await page.setContent(doc(true));
+      ok((await vis('.xd-dock')) === 'hidden' && (await vis('.xd-wrap')) === 'hidden' && (await vis('.xd-hd')) === 'hidden', 'r2 dock: hidden on the mobile conversation detail page');
+      ok((await vis('.gl-tabs')) === 'hidden', 'r2 dock: live glass bottom bar (.gl-tabs) hidden on the mobile conversation detail page');
+      const bd = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bws-dock').trim());
+      ok(bd === '0px', 'r2 dock: dock clearance released on the detail page (tabs at the bottom)', bd);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.setContent(doc(true));
+      ok((await vis('.xd-dock')) === 'visible', 'r2 dock: desktop unchanged');
+      ok((await vis('.gl-tabs')) === 'visible', 'r2 dock: live glass bar unchanged on desktop');
+      await ctx.close();
+    }
+  }
+  // C3) r2 optional: helper line under the composer at 1280 = one right-aligned paragraph, no gap before «؛».
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'fa-IR' });
+    await ctx.route((u) => !u.href.startsWith(BASE), (r) => r.abort());
+    await ctx.route('**/api/**', async (r) => {
+      const p = new URL(r.request().url()).pathname.replace(/^.*\/api/, '');
+      const j = (data) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+      if (p === '/bale-bot/me') return j({ enabled: true, view: 'all', canManage: true, name: 'مدیر نمونه', bot: { username: 'sample_bot', status: 'on' }, unread: 0,
+        limits: { textMax: 4096, textWarn: 3800, inMaxBytes: 20971520, photoBytes: 10485760, fileBytes: 52428800, voiceBytes: 1048576, deleteHours: 48 } });
+      if (p === '/bale-bot/chats') return j({ counts: { all: 1, unread: 0, unlinked: 0 }, chats: [chat] });
+      if (/^\/bale-bot\/chats\/1$/.test(p)) return j({ chat, messages: msgs, hasMore: false });
+      return j({});
+    });
+    const page = await ctx.newPage();
+    await page.goto(BASE + '/');
+    await page.waitForSelector('.cz .czh', { timeout: 20000 });
+    const h = await page.locator('.cz .czh').evaluate((el) => {
+      const cs = getComputedStyle(el); const r = el.getBoundingClientRect();
+      const x = el.querySelector('.czh-x'); const xr = x.getBoundingClientRect();
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let prev = null; let n;
+      while ((n = walker.nextNode())) { if (n.parentElement === x) break; prev = n; }
+      let gap = null;
+      if (prev && x) { const rg = document.createRange(); rg.setStart(prev, Math.max(0, prev.textContent.length - 1)); rg.setEnd(prev, prev.textContent.length); const a = rg.getBoundingClientRect(); gap = a.left - xr.right; }
+      return { display: cs.display, align: cs.textAlign, h: r.height, xh: xr.height, gap, trailingSpace: prev ? /\s$/.test(prev.textContent) : null };
+    });
+    ok(h.display === 'block' && h.align === 'start' && h.xh < 30, 'r2 helper: one paragraph, right-aligned (1280)', JSON.stringify(h));
+    ok(h.gap != null && Math.abs(h.gap) < 2 && h.trailingSpace === false, 'r2 helper: no space before «؛»', JSON.stringify(h));
     await ctx.close();
   }
   await browser.close();

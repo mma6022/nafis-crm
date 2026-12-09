@@ -5,6 +5,7 @@ import type { ChatMessage, ChatPage } from '@/customer-portal/api';
 import { CHAT_ACCEPT, acceptChatFile, chatFileKind } from './chat-files';
 import { clock, dayLabel, fileTypeLabel, fsize, initials, runInfo } from './chat-ui';
 import './chat.css';
+import { EmojiButton, EmojiPanel, useBaleEmoji } from '@/features/bale-bot/emoji/EmojiPicker'; // t1138 r2: shared emoji picker (flag.bale_chat_emoji_v1)
 
 export type ChatAdapter = {
   key: string;
@@ -39,7 +40,7 @@ function Body({ m }: { m: ChatMessage }) {
   </>;
 }
 
-export function ChatPane({ adapter, visibleSelected = true, me }: { adapter: ChatAdapter; visibleSelected?: boolean; me?: { id: number; name: string } | null }) {
+export function ChatPane({ adapter, visibleSelected = true, me, emojiPicker = false }: { adapter: ChatAdapter; visibleSelected?: boolean; me?: { id: number; name: string } | null; /** t1138 r2: flag.bale_chat_emoji_v1 (staff «گفتگو با مشتریان» only); OFF → exactly as before. */ emojiPicker?: boolean }) {
   const ad = useRef(adapter); ad.current = adapter;
   const staffSide = adapter.mine === 'staff';
   const [latest, setLatest] = useState<ChatMessage[]>([]);
@@ -67,6 +68,9 @@ export function ChatPane({ adapter, visibleSelected = true, me }: { adapter: Cha
   const fileInput = useRef<HTMLInputElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const discardRec = useRef(false);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const em = useBaleEmoji(taRef, text, setText);
+  const emojiBtnRef = useRef<HTMLButtonElement>(null);
   const toNum = (v: unknown) => v == null || Number.isNaN(Number(v)) ? null : Number(v);
 
   const fetchLatest = useCallback(async (initial: boolean) => {
@@ -249,7 +253,7 @@ export function ChatPane({ adapter, visibleSelected = true, me }: { adapter: Cha
         <span className={`ft ${draftKind === 'pdf' ? 'pdf' : ''}`}>{draftKind === 'image' ? <ImageIcon /> : draftKind === 'audio' ? <Mic /> : <FileText />}</span>
         <span className="fi"><span className="fn">{draft.name}</span><span className="fs">{fileTypeLabel(draft.type, draft.name)} · {fsize(draft.size)} — می‌توانید توضیح هم بنویسید</span></span>
         <button type="button" className="ib" onClick={() => setDraft(null)} aria-label="برداشتن فایل" data-testid="button-chat-remove-file"><X /></button></div>}
-      {emojiOpen && <div className="tg-emoji">{emojis.map(e => <button type="button" key={e} onClick={() => setText(t => t + e)} aria-label={`درج ${e}`}>{e}</button>)}</div>}
+      {!emojiPicker && emojiOpen && <div className="tg-emoji">{emojis.map(e => <button type="button" key={e} onClick={() => setText(t => t + e)} aria-label={`درج ${e}`}>{e}</button>)}</div>}
       <form className="cbar" onSubmit={e => { e.preventDefault(); if (recording) { recorder.current?.stop(); return; } submit(); }}>
         <input ref={fileInput} type="file" hidden accept={CHAT_ACCEPT} onChange={e => { pickFile(e.target.files?.[0]); e.target.value = ''; }} data-testid="input-chat-file" />
         {recording ? <>
@@ -257,14 +261,16 @@ export function ChatPane({ adapter, visibleSelected = true, me }: { adapter: Cha
           <div className="recbar" role="status"><span className="dot" /><span className="t">{`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`}</span><span className="lbl">در حال ضبط…</span></div>
         </> : <>
           <button type="button" className="ib" aria-label="پیوست فایل" onClick={() => fileInput.current?.click()} data-testid="button-chat-attach"><Paperclip /></button>
+          {emojiPicker ? <EmojiButton open={em.open} onToggle={em.toggle} btnRef={emojiBtnRef} /> : null}
           <div className={`fld ${focus ? 'on' : ''}`}>
-            <textarea rows={1} value={text} placeholder={draft ? 'توضیح فایل (اختیاری)…' : 'پیام…'} aria-label="متن پیام" onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} data-testid="input-chat-text" />
-            <button type="button" className="ib" aria-label="ایموجی" aria-expanded={emojiOpen} onClick={() => setEmojiOpen(v => !v)}><Smile /></button>
+            <textarea ref={taRef} rows={1} value={text} placeholder={draft ? 'توضیح فایل (اختیاری)…' : 'پیام…'} aria-label="متن پیام" onFocus={() => { setFocus(true); if (emojiPicker) { em.rememberCaret(); em.onFieldFocus(); } }} onBlur={() => setFocus(false)} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} {...(emojiPicker ? { onSelect: em.rememberCaret, onKeyUp: em.rememberCaret, onClick: em.rememberCaret } : {})} data-testid="input-chat-text" />
+            {emojiPicker ? null : <button type="button" className="ib" aria-label="ایموجی" aria-expanded={emojiOpen} onClick={() => setEmojiOpen(v => !v)}><Smile /></button>}
           </div>
         </>}
         {canSend || recording ? <button type="submit" className="sendb" aria-label={recording ? 'پایان ضبط و ارسال' : 'ارسال'} data-testid={recording ? 'button-chat-record' : 'button-chat-send'}><Send /></button>
           : <button type="button" className="sendb mic" aria-label="ضبط پیام صوتی" onClick={() => void toggleRec()} data-testid="button-chat-record">{recording ? <Square /> : <Mic />}</button>}
       </form>
+      {emojiPicker ? <EmojiPanel open={em.open} mobile={em.mobile} recent={em.recent} onPick={em.pick} onClose={em.close} btnRef={emojiBtnRef} /> : null}
       <div className="chint"><span><Paperclip />عکس، PDF، Word یا صدا — تا ۱۶ مگابایت</span><span className="d-only"><kbd>Enter</kbd> ارسال · <kbd>Shift+Enter</kbd> خط جدید</span></div>
     </div>
   </>;

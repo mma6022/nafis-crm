@@ -1,16 +1,16 @@
-/* t1138 «ایموجی در گفتگوی بله» — flag.bale_chat_emoji_v1 (absent/OFF by default). Only rendered when the flag is ON. */
+/* t1138 «ایموجی در گفتگوی بله» (+ r2: «گفتگو با مشتریان» .nf-chat composer, same flag) — flag.bale_chat_emoji_v1 (absent/OFF by default). Only rendered when the flag is ON. */
 
 /* Button: 44×44 next to «پیوست»; gold icon while the panel is open. */
-.bbt .cz .ib.bce-btn{width:44px;height:44px;flex:none}
-.bbt .cz .ib.bce-btn.on,.bbt .cz .ib.bce-btn.on:hover{color:#E0A42A}
-html[data-theme="dark"] .bbt .cz .ib.bce-btn.on,html[data-theme="dark"] .bbt .cz .ib.bce-btn.on:hover{color:#F3BD47}
+.bbt .cz .ib.bce-btn,.nf-chat .tg-compose .ib.bce-btn{width:44px;height:44px;flex:none}
+.bbt .cz .ib.bce-btn.on,.bbt .cz .ib.bce-btn.on:hover,.nf-chat .tg-compose .ib.bce-btn.on,.nf-chat .tg-compose .ib.bce-btn.on:hover{color:#E0A42A}
+html[data-theme="dark"] .bbt .cz .ib.bce-btn.on,html[data-theme="dark"] .bbt .cz .ib.bce-btn.on:hover,html[data-theme="dark"] .nf-chat .tg-compose .ib.bce-btn.on,html[data-theme="dark"] .nf-chat .tg-compose .ib.bce-btn.on:hover{color:#F3BD47}
 
 /* Emoji colour fonts after Vazirmatn: message bubbles (sent + received) and the composer field. */
 .bbt.bce-on .msg .bb,.bbt.bce-on .cz .ta3{
   font-family:Vazirmatn,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",Tahoma,"Segoe UI",system-ui,sans-serif}
 
 /* Desktop popover: 340×320 above the composer, aligned to its right edge. */
-.bbt .cz .bce-panel{
+.bbt .cz .bce-panel,.nf-chat .tg-compose .bce-panel{
   position:absolute;bottom:calc(100% + 8px);right:12px;z-index:45;
   width:340px;height:320px;box-sizing:border-box;
   display:flex;flex-direction:column;overflow:hidden;
@@ -18,13 +18,13 @@ html[data-theme="dark"] .bbt .cz .ib.bce-btn.on,html[data-theme="dark"] .bbt .cz
   box-shadow:0 12px 32px rgba(18,27,63,.14),0 2px 6px rgba(18,27,63,.06);
   font-family:Vazirmatn,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;
 }
-html[data-theme="dark"] .bbt .cz .bce-panel{
+html[data-theme="dark"] .bbt .cz .bce-panel,html[data-theme="dark"] .nf-chat .tg-compose .bce-panel{
   background:linear-gradient(rgba(255,255,255,.06),rgba(255,255,255,.06)),rgba(20,26,46,.88);border:1px solid rgba(255,255,255,.14);
   -webkit-backdrop-filter:blur(22px) saturate(140%);backdrop-filter:blur(22px) saturate(140%);
   box-shadow:0 18px 48px rgba(0,0,0,.38);
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  html[data-theme="dark"] .bbt .cz .bce-panel{background:#1c2232}
+  html[data-theme="dark"] .bbt .cz .bce-panel,html[data-theme="dark"] .nf-chat .tg-compose .bce-panel{background:#1c2232}
 }
 
 .bce-tabs{flex:none;display:flex;align-items:stretch;gap:2px;padding:4px 8px 0;border-bottom:1px solid rgba(18,27,63,.08)}
@@ -51,7 +51,7 @@ html[data-theme="dark"] .bce-cell:hover{background:rgba(255,255,255,.08)}
 
 /* Mobile (<600px): bottom sheet under the composer, 45% of the viewport, handle on top, 7 columns of 44px. */
 @media (max-width:599.98px){
-  .bbt .cz .bce-panel.sheet{
+  .bbt .cz .bce-panel.sheet,.nf-chat .tg-compose .bce-panel.sheet{
     position:relative;bottom:auto;right:auto;left:auto;z-index:auto;
     width:auto;height:45vh;height:45dvh;
     margin:8px -8px calc(-8px - env(safe-area-inset-bottom));
@@ -63,4 +63,35 @@ html[data-theme="dark"] .bce-cell:hover{background:rgba(255,255,255,.08)}
   html[data-theme="dark"] .bce-panel.sheet .bce-handle{background:rgba(255,255,255,.28)}
   .bce-panel.sheet .bce-grid{grid-template-columns:repeat(7,44px);grid-auto-rows:44px}
   .bce-panel.sheet .bce-cell{width:44px;height:44px;font-size:26px}
+}
+
+/* t1138 r2 «گفتگو با مشتریان»: the new button sits right after «پیوست» (outside the field); emoji fonts in bubbles + field. */
+.nf-chat .tg-compose .ib.bce-btn{align-self:flex-end;margin-bottom:4px}
+.nf-chat .tg-compose .ib.bce-btn svg{width:22px;height:22px}
+.nf-chat.bce-on .m,.nf-chat.bce-on .m .tx,.nf-chat.bce-on .fld textarea{
+  font-family:Vazirmatn,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",Tahoma,"Segoe UI",system-ui,sans-serif}
+@media (max-width:599.98px){
+  .nf-chat .tg-compose .bce-panel.sheet{margin:8px -10px calc(-10px - env(safe-area-inset-bottom))}
+}
+
+/* t1138 r2 (Armita, optional, desktop ≥1024px): the helper line under the composer is ONE right-aligned paragraph (it was a flex row,
+   so the text and the «؛ برچسب نام شما…» span became two columns, with the 6px flex gap before «؛»). Mobile keeps t1068's rules. */
+@media (min-width:1024px){
+  .bbt .cz .czh{display:block;text-align:start}
+  .bbt .cz .czh>.i{display:inline-block;vertical-align:-3px;margin-inline-end:6px}
+  .bbt .cz p.czh .czh-x{margin-inline-start:0}
+}
+
+/* t1138 r2 (Armita, required): on the mobile Bale conversation detail page (.bbt .pg.chv, <1024px) the expert glass dock
+   (feat/t1105-expert-dock: .xd-wrap, .xd-dock, .xd-hd, .xd-more, .xd-scrim) and its badge hide completely — the same way they hide while a
+   modal / the emoji sheet is open — so only the conversation tabs (گفتگو · پرونده · اعتبار · تماس‌ها) stay at the bottom and the
+   composer sits above them with a gap. r2b: the live glass bottom bar (.gl-tabs, glass-ui/glass.css, with its badge) is hidden the same way. The dock's clearance (--bws-dock) is released so the tabs drop to the bottom edge. Inert until the dock ships. */
+@media (max-width:1023.98px){
+  body:has(.bbt .pg.chv) .xd-wrap, body:has(.bbt .pg.chv) .xd-dock, body:has(.bbt .pg.chv) .xd-hd,
+  body:has(.bbt .pg.chv) .xd-more, body:has(.bbt .pg.chv) .xd-scrim,
+  body:has(.bbt .pg.chv) .gl-tabs{
+    visibility:hidden!important;opacity:0!important;pointer-events:none!important}
+  /* proper gap between the composer and the conversation tabs */
+  .bbt.bw-on .pg.chv .cz{margin-bottom:8px}
+  html:has(.bbt .pg.chv), html[data-xdock]:has(.bbt .pg.chv), html[data-xdock='collapsed']:has(.bbt .pg.chv){--bws-dock:0px;--xd-clear:0px}
 }

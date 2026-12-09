@@ -18,7 +18,7 @@
 .pgac-access-btn .pgac-i{width:20px;height:20px}
 .pgac-ib{width:44px;height:44px;border-radius:14px;display:none;place-items:center;color:var(--pa-ink-soft);background:var(--pa-surface-2)!important}
 .pgac-ib:hover{background:var(--pa-surface-2)}
-.pgac-chiprow{flex:0 0 100%;display:flex;margin-top:-4px}
+.pgac-chiprow{flex:0 0 100%;display:flex;margin-top:4px} /* t1138 r2 (Armita, optional): was -4px → the chip overlapped the header subtitle */
 .pgac-status-chip{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:0 10px;border-radius:99px;background:var(--pa-brand-50)!important;color:var(--pa-brand-700)!important;font-size:13px;font-weight:700;border:0;white-space:nowrap}
 .pgac-status-chip:hover{background:var(--pa-brand-100)!important}
 body.pgac-sheet-on .pgac-chiprow{display:none!important}
