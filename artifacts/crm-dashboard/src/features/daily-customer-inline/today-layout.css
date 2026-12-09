@@ -928,3 +928,10 @@ body.dock-collapsed:has([data-testid="dci-page"]) main.pg{
   .dci-page .dci-node .dci-kind .dci-mgr-l{display:none}
   .dci-page .dci-node .dci-kind .dci-mgr-s{display:inline}
 }
+
+/* t1123 r2 (Armita, optional): at ≥1024 the kind-filter chips (`.dci-lg`) share the row with the «اکنون / کارهای بالقوه» pill and scroll
+   horizontally. `justify-content:flex-end` packs them to the LEFT in RTL, so when they overflow (1024, 1280) the overflow spills past the RIGHT
+   (inline-start) edge, under the pill: the first chip «همه» was half hidden and unreachable at scroll position 0. `safe` falls back to
+   start alignment exactly when the content overflows, so the first chip is fully visible at scroll start; when everything fits (1440+) the
+   left-packed look is unchanged. */
+@media (min-width:1024px){ .dci-qhead .dci-lg{justify-content:safe flex-end} }

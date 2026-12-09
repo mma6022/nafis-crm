@@ -35,6 +35,7 @@
     "test:today-layout-v13": "node --experimental-strip-types scripts/today-layout-v13-fixture.mjs",
     "test:today-layout-v20-dossier": "node --experimental-strip-types scripts/today-layout-v20-dossier-fixture.mjs",
     "test:lockdown-redirect": "node --experimental-strip-types scripts/lockdown-redirect-fixture.mjs",
+    "test:shell-layout-t1123": "node scripts/shell-layout-t1123-fixture.mjs",
     "test:page-scroll": "node --experimental-strip-types scripts/page-scroll-fixture.mjs",
     "test:customers-priority-kanban": "node --experimental-strip-types scripts/customers-priority-kanban-fixture.mjs",
     "test:plan-advisor": "node --experimental-strip-types scripts/plan-advisor-fixture.mjs",

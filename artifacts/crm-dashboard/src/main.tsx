@@ -7,6 +7,7 @@ import { loadDarkCss } from './theme/dark-theme';
 
 import './index.css';
 import './theme/nafis-theme.css';
+import './theme/shell-layout.css';
 import './theme/tokens.css';
 import './theme/theme-switch.css';
 import './features/multi-case/multicase.css';
