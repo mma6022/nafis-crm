@@ -105,6 +105,7 @@
     "test:bale-sign-reminder": "node scripts/run-bale-sign-reminder-test.mjs",
     "test:t1057-shared-menu": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1057-shared-menu-fixture.mjs",
     "test:t1068-access-levels": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1068-access-levels-fixture.mjs",
+    "test:t1120-contract-scope": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1120-contract-scope-fixture.mjs",
     "test:t1047-register-team": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1047-register-team-fixture.mjs",
     "test:site-analytics": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1042-site-analytics-fixture.mjs",
     "test:bale-doc-tagging": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1049-bale-doc-tagging-fixture.mjs"
