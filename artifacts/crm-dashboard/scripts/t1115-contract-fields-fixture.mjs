@@ -140,7 +140,8 @@ t('r2: grouped amount display uses U+066C only (codepoint check)', () => {
   assert.match(helper, /grouped \+= '\u066C';/);
   assert.doesNotMatch(helper, /grouped \+= ',';/);
   // No second shared formatter file: t1113 owns lib/fa-amount.ts.
-  assert.equal(existsSync(new URL('../src/lib/fa-amount.ts', import.meta.url)), false);
+  // t1151 release merge: t1113 is merged, so lib/fa-amount.ts may exist — it must be t1113's file (faText), not a second t1115 formatter.
+  { const fa = new URL('../src/lib/fa-amount.ts', import.meta.url); if (existsSync(fa)) { assert.match(read('src/lib/fa-amount.ts'), /faText/); assert.doesNotMatch(helper, /lib\/fa-amount/); } }
 });
 
 // r2 — admin «ثبت ویرایش» disabled until the reason is valid and the confirmation checkbox is ticked.
