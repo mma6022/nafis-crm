@@ -5,7 +5,7 @@
    Approved documents are never replaced from here. */
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { bbFetch, BbError, bbUrl, fa, type BbChat, type BbMessage } from './api';
+import { bbFetch, BbError, bbUrl, fa, fd, type BbChat, type BbMessage } from './api';
 import { I } from './ui';
 import { BdoPicked, BdoSteps, BdoTabs, BdoTargetPicker, type BdtPicked } from './DocForOther';
 
@@ -41,7 +41,7 @@ export function DocTagUnder({ m, dt, onOpen }: { m: BbMessage; dt: BdtData | nul
   const tag = dt.tags[String(m.id)];
   if (tag) return <div className="bdt-under" data-testid={`bdt-under-${m.id}`}>
     <span className={`bdt-chip${tag.current ? '' : ' old'}`} data-testid="bdt-chip" title={tag.current ? undefined : 'فایل دیگری جای این مدرک ثبت شده است'}>
-      <I n="check" />{tag.label}{tag.forCustomer ? <em className="for" title="این مدرک برای مشتری دیگری ثبت شده است">برای {tag.forCustomer.name ?? 'مشتری دیگر'}</em> : null}{tag.approved ? <em>تأیید شده</em> : !tag.current ? <em>جایگزین شده</em> : null}</span>
+      <I n="check" />{tag.label}{tag.forCustomer ? <em className="for" title="این مدرک برای مشتری دیگری ثبت شده است">برای {tag.forCustomer.name ?? 'مشتری دیگر'} <bdi dir="ltr">#{fd(tag.forCustomer.id)}</bdi></em> : null}{tag.approved ? <em>تأیید شده</em> : !tag.current ? <em>جایگزین شده</em> : null}</span>
     {dt.canTag && !tag.approved ? <button type="button" className="bdt-lk" onClick={() => onOpen(m)} data-testid="bdt-change">تغییر</button> : null}
   </div>;
   if (!dt.canTag || !offered(dt, m).length) return null;
@@ -99,11 +99,12 @@ export function DocTagSheet({ m, chat, dt, onClose, toast }: { m: BbMessage; cha
         <div className="bdt-pv">{url && m.kind === 'photo' ? <img src={url} alt="فایل مشتری" /> : <span className="bdt-pdf"><I n="doc" /><b>{m.file?.name ?? 'فایل'}</b></span>}</div>
         {other ? <div id="bdo-panel" role="tabpanel" aria-labelledby="bdo-tab-other" className="bdo-wiz">
           <BdoSteps step={target ? 2 : 1} />
-          {target ? <BdoPicked target={target} locked={tagHere || tagElsewhere || busy} onChange={() => { setTarget(null); setPick(null); setErrMsg(null); }} />
-            : <BdoTargetPicker chatId={chat.id} onPick={(t) => { setTarget(t); setPick(null); setErrMsg(null); }} />}
+          {target ? <BdoPicked target={target} toast={toast} locked={tagHere || tagElsewhere || busy} onChange={() => { setTarget(null); setPick(null); setErrMsg(null); }} />
+            : <BdoTargetPicker chatId={chat.id} toast={toast} onPick={(t) => { setTarget(t); setPick(null); setErrMsg(null); }} />}
           {target && tq.isLoading ? <p className="bdt-hint" role="status">در حال گرفتن مدارک این مشتری…</p> : null}
           {target && tq.isError ? <p className="aerr" role="alert"><I n="alert" />به پرونده‌ی این مشتری دسترسی ندارید یا پیدا نشد.</p> : null}
         </div> : null}
+        {replacing && other ? <p className="bdt-note" role="note" data-testid="bdt-replace-note"><I n="alert" />{other ? <><b>جایگزین مدرک فعلی می‌شود.</b>{' '}برای «{slot!.label}» {slot!.state === 'approved' ? 'قبلاً مدرکی تأییدشده ثبت شده است' : 'قبلاً فایلی ثبت شده است'}؛ فایل قبلی پاک نمی‌شود{slot!.state === 'approved' ? ' و تأیید آن دست نمی‌خورد' : ''}.</> : <>برای «{slot!.label}» قبلاً فایلی ثبت شده است. با «ثبت مدرک» این فایل جای آن را می‌گیرد. فایل قبلی پاک نمی‌شود.</>}</p> : null}
         {tagElsewhere ? <p className="bdt-note" role="note" data-testid="bdo-elsewhere"><I n="alert" />{tagFor ? `این فایل قبلاً برای «${tagFor.name ?? 'مشتری دیگر'}» ثبت شده است. اگر باید برای کس دیگری باشد، اول «برداشتن برچسب» را بزنید.` : 'این فایل قبلاً برای خود مشتریِ این گفتگو ثبت شده است. اگر باید برای کس دیگری باشد، اول «برداشتن برچسب» را بزنید.'}</p> : null}
         {showOpts ? [{ h: 'مدارک هویتی', l: opts.filter((s) => s.identity) }, { h: 'سایر مدارک', l: opts.filter((s) => !s.identity) }].filter((g) => g.l.length).map((g) => <div key={g.h} className="bdt-grp">
           <h4>{g.h}</h4>
@@ -112,14 +113,16 @@ export function DocTagSheet({ m, chat, dt, onClose, toast }: { m: BbMessage; cha
             const locked = false; // t1054u: an approved document can be replaced (new version)
             const mine = !!s.fromBale && s.fromBale.messageId === m.id;
             // Armita review: no «هنوز ثبت نشده» chip; a chip only for docs already on file (or this very file)
-            const st: { t: string; c: string } | null = mine ? { t: 'همین فایل', c: 'g' } : s.state === 'missing' ? null : s.state === 'pending' ? { t: 'ثبت شده', c: 'g' } : STATE_FA[s.state];
+            // Armita review: no «هنوز ثبت نشده» chip on the own-customer tab; a chip only for docs already on file (or this very file)
+            // Armita r2 (t1171): step 2 of «ثبت مدرک برای دیگران» shows the TARGET customer's state for every type, «ثبت نشده» included
+            const st: { t: string; c: string } | null = mine ? { t: 'همین فایل', c: 'g' } : s.state === 'missing' ? (other ? { t: 'ثبت نشده', c: 'mut' } : null) : s.state === 'pending' ? { t: 'ثبت شده', c: 'g' } : STATE_FA[s.state];
             return <li key={s.type}><button type="button" role="radio" aria-checked={pick === s.type} disabled={locked || busy} className={`bdt-opt${pick === s.type ? ' on' : ''}${locked ? ' lock' : ''}`}
               onClick={() => { setPick(s.type); setErrMsg(null); }} data-testid={`bdt-opt-${s.type}`}>
               <span className="rd" aria-hidden="true" /><span className="nm">{s.label}</span>
               {st ? <span className={`chip ${st.c}`}>{locked ? <I n="lock" /> : null}{st.t}</span> : locked ? <span className="chip mut"><I n="lock" /></span> : null}</button></li>;
           })}
           </ul></div>) : null}
-        {replacing ? <p className="bdt-note" role="note" data-testid="bdt-replace-note"><I n="alert" />برای «{slot!.label}» قبلاً فایلی ثبت شده است. با «ثبت مدرک» این فایل جای آن را می‌گیرد. فایل قبلی پاک نمی‌شود.</p> : null}
+        {replacing && !other ? <p className="bdt-note" role="note" data-testid="bdt-replace-note"><I n="alert" />{other ? <><b>جایگزین مدرک فعلی می‌شود.</b>{' '}برای «{slot!.label}» {slot!.state === 'approved' ? 'قبلاً مدرکی تأییدشده ثبت شده است' : 'قبلاً فایلی ثبت شده است'}؛ فایل قبلی پاک نمی‌شود{slot!.state === 'approved' ? ' و تأیید آن دست نمی‌خورد' : ''}.</> : <>برای «{slot!.label}» قبلاً فایلی ثبت شده است. با «ثبت مدرک» این فایل جای آن را می‌گیرد. فایل قبلی پاک نمی‌شود.</>}</p> : null}
         {errMsg ? <p className="aerr" role="alert"><I n="alert" />{errMsg}</p> : null}
       </div>
       <div className="mf">

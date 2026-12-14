@@ -8055,3 +8055,5 @@ html[data-theme="dark"] [style^="color: var(--nf-gold-300)"]{color:var(--nfd-nf-
 html[data-theme="dark"] [style^="color: var(--nf-gold-700)"]{color:var(--nfd-nf-gold-700-fg) !important}
 html[data-theme="dark"] [style^="color: var(--nf-ink-muted)"]{color:var(--nfd-nf-ink-muted-fg) !important}
 html[data-theme="dark"] [style^="color: var(--nf-ink-soft)"]{color:var(--nfd-nf-ink-soft-fg) !important}
+html[data-theme="dark"] .bbt .bdo-cid{border:0}
+html[data-theme="dark"] .bbt .bdo-cid:focus-visible{outline:none;box-shadow:var(--nfd-nf-ring-shadow)}

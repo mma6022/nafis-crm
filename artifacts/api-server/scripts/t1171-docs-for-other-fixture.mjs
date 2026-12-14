@@ -89,7 +89,10 @@ try {
   // ---- search
   const q = async (user, term) => (await call(user, "GET", "/bale-bot/chats/" + chat + "/doc-tags/targets?q=" + encodeURIComponent(term)));
   r = await q(HASANI, "پسرِ یازدهمین"); assert.equal(r.status, 200); assert.deepEqual(r.body.results.map((x) => x.id), [son]); ok("search by name");
-  assert.equal(r.body.results[0].phoneMasked, "0907•••0002"); assert.equal(r.body.results[0].nationalTail, "4321"); assert.ok(!JSON.stringify(r.body).includes("09077700002") && !JSON.stringify(r.body).includes("0987654321")); ok("phone and code masked in results");
+  assert.equal(r.body.results[0].phone, "09077700002"); assert.equal(r.body.results[0].phoneMasked, false); assert.equal(r.body.results[0].nationalTail, "4321"); assert.ok(!JSON.stringify(r.body).includes("0987654321")); ok("Armita r2: full phone for a customer the expert may open; national code only as its tail");
+  { const fo = await import("../src/lib/bale-doc-for-other.ts");
+    assert.equal(fo.bdtCanOpenCustomer(getAuthUserById(HASANI), son), true); assert.equal(fo.bdtCanOpenCustomer(getAuthUserById(HASANI), other), false); assert.equal(fo.bdtCanOpenCustomer(getAuthUserById(ADMIN), other), true);
+    ok("open check: own customer openable, another expert's not, admin any"); }
   r = await q(HASANI, "۰۹۰۷۷۷۰۰۰۰۲"); assert.deepEqual(r.body.results.map((x) => x.id), [son]); ok("search by full mobile (Persian digits)");
   r = await q(HASANI, "7700002"); assert.deepEqual(r.body.results.map((x) => x.id), [son]); ok("search by mobile part");
   r = await q(HASANI, "87654321"); assert.deepEqual(r.body.results.map((x) => x.id), [son]); ok("search by national-code tail");
