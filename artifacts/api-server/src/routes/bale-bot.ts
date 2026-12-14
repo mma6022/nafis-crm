@@ -476,6 +476,28 @@ export function createBaleBotRouter(): IRouter {
     if (!botLive(bot)) { fail(res, 409, "bot_off"); return null; }
     return c;
   };
+  /* t1169 «ارسال دوباره»: idempotency for expert sends. The client puts a random key on every text / file send (header x-client-key).
+     The key is stored with the queued row in the same transaction; a repeat of the same key by the same user (a resend of a request
+     that did reach the server, or a double click) returns the row already queued and queues nothing new. No key → exactly as before. */
+  let ckReady = false;
+  const ensureCk = () => {
+    if (ckReady) return;
+    execute("CREATE TABLE IF NOT EXISTS bale_bot_client_keys(user_id INTEGER NOT NULL, client_key TEXT NOT NULL, chat_row INTEGER NOT NULL, message_id INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(user_id, client_key))");
+    ckReady = true;
+  };
+  const clientKeyOf = (req: Request) => { const k = String(req.headers["x-client-key"] ?? "").trim(); return /^[A-Za-z0-9_-]{8,80}$/.test(k) ? k : null; };
+  const ckFind = (u: BbUser, key: string) => { ensureCk(); return queryRow<{ message_id: number; chat_row: number }>("SELECT message_id, chat_row FROM bale_bot_client_keys WHERE user_id=? AND client_key=?", [u.id, key]); };
+  const queueOnce = (c: ChatRow, u: BbUser, key: string | null, o: Parameters<typeof queueOut>[2]) => {
+    if (!key) return { message: queueOut(c, u, o), duplicate: false };
+    ensureCk();
+    return runImmediateTransaction(() => {
+      const prev = ckFind(u, key);
+      if (prev) { const m = queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=?", [prev.message_id]); if (m) return { message: messageView(m, (c as any).owner_id), duplicate: true, chatRow: prev.chat_row }; }
+      const message = queueOut(c, u, o);
+      execute("INSERT OR REPLACE INTO bale_bot_client_keys(user_id, client_key, chat_row, message_id, created_at) VALUES(?,?,?,?,?)", [u.id, key, c.id, message.id, t()]);
+      return { message, duplicate: false };
+    });
+  };
   const queueOut = (c: ChatRow, u: BbUser, o: { kind: string; text: string | null; replyTo?: number | null; keyboard?: string | null; holdUntil?: string | null; file?: { name: string; mime: string; size: number; rel: string; sendAs: string } }) => {
     const id = execute(`INSERT INTO bale_bot_messages(chat_row,dir,kind,text,reply_to,keyboard,file_name,mime,size,file_path,file_state,send_as,status,author_user_id,created_at,retry_at)
       VALUES(?,'out',?,?,?,?,?,?,?,?,?,?,'sending',?,?,?)`, [c.id, o.kind, o.text, o.replyTo ?? null, o.keyboard ?? null, o.file?.name ?? null, o.file?.mime ?? null, o.file?.size ?? null,
@@ -492,7 +514,8 @@ export function createBaleBotRouter(): IRouter {
     const u = U(res); const c = writable(u, num(req.params.id), res); if (!c) return;
     const text = String(req.body?.text ?? ""); if (!text.trim() || [...text].length > BB_LIMITS.textMax) return fail(res, 400, "bad_text");
     const replyTo = num(req.body?.replyTo) && queryRow("SELECT 1 FROM bale_bot_messages WHERE id=? AND chat_row=?", [num(req.body.replyTo), c.id]) ? num(req.body.replyTo) : null;
-    res.json({ message: queueOut(c, u, { kind: "text", text, replyTo }) });
+    const q = queueOnce(c, u, clientKeyOf(req), { kind: "text", text, replyTo }); // t1169
+    res.json({ message: q.message, ...(q.duplicate ? { duplicate: true } : {}) });
   });
 
   /* t1006 «ارسال پیام بعد از مشاوره»: resolve the customer's Bale conversation and queue the text through the SAME path as a typed message
@@ -613,7 +636,12 @@ export function createBaleBotRouter(): IRouter {
     const rel = path.join(String(c.bot_id), `out-${Date.now()}-${crypto.randomBytes(6).toString("hex")}-${name.replace(/[^\p{L}\p{N}._-]+/gu, "_").slice(-80)}`);
     fs.mkdirSync(path.dirname(path.join(filesDir(), rel)), { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(filesDir(), rel), buf, { mode: 0o600 });
-    res.json({ message: queueOut(c, u, { kind, text: caption, file: { name, mime, size: buf.length, rel, sendAs } }) });
+    const key = clientKeyOf(req); // t1169: a resend with the same key returns the stored row; the extra upload is removed
+    if (key) { const prev = ckFind(u, key); const m = prev ? queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=?", [prev.message_id]) : null;
+      if (m) { try { fs.unlinkSync(path.join(filesDir(), rel)); } catch { /* ignore */ } return res.json({ message: messageView(m, (c as any).owner_id), duplicate: true }); } }
+    const q = queueOnce(c, u, key, { kind, text: caption, file: { name, mime, size: buf.length, rel, sendAs } });
+    if (q.duplicate) { try { fs.unlinkSync(path.join(filesDir(), rel)); } catch { /* ignore */ } }
+    res.json({ message: q.message, ...(q.duplicate ? { duplicate: true } : {}) });
   });
 
   const ownOut = (u: BbUser, id: number) => {
@@ -621,11 +649,37 @@ export function createBaleBotRouter(): IRouter {
     const c = chatFor(u, m.chat_row); return c ? { m, c } : null;
   };
   r.post("/bale-bot/messages/:id/retry", (req, res) => {
-    const u = U(res); const x = ownOut(u, num(req.params.id)); if (!x || x.m.status !== "failed") return fail(res, 404, "not_found");
+    const u = U(res); const x = ownOut(u, num(req.params.id)); if (!x) return fail(res, 404, "not_found");
     if (!writable(u, x.c.id, res)) return;
-    executeChanges("UPDATE bale_bot_messages SET status='sending', error_code=NULL, retry_at=NULL WHERE id=?", [x.m.id]);
+    // t1169: a second press while the first retry is already queued / sent is not an error and never queues again.
+    if (x.m.status !== "failed") return res.json({ message: messageView(queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=?", [x.m.id])), duplicate: true });
+    const n = executeChanges("UPDATE bale_bot_messages SET status='sending', error_code=NULL, retry_at=NULL WHERE id=? AND status='failed'", [x.m.id]);
+    if (!n) return res.json({ message: messageView(queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=?", [x.m.id])), duplicate: true });
     bbLog({ userId: u.id, botId: x.c.bot_id, chatRow: x.c.id, action: "send.retry", outcome: "ok" }); kick();
     res.json({ message: messageView(queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=?", [x.m.id])) });
+  });
+  /* t1169 «حذف» on a stored failed outgoing message: it never reached the customer, so the row is removed from the thread (no Bale call).
+     Only a failed row, only by someone who may write in that conversation. */
+  r.post("/bale-bot/messages/:id/discard-failed", (req, res) => {
+    const u = U(res); const x = ownOut(u, num(req.params.id)); if (!x) return fail(res, 404, "not_found");
+    if (!writable(u, x.c.id, res)) return;
+    if (x.m.status !== "failed") return fail(res, 409, "not_failed");
+    const n = executeChanges("DELETE FROM bale_bot_messages WHERE id=? AND status='failed' AND dir='out'", [x.m.id]);
+    if (!n) return fail(res, 409, "not_failed");
+    try { if (x.m.file_path) fs.unlinkSync(path.join(filesDir(), x.m.file_path)); } catch { /* ignore */ }
+    try { ensureCk(); executeChanges("DELETE FROM bale_bot_client_keys WHERE message_id=?", [x.m.id]); } catch { /* ignore */ }
+    const last = queryRow<any>("SELECT text, kind, dir, deleted_at FROM bale_bot_messages WHERE chat_row=? ORDER BY id DESC LIMIT 1", [x.c.id]);
+    executeChanges("UPDATE bale_bot_chats SET last_preview=?, last_out=? WHERE id=?", [last ? (last.deleted_at ? "این پیام حذف شد" : last.text ? String(last.text).replace(/\s+/g, " ").slice(0, 80) : ({ photo: "عکس", video: "ویدیو", voice: "پیام صوتی", document: "فایل" } as Record<string, string>)[last.kind] ?? "پیام") : null, last && last.dir === "out" ? 1 : 0, x.c.id]);
+    bbLog({ userId: u.id, botId: x.c.bot_id, chatRow: x.c.id, action: "send.discard_failed", outcome: "ok", detail: { kind: x.m.kind } });
+    res.json({ ok: true, id: x.m.id });
+  });
+  /* t1169: after a reload, a local «ارسال نشد» item asks whether its key was in fact stored (answer lost on the way back).
+     Read-only. Answer: { message } or { message: null }. */
+  r.get("/bale-bot/chats/:id/client-key/:key", (req, res) => {
+    const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
+    const key = String(req.params.key ?? ""); if (!/^[A-Za-z0-9_-]{8,80}$/.test(key)) return fail(res, 400, "bad_key");
+    const prev = ckFind(u, key); const m = prev ? queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=?", [prev.message_id]) : null;
+    res.json({ message: m ? messageView(m, (c as any).owner_id) : null });
   });
   r.post("/bale-bot/messages/:id/edit", express.json({ limit: "64kb" }), async (req, res) => {
     const u = U(res); const x = ownOut(u, num(req.params.id)); if (!x) return fail(res, 404, "not_found");

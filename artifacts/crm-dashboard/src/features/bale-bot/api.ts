@@ -74,7 +74,7 @@ export const BB_ERR: Record<string, string> = {
 export async function bbFetch<T>(path: string, init?: { method?: string; body?: unknown; raw?: Blob | File; headers?: Record<string, string> }): Promise<T> {
   const r = await fetch(bbUrl(path), {
     method: init?.method ?? (init?.body !== undefined || init?.raw ? 'POST' : 'GET'), credentials: 'include',
-    headers: init?.raw ? init.headers : init?.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    headers: init?.raw ? init.headers : init?.body !== undefined ? { 'Content-Type': 'application/json', ...(init.headers ?? {}) } : init?.headers, // t1169: x-client-key on JSON sends
     body: init?.raw ?? (init?.body !== undefined ? JSON.stringify(init.body) : undefined),
   });
   const data = await r.json().catch(() => ({}));

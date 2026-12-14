@@ -16,6 +16,8 @@ import { I, Ava, Nm, Cid, Ph, Uname, Unverified, useToast, Steps, Modal, copyTex
 import { handleBaleComposerEnter } from './composer-enter';
 // t1049 «ثبت به‌عنوان مدرک» (flag.bale_doc_tagging_v1, OFF → me.docTagging absent → no request, nothing renders)
 import { DocPanel, DocPanelSheet, DocStrip, DocTagSheet, DocTagUnder, jumpToMessage, useDocTags } from './DocTagging';
+import { FailedOutbox, deliverOutbox, discardFailedStored } from './FailedOutbox';
+import { newClientKey, useOutbox, type OutboxItem } from './send-outbox';
 import { bbChatAfterCursor, hasBbChatPending, mergeBbChatAfter } from './merge-bb-chat-after';
 import { markBbChatReadLocal, markBbChatUnreadLocal, syncMeUnreadFromList } from './mark-bb-chat-read';
 import { inboxPath, mergeStickyChats, readInboxPrefs, stickyBag, writeInboxPrefs, type InboxFilter, type InboxPrefs } from './inbox-prefs';
@@ -509,6 +511,15 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
   const thRef = useRef<HTMLDivElement>(null);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   const lastId = messages[messages.length - 1]?.id;
+  // t1169: local failed items and stored rows that turn «ارسال نشد» (with «ارسال دوباره» / «حذف») are appended below the last id → keep them in view
+  const obItems = useOutbox(chat.id, me.name); const obN = obItems.length; const obSig = obItems.map((x) => x.state).join(',');
+  const failedN = messages.filter((m) => m.status === 'failed').length;
+  useEffect(() => {
+    if (!obN && !failedN) return;
+    const toEnd = () => { const t2 = thRef.current?.parentElement; if (t2 && t2.scrollHeight > t2.clientHeight + 1) t2.scrollTop = t2.scrollHeight; };
+    const raf = requestAnimationFrame(toEnd); const h1 = window.setTimeout(toEnd, 250); const h2 = window.setTimeout(toEnd, 900);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(h1); window.clearTimeout(h2); };
+  }, [obN, obSig, failedN, chat.id]);
   useEffect(() => { const el = thRef.current; const th = el?.parentElement; if (th && th.scrollHeight > th.clientHeight + 1) th.scrollTop = th.scrollHeight; else if (el && window.innerWidth < 1024) el.scrollIntoView({ block: 'end' }); }, [lastId, chat.id]);
   useEffect(() => { setMenu(null); setReply(null); setEdit(null); }, [chat.id]);
   useEffect(() => { if (!bwc) return; const th = thRef.current?.parentElement; if (th && th.scrollHeight > th.clientHeight + 1) th.scrollTop = th.scrollHeight; }, [!!bwc, chat.id]); // «فضای کار بله»: system chips arrive with the context
@@ -544,7 +555,8 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
     if (m.dir === 'in' && m.kind === 'text' && m.text?.trim() === '/start') { items.push(<div key={m.id} className="sys" role="status"><I n="bale" /><span>{chat.name} گفتگو را شروع کرد</span></div>); continue; }
     items.push(<Bubble key={m.id} m={m} chat={chat} me={me} reply={m.replyTo ? byId.get(m.replyTo) : undefined} sel={menu === m.id} toast={toast} onClick={() => setMenu(menu === m.id ? null : m.id)}
       under={dt ? <DocTagUnder m={m} dt={dt} onOpen={(x) => { setMenu(null); setTagMsg(x); }} /> : null}
-      onRetry={async () => { try { await bbFetch(`/bale-bot/messages/${m.id}/retry`, { body: {} }); refresh(); } catch (e) { err(e); } }} />);
+      onRetry={async () => { try { await bbFetch(`/bale-bot/messages/${m.id}/retry`, { body: {} }); refresh(); } catch (e) { err(e); } }}
+      onDiscardFailed={async () => { try { await discardFailedStored(qc, chat.id, m.id); } catch (e) { err(e); } }} />);
     if (bwPlans.has(m.id)) items.push(<div key={`bwp${m.id}`} className="sys ok bws-sys" role="status" data-testid="bws-sys-plans"><I n="check" /><span>طرح‌های توضیح‌داده‌شده: {bwPlans.get(m.id)!.join('، ')}</span></div>);
     if (m.kind === 'contact' && m.contact?.own && chat.customer && chat.linkMethod === 'contact') items.push(<div key={`l${m.id}`} className="sys ok" role="status"><I n="check" /><span>وصل شد به پرونده‌ی {chat.customer.name}<Cid id={chat.customer.id} toast={toast} /></span></div>);
     if (m.kind === 'contact' && m.contact?.own && chat.customer && chat.linkMethod === 'contact_other') items.push(<div key={`l${m.id}`} className="sys ok lko" role="status"><span className="chip s"><I n="link" />وصل شد به پرونده‌ی کارشناس دیگر</span><span>{chat.customer.name} <Cid id={chat.customer.id} toast={toast} />؛ مسئول پرونده: {chat.customer.expert}</span></div>);
@@ -584,14 +596,14 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
     {chat.contactFeature && wiz && chat.canManualEnter ? <ManualWiz chat={chat} toast={toast} err={err} refresh={refresh} close={() => setWiz(false)} /> : null}
     {dt ? <div className={`bb-extra${extraOpen ? ' open' : ''}`}><DocStrip dt={dt} onOpen={() => setDocSheet(true)} /></div> : null}
     {chat.notices.map((n) => <div key={n.id} className="ntc" role="status"><I n="bell" /><span>{noticeText(n.kind, n.actor, n.at, chat)}</span><button className="btn lk sm" type="button" onClick={() => seen(n.id)}>باشه</button></div>)}
-    <div className="th" role="log" aria-label="پیام‌ها">{items}<CustomerBotBits chat={chat} toast={toast} where="thread" /><div ref={thRef} /></div>
+    <div className="th" role="log" aria-label="پیام‌ها">{items}<FailedOutbox chat={chat} who={me.name} canWrite={chat.canWrite} /><CustomerBotBits chat={chat} toast={toast} where="thread" /><div ref={thRef} /></div>
     <Composer me={me} chat={chat} reply={reply} edit={edit} clear={() => { setReply(null); setEdit(null); }} toast={toast} err={err} refresh={refresh} />
     {dt && tagMsg ? <DocTagSheet m={tagMsg} chat={chat} dt={dt} toast={toast} onClose={() => setTagMsg(null)} /> : null}
     {dt && docSheet ? <DocPanelSheet dt={dt} onClose={() => setDocSheet(false)} onJump={jumpToMessage} chatId={chat.id} /> : null}
   </section>;
 }
 
-function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry, under }: { m: BbMessage; chat: BbChat; me: BbMe; reply?: BbMessage; sel: boolean; toast: (t: string) => void; onClick: () => void; onRetry: () => void; under?: React.ReactNode }) {
+function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry, onDiscardFailed, under }: { m: BbMessage; chat: BbChat; me: BbMe; reply?: BbMessage; sel: boolean; toast: (t: string) => void; onClick: () => void; onRetry: () => void; onDiscardFailed?: () => void; under?: React.ReactNode }) {
   const out = m.dir === 'out';
   const mg = out && !!m.author && m.author !== me.name && me.view === 'own';
   const au = out && m.author && (me.view === 'all' || mg) ? m.author : null;
@@ -626,7 +638,9 @@ function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry, under }: { m
       {st && ticksOn ? <span className={`bbx bbx-inl st-tk ${m.status}`} data-testid="bb-tick"><Tick st={tickOf(m.status === 'wait' ? 'sending' : m.status)} tm={bbTime(m.at)} />{m.status === 'failed' ? <span className="bbx-failtx">ناموفق</span> : null}</span>
         : st ? <span className={`st ${m.status}`}><I n={st[0]} />{st[1]}</span> : null}
       {m.status === 'failed' && m.failReason ? <span className="st failed">{m.failReason}</span> : null}
-      {m.status === 'failed' && m.retryable && chat.canWrite ? <button className="btn lk sm rty" type="button" onClick={onRetry} data-testid="bb-retry"><I n="refresh" />تلاش دوباره</button> : null}</div>
+      {/* t1169: every stored failed outgoing message gets «ارسال دوباره» (same row, expert-initiated) + «حذف»; was only when retryable, labelled «تلاش دوباره». */}
+      </div>
+      {m.status === 'failed' && !m.deleted && out && chat.canWrite && !m.campaign ? <div className="t1169-acts"><button className="btn lk sm rty t1169-retry" type="button" onClick={onRetry} data-testid="bb-retry"><I n="refresh" />ارسال دوباره</button>{onDiscardFailed ? <button className="btn lk sm t1169-del" type="button" onClick={onDiscardFailed} data-testid="bb-retry-delete"><I n="trash" />حذف</button> : null}</div> : null}
   </div>;
 }
 
@@ -641,6 +655,7 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
   const sendingRef = useRef(false);
   const [rec, setRec] = useState<{ r: MediaRecorder; start: number; chunks: Blob[] } | null>(null);
   const [recS, setRecS] = useState(0); const [recB, setRecB] = useState(0);
+  const recDurRef = useRef<number | null>(null); // t1169: length of the last recording
   const pick = useRef<HTMLInputElement>(null); const kindRef = useRef('document');
   const taRef = useRef<HTMLTextAreaElement>(null);
   const bw = useBw();
@@ -694,19 +709,24 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
     if (!edit) { setText(''); setFile(null); clear(); }
     try {
       if (!edit) markBbChatReadLocal(qc, chat.id);
-      if (edit) { await bbFetch(`/bale-bot/messages/${edit.id}/edit`, { body: { text: sentText } }); toast('پیام ویرایش شد'); setText((cur) => (cur === sentText ? '' : cur)); keepOnEditEnd.current = true; clear(); }
-      else if (sentFile) {
-        const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/chats/${chat.id}/files`, { raw: sentFile!.f, headers: { 'Content-Type': sentFile!.f.type || 'application/octet-stream', 'x-kind': sentFile!.kind, 'x-file-name': encodeURIComponent(sentFile!.f.name), 'x-caption': encodeURIComponent(sentText) } });
-        if (r?.message) qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) => old ? { ...old, messages: [...old.messages, r.message] } : old);
-      } else {
-        const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/chats/${chat.id}/messages`, { body: { text: sentText, replyTo: reply?.id ?? null } });
-        if (r?.message) qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) => old ? { ...old, messages: [...old.messages, r.message] } : old);
-      }
+      if (!edit) {
+        /* t1169: a new text / voice / file goes through the local outbox with a client key. If the request gets no answer
+           (internet dropped) the item stays in the thread as «ارسال نشد» with «ارسال دوباره» / «حذف»; the voice blob is kept in IndexedDB. */
+        const fk = sentFile?.kind ?? 'text';
+        const item: OutboxItem = { key: newClientKey(), chatId: chat.id, who: me.name,
+          kind: (sentFile ? (['voice', 'photo', 'video', 'audio'].includes(fk) ? fk : 'document') : 'text') as OutboxItem['kind'],
+          text: sentText, replyTo: sentFile ? null : (reply?.id ?? null), fileKind: sentFile?.kind ?? null, fileName: sentFile?.f.name ?? null,
+          mime: sentFile?.f.type ?? null, blob: sentFile?.f ?? null, duration: sentFile?.kind === 'voice' ? recDurRef.current : null,
+          at: new Date().toISOString(), state: 'sending', reason: null };
+        recDurRef.current = null;
+        const ok = await deliverOutbox(item, qc);
+        if (!ok) toast('پیام ارسال نشد؛ در گفتگو ماند. با «ارسال دوباره» همان پیام فرستاده می‌شود.');
+      } else { await bbFetch(`/bale-bot/messages/${edit.id}/edit`, { body: { text: sentText } }); toast('پیام ویرایش شد'); setText((cur) => (cur === sentText ? '' : cur)); keepOnEditEnd.current = true; clear(); }
       void qc.invalidateQueries({ queryKey: ['bb-chats'] });
       void qc.invalidateQueries({ queryKey: ['bale-bot-me'] });
     } catch (e) {
-      if (!edit) { setText((cur) => (cur ? cur : sentText)); setFile((cur) => cur ?? sentFile); }
-      err(e);
+      err(e); // t1169: only the edit path throws here; a failed new send stays in the thread (outbox)
+
     } finally { sendingRef.current = false; setBusy(false); }
   };
   const startRec = async () => {
@@ -719,6 +739,7 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
   };
   const stopRec = (keep: boolean) => {
     if (!rec) return; const { r, chunks } = rec;
+    recDurRef.current = Math.max(1, Math.round((Date.now() - rec.start) / 1000));
     r.onstop = () => { r.stream.getTracks().forEach((t) => t.stop()); if (!keep) return; const type = r.mimeType || 'audio/webm'; const ext = /ogg/.test(type) ? 'ogg' : 'webm';
       setFile({ f: new File(chunks, `voice.${ext}`, { type }), kind: 'voice' }); };
     r.stop(); setRec(null); setRecS(0); setRecB(0);

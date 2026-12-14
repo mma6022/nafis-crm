@@ -802,3 +802,15 @@ html[data-theme="dark"] .bbt .lempty .leh-why{color:var(--nfd-nf-ink-soft-fg,#ae
 @media (max-width:480px){
   body:has(.bbt.bw-fh) .topbar h1{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:normal;line-height:1.25}
 }
+
+/* t1169 «ارسال دوباره» for failed outgoing text / voice */
+.bbt .meta .t1169-retry{color:var(--nf-danger);font-weight:700;min-height:44px}
+.bbt .meta .t1169-del{min-height:44px;color:var(--nf-ink-muted)}
+.bbt .meta .t1169-why{font-weight:500;opacity:.9}
+.bbt .t1169-ob .vc audio{max-width:240px}
+@media (max-width:480px){.bbt .t1169-ob .vc audio{max-width:190px}}
+/* t1169: «ارسال دوباره» / «حذف» on their own compact row directly under the failed bubble (never hidden behind the composer on short threads) */
+.bbt .t1169-acts{display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.bbt .t1169-acts .btn{min-height:36px;padding:0 10px}
+.bbt .t1169-acts .t1169-retry{color:var(--nf-danger);font-weight:700}
+.bbt .t1169-acts .t1169-del{color:var(--nf-ink-muted)}
