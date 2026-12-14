@@ -297,7 +297,7 @@ function ListPane({ platform = '', setPlatform, me, data, loading, sel, filter, 
         {(data?.experts ?? []).map((e) => <button key={e.id} className="fb" type="button" role="radio" aria-checked={expert === e.id} onClick={() => setExpert(e.id)}>{e.name}</button>)}</div>
         : null}
       {!fh && me.view === 'own' && u ? <div className="botl"><span className="lg-b"><I n="bale" /></span><span className="bk">ربات من</span><span className="u">@{u}</span><button className="btn lk sm" type="button" aria-label={`کپی لینک ربات من، ble.ir/${u}`} onClick={() => copyText(`https://ble.ir/${u}`, toast)}><I n="copy" />لینک ربات من</button></div> : null}
-      {me.social && setPlatform ? <PlatformChipRow platform={platform} setPlatform={setPlatform} platforms={me.social.platforms} counts={data?.counts.platforms} all={data?.counts.all} /> : null}
+      {me.social && setPlatform ? <PlatformChipFade><PlatformChipRow platform={platform} setPlatform={setPlatform} platforms={me.social.platforms} counts={data?.counts.platforms} all={data?.counts.all} /></PlatformChipFade> : null}
       <label className="srch"><I n="search" /><input type="search" placeholder="جستجوی نام، نام کاربری، شناسه یا شماره" aria-label="جستجوی گفتگو" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       {fh ? <ChipRow label="فیلتر وضعیت و ستاره">
         <span role="radiogroup" aria-label="فیلتر گفتگوها" className="bfh-grp">
@@ -909,6 +909,17 @@ function QuickBar({ chatId, toast, err, refresh }: { chatId: number; toast: (t: 
 }
 
 /* t1154 r2 (Armita): messengers in ONE chip row (icon + name + counter) that fits the list width; the active chip is always scrolled into view. */
+/** t1154 r3 (Armita): wrapper adds edge fades on whichever side still hides chips (RTL aware: scrollLeft is 0 at the right edge, negative when scrolled). */
+function PlatformChipFade({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null); const [fade, setFade] = useState({ l: false, r: false });
+  useLayoutEffect(() => {
+    const row = ref.current?.querySelector<HTMLElement>('.sb-pfl'); if (!row) return;
+    const upd = () => { const max = row.scrollWidth - row.clientWidth; const x = Math.abs(row.scrollLeft); const r = max > 2 && x > 2; const l = max > 2 && x < max - 2; setFade((p) => (p.l === l && p.r === r ? p : { l, r })); };
+    upd(); row.addEventListener('scroll', upd); const ro = new ResizeObserver(upd); ro.observe(row); const t = window.setTimeout(upd, 300);
+    return () => { row.removeEventListener('scroll', upd); ro.disconnect(); window.clearTimeout(t); };
+  });
+  return <div className="sb-pflw" ref={ref} data-fade-l={fade.l || undefined} data-fade-r={fade.r || undefined}>{children}</div>;
+}
 function PlatformChipRow({ platform, setPlatform, platforms, counts, all }: { platform: string; setPlatform: (p: string) => void; platforms: Array<{ key: string; label: string }>; counts?: Record<string, number>; all?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {

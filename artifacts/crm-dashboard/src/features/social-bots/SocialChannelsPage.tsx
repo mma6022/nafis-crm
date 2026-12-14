@@ -188,11 +188,11 @@ function AccessTab({ toast }: { toast: (t: string) => void }) {
   const cell = (r: SbGrantRow, k: 'canPost' | 'canVars', label: string) => { const locked = k === 'canPost' ? !!r.alwaysPost : !!r.alwaysVars; const on = locked || r[k];
     return <label className={'sb-gc' + (locked ? ' locked' : '')} title={locked ? 'همیشه دسترسی دارد' : undefined}>
       <input type="checkbox" checked={on} disabled={locked} aria-label={r.name + ' — ' + label + (locked ? ' (همیشه دسترسی دارد)' : '')} onChange={(e) => set(r.id, k, e.target.checked)} data-testid={'sbc-g-' + (k === 'canPost' ? 'post' : 'vars') + '-' + r.id} />
-      {locked ? <span className="sb-lock" aria-hidden="true" title="همیشه دسترسی دارد">🔒</span> : null}</label>; };
+      {locked ? <span className="sb-lock" aria-hidden="true" title="همیشه دسترسی دارد"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="11" width="14" height="9" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg></span> : null}</label>; };
   return <>
     <div className="sh-sech"><div><h2 className="sh-h2">دسترسی‌ها</h2><div className="sh-sub">مدیر سیستم، مدیر فروش و هرکس «همهٔ گفتگوها» را می‌بیند همیشه می‌تواند منتشر کند</div></div><span className="sh-sp" /><button type="button" className="sh-btn pri sm" disabled={!rows} onClick={() => void save()} data-testid="sbc-grants-save">ذخیرهٔ تغییرات</button></div>
     <div className="sb-gr" style={{ fontWeight: 700 }}><span>کاربر</span><span>انتشار در کانال</span><span>تغییر متغیرها</span></div>
-    {list.map((r) => <div key={r.id} className="sb-gr"><span>{r.name}</span>{cell(r, 'canPost', 'انتشار در کانال')}{cell(r, 'canVars', 'تغییر متغیرها')}</div>)}
+    {list.map((r) => <div key={r.id} className="sb-gr"><span>{r.name}{r.alwaysPost || r.alwaysVars ? <span className="sb-role">({r.role === 'sales_manager' ? 'مدیر فروش' : r.role === 'admin' ? 'مدیر سامانه' : r.role})</span> : null}</span>{cell(r, 'canPost', 'انتشار در کانال')}{cell(r, 'canVars', 'تغییر متغیرها')}</div>)}
   </>;
 }
 

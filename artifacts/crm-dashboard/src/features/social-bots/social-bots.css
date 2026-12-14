@@ -60,3 +60,28 @@
 .sb-gc.locked input{opacity:.8}
 .sb-lock{font-size:13px}
 .sb-connected{cursor:default}
+
+/* ---- t1154 r3 (Armita polish) ---- */
+/* 1: dark mode — source chips on chat cards get a muted dark surface like the other chips */
+html[data-theme="dark"] .sb-chip{background:#1c2542;color:#c9d2ea}
+html[data-theme="dark"] .sb-tg .x{background:#1c2542;color:#c9d2ea}
+html[data-theme="dark"] .sb-tg .x.failed{background:#3a1d22;color:#f0a0a0}
+html[data-theme="dark"] .sb-tg .x.sent{background:#15301f;color:#7fd6a4}
+html[data-theme="dark"] .sb-tokc{background:#1f2a4d;color:#c9d2ea;box-shadow:0 0 0 1px #33406b inset}
+/* 2: edge fades on the scrollable messenger row (RTL: start = right, end = left) */
+.sb-pflw{position:relative}
+.sb-pflw::before,.sb-pflw::after{content:"";position:absolute;top:0;bottom:0;width:22px;pointer-events:none;opacity:0;transition:opacity .15s;z-index:1}
+.sb-pflw::before{right:0;background:linear-gradient(to left,var(--sb-fade,#fff),transparent)}
+.sb-pflw::after{left:0;background:linear-gradient(to right,var(--sb-fade,#fff),transparent)}
+.sb-pflw[data-fade-r]::before{opacity:1}
+.sb-pflw[data-fade-l]::after{opacity:1}
+html[data-theme="dark"] .sb-pflw{--sb-fade:#141b31}
+/* 3: role label next to locked names */
+.sb-role{margin-inline-start:6px;font-size:12px;font-weight:400;color:var(--sh-mut,#7a8499)}
+.sb-lock{display:inline-flex;align-items:center;color:var(--sh-mut,#7a8499)}
+.sb-lock svg{width:15px;height:15px}
+/* r3: mask the row itself so hidden chips fade out at the edge (pane background is not plain white) */
+.sb-pflw[data-fade-r] .sb-pfl{-webkit-mask-image:linear-gradient(to left,transparent 0,#000 30px);mask-image:linear-gradient(to left,transparent 0,#000 30px)}
+.sb-pflw[data-fade-l] .sb-pfl{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 30px);mask-image:linear-gradient(to right,transparent 0,#000 30px)}
+.sb-pflw[data-fade-r][data-fade-l] .sb-pfl{-webkit-mask-image:linear-gradient(to left,transparent 0,#000 30px, #000 calc(100% - 30px),transparent 100%);mask-image:linear-gradient(to left,transparent 0,#000 30px,#000 calc(100% - 30px),transparent 100%)}
+.sb-pflw::before,.sb-pflw::after{display:none}
