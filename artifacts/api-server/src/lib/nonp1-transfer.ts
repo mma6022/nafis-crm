@@ -32,6 +32,7 @@ import { executeChanges, queryRow } from "./crm-db";
 import { getTeamSalesConfig, logPriorityChange } from "./team-sales";
 import { BASE_TRAINEE_SALESPERSON_IDS, isTraineeSalesperson, mtFlagOn, ownerForPriority, resolveTeam, resolveTeamSalesConfig } from "./multi-team";
 import { sf480ReactivateKeepOwner } from "./sales-fixes-480000";
+import { aaCustomerFacts, aaDecide, aaFlagOn, aaLog, type AaContext } from "./auto-assign-rules";
 
 export const NONP1_TRANSFER_SOURCE = "nonp1_auto_transfer" as const;
 /** Response header set by every endpoint whose write moved the customer; the dashboard shows the toast from it. */
@@ -205,8 +206,40 @@ export function nonP1Decision(input: NonP1Input): NonP1Result & { newPriority: n
  * Returns transferred=true when the customer was moved (history row already written; caller must NOT log its own
  * row for the same change).
  */
+/**
+ * t1172 «ارسال خودکار مشتری» (flag.auto_assign_rules_v1 ON): an enabled matching rule (switch ON) replaces the «اولویت غیر ۱ → کاظمی» move.
+ * «legacy» (switch OFF, no rule, target unavailable) → today's move runs unchanged. A «پیش کارشناس فعلی بماند» rule keeps the owner.
+ * A rule may move it, but never past the same safety gates
+ * (explicit owner choice, protected customer, merged / not in progress, open case, reactivation-keeps-owner).
+ */
+function aaNonP1Decision(input: NonP1Input, legacy: ReturnType<typeof nonP1Decision>): (ReturnType<typeof nonP1Decision> & { aaReason?: string }) {
+  const c = queryRow<{ priority: number | null; salesperson_id: number | null; status: string | null; merged_into_customer_id: number | null }>(
+    "SELECT priority, salesperson_id, status, merged_into_customer_id FROM customers WHERE id=?", [input.customerId]);
+  if (!c) return legacy;
+  const newPriority = c.priority == null ? null : Number(c.priority);
+  const sp = c.salesperson_id == null ? null : Number(c.salesperson_id);
+  const no = (skip: string) => ({ transferred: false, skip, fromSalespersonId: sp, toSalespersonId: null, newPriority });
+  if (!input.reactivation && (input.oldPriority ?? null) === newPriority) return no("priority_unchanged");
+  if (newPriority === 1) return no("priority_1");
+  if (input.explicitSalespersonChange) return no("explicit_salesperson");
+  if (NONP1_PROTECTED_CUSTOMER_IDS.includes(input.customerId)) return no("protected_customer");
+  if (c.merged_into_customer_id != null) return no("merged");
+  if ((c.status ?? "in_progress") !== "in_progress") return no("not_in_progress");
+  const open = openCaseReason(input.customerId, input.now ?? new Date());
+  if (open) return no(`open_case:${open}`);
+  if (input.reactivation && sf480ReactivateKeepOwner()) return no("reactivate_keep_owner");
+  const ctx: AaContext = { event: "priority_down", customerId: input.customerId, priority: newPriority, ownerSalespersonId: sp, ...aaCustomerFacts(input.customerId) };
+  const dec = aaDecide(ctx, { commit: true });
+  if (dec.kind === "legacy") return legacy;
+  // Logged only when a rule decided and something would have moved or the rule moves it.
+  if (legacy.transferred || dec.kind === "assign") aaLog({ ctx, decision: dec, via: input.via, actorUserId: input.actor.id ?? null, now: input.now });
+  if (dec.kind !== "assign" || sp == null) return no(`auto_assign_${dec.kind === "keep" ? dec.why : "no_owner"}`);
+  return { transferred: true, skip: null, fromSalespersonId: sp, toSalespersonId: dec.toSalespersonId, newPriority, aaReason: dec.reasonFa };
+}
+
 export function applyNonP1TransferInTx(input: NonP1Input): NonP1Result {
-  const d = nonP1Decision(input);
+  const legacy = nonP1Decision(input);
+  const d: ReturnType<typeof nonP1Decision> & { aaReason?: string } = aaFlagOn() ? aaNonP1Decision(input, legacy) : legacy;
   if (!d.transferred || d.fromSalespersonId == null || d.toSalespersonId == null) {
     return { transferred: false, skip: d.skip, fromSalespersonId: d.fromSalespersonId, toSalespersonId: null };
   }
@@ -239,7 +272,7 @@ export function applyNonP1TransferInTx(input: NonP1Input): NonP1Result {
     customerId: input.customerId, oldPriority: input.oldPriority ?? null, newPriority: d.newPriority,
     oldSalespersonId: d.fromSalespersonId, newSalespersonId: d.toSalespersonId, actorUserId: input.actor.id ?? null,
     source: NONP1_TRANSFER_SOURCE,
-    reason: input.reactivation ? NONP1_REACTIVATION_REASON : `انتقال خودکار به کارشناس تماس اول (اولویت غیر ۱) — ${input.via}`, at: nowIso, always: true,
+    reason: d.aaReason ? `${d.aaReason} — ${input.via}` : input.reactivation ? NONP1_REACTIVATION_REASON : `انتقال خودکار به کارشناس تماس اول (اولویت غیر ۱) — ${input.via}`, at: nowIso, always: true,
   });
   return { transferred: true, skip: null, fromSalespersonId: d.fromSalespersonId, toSalespersonId: d.toSalespersonId };
 }

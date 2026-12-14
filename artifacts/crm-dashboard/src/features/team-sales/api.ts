@@ -10,14 +10,18 @@ export type TeamSalesConfig = {
 };
 export type NextCloser = { salespersonId: number; name: string; dueAt: string | null; dueLabel: string | null; workingHours: number;
   /** crm-kz-return: present when asked for a specific customer. HISTORY-A: 'self' = a closer upgrading their own customer (stays with them). */
-  assignment?: 'previous_expert' | 'fair_split' | 'self'; self?: boolean; assignmentLabel?: string; transferCheck?: TransferCheck };
+  assignment?: 'previous_expert' | 'fair_split' | 'self' | 'kept' | 'auto_rule'; self?: boolean; assignmentLabel?: string; transferCheck?: TransferCheck };
 export type PromoteResult = {
   customerId: number; closerSalespersonId: number; closerName: string; dueAt: string | null; dueLabel: string | null;
   /** HOTFIX-73: true when a closer upgraded their own customer (no hand-off). */
   kept?: boolean;
   callLogId: number; message: string;
-  assignment?: 'previous_expert' | 'fair_split'; assignmentLabel?: string;
+  /** t1172 (flag.auto_assign_rules_v1): 'kept' = priority 1 but the customer stays with its owner; 'auto_rule' = an admin rule chose the closer. */
+  assignment?: 'previous_expert' | 'fair_split' | 'self' | 'kept' | 'auto_rule'; assignmentLabel?: string;
 };
+/** t1172: one Persian line for «why this expert». */
+export const assignmentFa = (a: string | undefined, label?: string, fair = 'تقسیم عادلانه'): string =>
+  a === 'previous_expert' ? 'کارشناس قبلی مشتری' : a === 'auto_rule' ? (label || 'ارسال خودکار') : a === 'kept' ? (label || 'نزد همان کارشناس ماند') : fair;
 export type CallResult = 'answered' | 'no_answer' | 'callback' | 'wrong_number';
 export type SimpleAnswers = {
   mode: 'simple'; callResult: CallResult; callbackAt?: string | null;

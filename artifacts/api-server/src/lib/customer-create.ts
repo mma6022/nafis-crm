@@ -6,6 +6,7 @@ import { recordUrgentChange } from "./customer-urgent";
 import { intakeValuesForCreate, type IntakeInput } from "./lead-intake";
 import { einsSourceFor, onNewLead } from "./expert-intro-newlead-core";
 import { logger } from "./logger";
+import { aaDecide, aaFlagOn, aaHistoryRow, aaLog, type AaContext, type AaDecision } from "./auto-assign-rules";
 
 export type CustomerCreateInput = {
   name: string;
@@ -91,7 +92,21 @@ export function insertCustomerRecord(input: CustomerCreateInput): number {
   let owner: number | null;
   let leadSplitApplied = false;
   let registrarTeamApplied = false;
-  if (!input.skipDefaultOwnerRule && mtFlagOn()) {
+  // t1172 «ارسال خودکار مشتری» (flag.auto_assign_rules_v1): an enabled matching rule (switch ON) picks the first owner; otherwise
+  // today's intake path below decides exactly as before (a new customer is never left without an owner because of the switch).
+  let aaHit: { ctx: AaContext; d: Extract<AaDecision, { kind: "assign" }> } | null = null;
+  if (!input.skipDefaultOwnerRule && aaFlagOn()) {
+    const regSp = input.registeredByUserId == null ? null
+      : queryRow<{ sp: number | null }>("SELECT salesperson_id sp FROM users WHERE id=?", [Number(input.registeredByUserId)])?.sp ?? null;
+    const ctx: AaContext = { event: "new_customer", priority: input.priority ?? null, ownerSalespersonId: regSp == null ? null : Number(regSp),
+      registrationSource: input.registrationSource, creditRank: input.intake?.intakeCreditRank ?? null };
+    const d = aaDecide(ctx, { commit: true });
+    if (d.kind === "assign") aaHit = { ctx, d };
+  }
+  if (aaHit) {
+    owner = aaHit.d.toSalespersonId;
+    rule = { apply: false, skip: "auto_assign_rule" };
+  } else if (!input.skipDefaultOwnerRule && mtFlagOn()) {
     const pri = input.priority === 1 || input.priority === 2 || input.priority === 3 ? input.priority : null;
     // t989: a team-member registrar's customer stays on that team (lead for none/P2/P3,
     // P1 rotation for P1). The global new_customers split and conv-default-owner (always
@@ -155,7 +170,11 @@ export function insertCustomerRecord(input: CustomerCreateInput): number {
   if (input.isUrgent) recordUrgentChange(crmDb, id, 0, 1, input.registeredByUserId != null
     ? { kind: "user", userId: input.registeredByUserId } : { kind: "system", label: input.registrationSource }, `create:${input.registrationSource}`,
     input.urgentReason?.reason ?? null, { reasonCode: input.urgentReason?.code ?? null });
-  if (rule.apply) logRuleAssignment({ customerId: id, registrarUserId: input.registeredByUserId ?? null, source: input.registrationSource,
+  if (aaHit && owner != null) {
+    aaLog({ ctx: aaHit.ctx, decision: aaHit.d, via: `create:${input.registrationSource}`, actorUserId: input.registeredByUserId ?? null, customerId: id });
+    aaHistoryRow({ customerId: id, oldPriority: input.priority ?? null, newPriority: input.priority ?? null, from: null, to: owner,
+      actorUserId: input.registeredByUserId ?? null, reason: aaHit.d.reasonFa, at: createdAt });
+  } else if (rule.apply) logRuleAssignment({ customerId: id, registrarUserId: input.registeredByUserId ?? null, source: input.registrationSource,
     ownerSalespersonId: rule.ownerSalespersonId, priority: input.priority ?? null });
   else if (registrarTeamApplied && owner != null) {
     execute(`INSERT INTO customer_priority_history
@@ -173,6 +192,7 @@ export function insertCustomerRecord(input: CustomerCreateInput): number {
   // EINS (flag.expert_intro_new_lead, default OFF): queue the expert-intro SMS for a new Instagram / site-request customer. Never breaks a create.
   try { onNewLead(crmDb, id, einsSourceFor(input.registrationSource, iv.leadSource, input.siteRequest === true)); }
   catch (error) { logger.warn({ err: error instanceof Error ? error.message : "unknown" }, "expert intro (new lead) enqueue failed"); }
-  lastOutcome = { customerId: id, ruleApplied: rule.apply, salespersonId: owner };
+  // t1172: a rule-chosen owner counts as «rule applied» for the callers (no non-P1 hand-off on top; unscoped answer + transfer header).
+  lastOutcome = { customerId: id, ruleApplied: rule.apply || aaHit != null, salespersonId: owner };
   return id;
 }
