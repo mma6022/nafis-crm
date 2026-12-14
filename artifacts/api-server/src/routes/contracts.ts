@@ -34,6 +34,7 @@ import {
 } from "../lib/legacy-toman-replacement";
 import { applyGeneratedDocumentSignatureObservation } from "./loan-applications";
 import { crmDb, databasePath, execute, queryRow, queryRows, runImmediateTransaction } from "../lib/crm-db";
+import { contractCustomerAccess } from "../lib/contract-scope";
 import { providerContractTitle, providerErrorMessage, safeProviderPdfFilename } from "../lib/provider-document-title";
 
 const router = Router();
@@ -239,13 +240,9 @@ const survivorCustomerName = (customerId: string) => `(WITH RECURSIVE customer_c
 SELECT survivor.name FROM customer_chain
 JOIN customers survivor ON survivor.id=customer_chain.id
 WHERE customer_chain.merged_into_customer_id IS NULL LIMIT 1)`;
-function canCustomer(auth: AuthUser, customerId: number): boolean {
-  if (auth.customerScope !== "assigned") return true;
-  const owner = queryRow<{ salesperson_id: number | null }>(
-    `SELECT ${survivorSalespersonId("?")} salesperson_id`,
-    [customerId],
-  );
-  return owner?.salesperson_id != null && owner.salesperson_id === auth.salespersonId;
+function canCustomer(auth: AuthUser, customerId: number, loanApplicationId?: number | null): boolean {
+  // t1120: own customer, manager team/all grant, or the case's own expert (see lib/contract-scope.ts).
+  return contractCustomerAccess(auth, customerId, loanApplicationId);
 }
 function customer(id: number) {
   return queryRow<Record<string, unknown>>(
@@ -506,7 +503,7 @@ function detect(entries: Array<{ text: string }>): string[] {
 }
 function assignedGeneration(id: number, auth: AuthUser) {
   const row = queryRow<Record<string, unknown>>(`SELECT g.*, t.name template_name FROM contract_generations g JOIN contract_templates t ON t.id=g.template_id WHERE g.id=? AND g.deleted_at IS NULL`, [id]);
-  return row && canCustomer(auth, Number(row.customer_id)) ? row : undefined;
+  return row && canCustomer(auth, Number(row.customer_id), row.loan_application_id == null ? null : Number(row.loan_application_id)) ? row : undefined;
 }
 function principalTemplateEvidence(generation: any): RenderedPrincipalTemplateEvidence {
   const template = queryRow<any>("SELECT storage_path,sha256 FROM contract_templates WHERE id=? AND deleted_at IS NULL", [Number(generation?.template_id)]);
@@ -730,7 +727,7 @@ const generateContractHandler = async (req: Request, res: Response): Promise<voi
       JOIN customers c ON c.id=a.customer_id WHERE a.id=? AND a.deleted_at IS NULL`, [applicationId]);
     if (!application) { res.status(404).json({ error: "loan_application_not_found" }); return; }
     if (auth.role !== "admin" && auth.role !== "salesperson") { res.status(403).json({ error: "action_forbidden" }); return; }
-    if (!canCustomer(auth, Number(application.customer_id))) { res.status(403).json({ error: "Customer is outside your assignment" }); return; }
+    if (!canCustomer(auth, Number(application.customer_id), applicationId)) { res.status(403).json({ error: "Customer is outside your assignment" }); return; }
     tomanReplacementConsent = activeTomanReplacementConsent(application);
     legacyTomanReplacement = Boolean(tomanReplacementConsent);
     preapprovedPrimary = Boolean(application.initial_approval_at);
@@ -902,7 +899,7 @@ const generateContractHandler = async (req: Request, res: Response): Promise<voi
   }
   const t = templateId && queryRow<any>("SELECT * FROM contract_templates WHERE id=? AND deleted_at IS NULL", [templateId]);
   const c = customerId && customer(Number(customerId));
-  if (!t || !c) { res.status(404).json({ error: "Template or customer not found" }); return; } if (!canCustomer(auth, Number(customerId))) { res.status(403).json({ error: "Customer is outside your assignment" }); return; }
+  if (!t || !c) { res.status(404).json({ error: "Template or customer not found" }); return; } if (!canCustomer(auth, Number(customerId), application ? Number(application.id) : null)) { res.status(403).json({ error: "Customer is outside your assignment" }); return; }
   if (!manualValues || typeof manualValues !== "object" || Array.isArray(manualValues)) { res.status(400).json({ error: "manualValues must be an object" }); return; }
   if (durationMonths != null && (!Number.isInteger(durationMonths) || durationMonths <= 0 || durationMonths > 600)) {
     res.status(400).json({ error: "durationMonths is invalid" }); return;
@@ -1525,6 +1522,9 @@ const sendGenerationHandler = async (req: Request, res: Response): Promise<void>
       form.append("name", providerTitle);
       const uploaded = await fetchWithTimeout(`${base}/files`, { method: "POST", headers: { ...headers, "X-Idempotency-Key": idempotency }, body: form }, 60_000, true); const uploadedBody = await uploaded.json().catch(() => ({})) as any;
       providerResponseKeys = providerResponsePaths(uploadedBody);
+      // t1120: the provider's own short reason (persianMessage / message / errorCode) was never logged for the upload stage,
+      // so a provider-side 5xx could not be told apart from a bad request. Short, non-secret text only.
+      providerMessage = providerErrorMessage(uploadedBody);
       fileId = providerId(uploadedBody, ["fileId", "id", "file_id"]) || "";
       providerHttpStatus = uploaded.status;
       if (!uploaded.ok || !fileId) throw new Error("provider_file_upload_failed");
