@@ -500,6 +500,20 @@ export function CrmShell({ children }: { children: ReactNode }) {
     m(); const ro = new ResizeObserver(m); ro.observe(topEl);
     return () => { ro.disconnect(); mainEl.style.removeProperty('--nf-topbar-h'); };
   }, [stickyTop, mainEl, topEl]);
+  // t1155: «کارهای روزانه» layout. Pages that pin their own sticky strip under the shell's top bar (مدیریت فروش: chip row at ≤1023, side index at ≥1280, anchor scroll-margin)
+  // had a hardcoded --top-h of 0 / 56 / 64 px, but the real glass top bar is 71 px on a phone and ~102 px on desktop (the access chip adds a line) and it is
+  // sticky: the white chip row slid OVER the top bar (hamburger / title hidden) and anchored sections landed under it. Publish the REAL stuck height on <main>
+  // (0 when the bar is not sticky / fixed in this shell, so a non-sticky header never leaves a gap). Pure CSS variable; nothing reads it unless a page asks.
+  useEffect(() => {
+    if (!mainEl || !topEl) return;
+    const m = () => {
+      const pos = getComputedStyle(topEl).position;
+      const h = pos === 'sticky' || pos === 'fixed' ? Math.round(topEl.getBoundingClientRect().height) : 0;
+      mainEl.style.setProperty('--nf-topbar-stuck-h', `${h}px`);
+    };
+    m(); const ro = new ResizeObserver(m); ro.observe(topEl); window.addEventListener('resize', m);
+    return () => { ro.disconnect(); window.removeEventListener('resize', m); mainEl.style.removeProperty('--nf-topbar-stuck-h'); };
+  }, [mainEl, topEl]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
