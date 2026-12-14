@@ -65,6 +65,7 @@ function ActTicks({ label, value, onToggle, disabled, mixedKeys, onAll, onNone, 
       })}
     </div>
       {state ? <span className={c('acc-note')} data-testid="smc-acts-state">{state}</span> : null}
+      {disabled ? <span className={c('acc-note', 'actg-sub')} data-testid="smc-acts-kept">تیک‌ها ذخیره می‌مانند ولی فعلاً اثری ندارند</span> : null}
     </div>
   );
 }

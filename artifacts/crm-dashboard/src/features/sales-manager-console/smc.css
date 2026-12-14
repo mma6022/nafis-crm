@@ -601,10 +601,11 @@ html.smc-fab.smc-fab .diag-floating{left:var(--smc-fab-x, 18px) !important;right
 .smc-root .smc-actg{display:grid;gap:4px;min-width:180px}
 .smc-root .smc-actg > .smc-actg-t{display:block;font-size:14px;font-weight:800;color:var(--ink)}
 .smc-root .smc-actg-b{display:flex;gap:6px;margin:2px 0}
-.smc-root .smc-actg-b .smc-btn{min-height:32px;padding:0 12px;font-size:12px;border:1px solid var(--line-strong);background:transparent;color:var(--ink-soft)}
+.smc-root .smc-actg-b .smc-btn{min-height:44px;min-width:44px;padding:0 14px;font-size:13px;border:1px solid var(--line-strong);background:transparent;color:var(--ink-soft)}
 .smc-root .smc-actg-b .smc-btn:disabled{opacity:.5;cursor:not-allowed}
 .smc-root .smc-actg.smc-off .smc-acts{opacity:.45}
 .smc-root .smc-actg.smc-off .smc-act{cursor:not-allowed}
 .smc-root .smc-actg.smc-off > .smc-actg-t{color:var(--ink-soft)}
 .smc-root .smc-seg .smc-segw{display:inline-flex;cursor:not-allowed}
 .smc-root .smc-seg .smc-segw > button{pointer-events:none}
+.smc-root .smc-actg-sub{font-size:11px;opacity:.85}
