@@ -802,6 +802,40 @@ html[data-theme="dark"] .bbt .lempty .leh-why{color:var(--nfd-nf-ink-soft-fg,#ae
 @media (max-width:480px){
   body:has(.bbt.bw-fh) .topbar h1{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:normal;line-height:1.25}
 }
+
+/* t1169 «ارسال دوباره» for failed outgoing text / voice */
+.bbt .t1169-why{font-weight:500}
+/* t1169 r2 (Armita): «ارسال دوباره» navy outline + «حذف» grey, both real buttons, click area ≥44px */
+.bbt .t1169-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:2px}
+.bbt .t1169-acts .btn{min-height:44px;min-width:44px;padding:0 14px;border-radius:12px;font-size:14px;font-weight:700;line-height:1;border-width:1.5px!important;border-style:solid!important;border-color:transparent;background:transparent;cursor:pointer}
+.bbt .t1169-acts .btn .i{width:18px;height:18px}
+.bbt .t1169-acts .t1169-retry{color:var(--nf-brand-600);border-color:var(--nf-brand-600)!important;background:var(--nf-surface,#fff)}
+.bbt .t1169-acts .t1169-retry:hover{background:var(--nf-brand-50,#eef2f8)}
+.bbt .t1169-acts .t1169-del{color:var(--nf-ink-muted);border-color:var(--nf-ink-muted)!important;background:transparent;opacity:.95}
+.bbt .t1169-acts .btn:focus-visible{outline:2px solid var(--nf-brand-600);outline-offset:2px}
+@media (max-width:480px){.bbt .t1169-acts{gap:8px}.bbt .t1169-acts .btn{min-height:44px;padding:0 16px}}
+/* t1169 r2: failed voice — custom player with Persian digits; duration stays on one line */
+.bbt .vc.t1169-vp{gap:8px;min-width:0}
+.bbt .t1169-vp .pl{border:0;cursor:pointer;width:44px;height:44px}
+.bbt .t1169-vp audio{display:none}
+.bbt .t1169-bar{position:relative;flex:1 1 70px;min-width:48px;height:4px;border-radius:2px;background:var(--nf-line-strong,#d5dbe5);cursor:pointer}
+.bbt .t1169-bar i{position:absolute;top:0;right:0;height:100%;border-radius:2px;background:var(--nf-brand-600)}
+.bbt .t1169-vt{font-size:13px;color:var(--nf-ink-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.bbt .vc .d.t1169-vd{white-space:nowrap;flex:none}
+/* t1169 r2: undo toast after «حذف» */
+.bbt.t1169-toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9999;display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 8px 6px 16px;border-radius:14px;background:#1f2937;color:#fff;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:calc(100vw - 24px)}
+.bbt.t1169-toast .i{width:18px;height:18px}
+.bbt.t1169-toast .t1169-undo{min-height:44px;min-width:44px;padding:0 12px;border:0;border-radius:10px;background:transparent;color:#9cc3ff;font-weight:800;font-size:14px;cursor:pointer}
+
+/* t1169 r3 (Armita) */
+/* «حذف» darker grey so it does not look disabled (light + dark) */
+.bbt .t1169-acts .t1169-del{color:var(--nf-ink-soft,#3b4660);border-color:var(--nf-ink-soft,#3b4660)!important}
+html[data-theme="dark"] .bbt .t1169-acts .t1169-del{color:#c3ccdd;border-color:#8b97ad!important}
+/* toasts stacked above the composer, never overlapping each other: undo toast is the lower one, the text toast moves above it */
+.bbt.t1169-toast{bottom:calc(204px + env(safe-area-inset-bottom,0px))}
+@media (max-width:1023.98px){.bbt.t1169-toast{bottom:calc(150px + env(safe-area-inset-bottom,0px))}}
+body:has(.bbt.t1169-toast) .bbt .toast{bottom:calc(264px + env(safe-area-inset-bottom,0px))}
+@media (max-width:1023.98px){body:has(.bbt.t1169-toast) .bbt .toast{bottom:calc(210px + env(safe-area-inset-bottom,0px))}}
 /* t1166u «سایر» title field in the «ثبت به‌عنوان مدرک» sheet */
 .bbt .bdt-other-t{display:grid;gap:5px;margin-top:8px;padding:10px 12px;border:1px dashed var(--nf-line-strong);border-radius:12px}
 .bbt .bdt-other-t label{font-size:13px;font-weight:700;color:var(--nf-ink)}
