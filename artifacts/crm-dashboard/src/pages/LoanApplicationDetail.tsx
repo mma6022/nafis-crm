@@ -78,6 +78,7 @@ import { loanDecisionErrorMessage } from '@/lib/loan-decision-errors';
 import { ACTION_ROLE_NAMES, BUSINESS_STATUS_LABELS, loanBusinessStatus } from '@/lib/loan-labels';
 import '@/pages/customers.css';
 import '@/pages/loan-requests.css';
+import { OtherDocs } from '@/features/document-catalog/OtherDocs';
 import { ChevronLeft as ChevronLeftIcon, Lock, User as UserIcon } from 'lucide-react';
 import { CustomerName } from '@/components/customer/CustomerName';
 import { DocUploadError, DocClosedLine, DocMissingChip, docName, docClientCheck, docMaxBytes, docServerError, mb, type DocUpErr } from '@/features/doc-upload/DocUploadError';
@@ -760,6 +761,7 @@ export default function LoanApplicationDetail() {
                 ))}
               />
               <CatalogChecklist appId={appId} party="borrower" />
+              <OtherDocs appId={appId} />
               <CatalogAdvanceGate appId={appId} docsTab="documents" planId={app.planId} />
             </>
           )}

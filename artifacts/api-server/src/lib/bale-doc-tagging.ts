@@ -15,6 +15,7 @@ import path from "node:path";
 import { databasePath, execute, executeChanges, queryRow, queryRows, runImmediateTransaction } from "./crm-db";
 import { isAllowedStoredFile, resolveCrmDataDir } from "./crm-data-dir";
 import { smcCanEditCustomer } from "./smc-access-scope";
+import { ensureOtherDocsSchema, storeOtherDoc, checkOtherTitle, otherTitleOf, otherAccepts, OTHER_DOC_KEY, OTHER_TITLE_ERR } from "./other-docs";
 import { DC_FILE_MAX, DC_FLAG, DC_IMAGE_MAX, dcAccepts, dcList, dcOn, ensureDcSchema, isIdentityKey, openReturn, sniffFile, storeCustomerDoc, type DcType } from "./document-catalog";
 
 export const BDT_FLAG = DC_FLAG;
@@ -122,7 +123,7 @@ export function bdtChatTags(chatRow: number): Record<number, BdtMessageTag> {
   const out: Record<number, BdtMessageTag> = {};
   for (const r of queryRows<any>("SELECT id,message_id,doc_key,store,document_id FROM bale_doc_tags WHERE chat_row=? AND untagged_at IS NULL ORDER BY id", [chatRow])) {
     const d = queryRow<{ is_latest: number; approved_at: string | null }>(`SELECT is_latest,approved_at FROM ${T(r.store).table} WHERE id=?`, [r.document_id]);
-    out[Number(r.message_id)] = { tagId: r.id, type: r.doc_key, label: names.get(r.doc_key) ?? r.doc_key, current: d?.is_latest === 1, approved: !!d?.approved_at, canUntag: d?.is_latest === 1 && !d?.approved_at };
+    out[Number(r.message_id)] = { tagId: r.id, type: r.doc_key, label: r.doc_key === OTHER_DOC_KEY ? (otherTitleOf(Number(r.document_id)) ?? "سایر") : names.get(r.doc_key) ?? r.doc_key, current: d?.is_latest === 1, approved: !!d?.approved_at, canUntag: d?.is_latest === 1 && !d?.approved_at };
   }
   return out;
 }
@@ -145,9 +146,10 @@ const histPrefix = (key: string) => (isIdentityKey(key) ? "identity_document" : 
  * Tag message → catalog document of the customer. `replace` must be true when the slot already holds a (not approved) document.
  * An approved slot is locked here (409 approved_locked). Retagging the same message to another type moves the tag.
  */
-export function bdtTag(opts: { actorId: number; chatRow: number; customerId: number; message: Msg; type: string; replace?: boolean; filesRoot: string }): BdtResult<{ tagId: number; documentId: number; replaced: boolean }> {
+export function bdtTag(opts: { actorId: number; chatRow: number; customerId: number; message: Msg; type: string; replace?: boolean; filesRoot: string; title?: unknown }): BdtResult<{ tagId: number; documentId: number; replaced: boolean }> {
   ensureBdtSchema();
   const { actorId, chatRow, customerId, message: m } = opts;
+  if (opts.type === OTHER_DOC_KEY) return bdtTagOther(opts);
   const type = dcList({ activeOnly: true }).find((d) => d.key === opts.type && d.kind !== "typed");
   if (!type) return { ok: false, status: 400, error: "bad_type" };
   if (m.chat_row !== chatRow || !bdtTaggable(m)) return { ok: false, status: 409, error: "not_taggable" };
@@ -184,11 +186,57 @@ export function bdtTag(opts: { actorId: number; chatRow: number; customerId: num
   return { ok: true, value: res };
 }
 
+
+/** t1166u «سایر»: tag a Bale photo / file as an extra customer document with the expert's own title. Always a NEW row
+ *  (several «سایر» per customer); never replaces a catalog slot, never touches returns or approvals. */
+function bdtTagOther(opts: { actorId: number; chatRow: number; customerId: number; message: Msg; replace?: boolean; filesRoot: string; title?: unknown }): BdtResult<{ tagId: number; documentId: number; replaced: boolean }> {
+  ensureBdtSchema(); ensureOtherDocsSchema();
+  const { actorId, chatRow, customerId, message: m } = opts;
+  const t = checkOtherTitle(opts.title); if (!t.ok) return { ok: false, status: 400, error: t.code, extra: { message: OTHER_TITLE_ERR[t.code] } };
+  if (m.chat_row !== chatRow || !bdtTaggable(m)) return { ok: false, status: 409, error: "not_taggable" };
+  const full = path.resolve(opts.filesRoot, m.file_path!);
+  if (!full.startsWith(path.resolve(opts.filesRoot) + path.sep) || !fs.existsSync(full)) return { ok: false, status: 404, error: "file_missing" };
+  const size = fs.statSync(full).size;
+  if (size <= 0) return { ok: false, status: 409, error: "unsupported_file" };
+  if (size > DC_FILE_MAX) return { ok: false, status: 413, error: "too_big" };
+  const buf = fs.readFileSync(full);
+  const sniff = sniffFile(buf, m.file_name || m.file_path);
+  if (!sniff || !otherAccepts(sniff)) return { ok: false, status: 409, error: "kind_mismatch", extra: { type: OTHER_DOC_KEY } };
+  if (sniff.image && size > DC_IMAGE_MAX) return { ok: false, status: 413, error: "too_big" };
+  const prevTag = queryRow<{ id: number; doc_key: string; store: "identity" | "catalog"; document_id: number }>("SELECT id,doc_key,store,document_id FROM bale_doc_tags WHERE message_id=? AND untagged_at IS NULL", [m.id]);
+  if (prevTag) {
+    const pd = queryRow<{ approved_at: string | null; is_latest: number }>(`SELECT approved_at,is_latest FROM ${T(prevTag.store).table} WHERE id=?`, [prevTag.document_id]);
+    if (pd?.is_latest === 1 && pd.approved_at) return { ok: false, status: 409, error: "approved_locked", extra: { type: prevTag.doc_key } };
+  }
+  const name = (m.file_name && m.file_name.trim()) || `bale-${m.id}.${sniff.ext}`;
+  const at = nowIso();
+  let fail: BdtResult<{ tagId: number; documentId: number; replaced: boolean }> | null = null;
+  try { return bdtTagOtherTx(); } catch (e) { if (fail) return fail; throw e; }
+  function bdtTagOtherTx(): BdtResult<{ tagId: number; documentId: number; replaced: boolean }> {
+  const res = runImmediateTransaction(() => {
+    if (prevTag && prevTag.doc_key !== OTHER_DOC_KEY) untagRows(prevTag.id, actorId, at, customerId);
+    else if (prevTag) executeChanges("UPDATE bale_doc_tags SET untagged_at=?, untagged_by=? WHERE id=?", [at, actorId, prevTag.id]); // an earlier «سایر» of this message stays on file
+    const d = storeOtherDoc({ customerId, title: t.ok ? t.title : "", buf, name, actorId, historyTag: "bale_tagged", inTx: true });
+    if (!d.ok) { fail = { ok: false, status: d.status, error: d.code, extra: { message: OTHER_TITLE_ERR[d.code] } }; throw new Error("t1166_rollback"); }
+    const tagId = execute("INSERT INTO bale_doc_tags(message_id,chat_row,customer_id,doc_key,store,document_id,previous_document_id,tagged_by,tagged_at) VALUES(?,?,?,?,'catalog',?,NULL,?,?)",
+      [m.id, chatRow, customerId, OTHER_DOC_KEY, d.id, actorId, at]);
+    return { tagId, documentId: d.id, replaced: false };
+  });
+  return { ok: true, value: res };
+  }
+}
+
 /** Inside a transaction: drop the tagged version from «latest» and bring back the version it replaced (if still on disk). */
 function untagRows(tagId: number, actorId: number, at: string, customerId: number) {
   const t = queryRow<any>("SELECT * FROM bale_doc_tags WHERE id=? AND untagged_at IS NULL", [tagId]); if (!t) return;
   const tb = T(t.store);
   const d = queryRow<any>(`SELECT id,is_latest FROM ${tb.table} WHERE id=?`, [t.document_id]);
+  if (t.doc_key === OTHER_DOC_KEY) { // t1166u: untagging a «سایر» only hides that one extra document; no version chain
+    executeChanges("UPDATE customer_catalog_documents SET is_latest=0 WHERE id=? AND doc_key=?", [t.document_id, OTHER_DOC_KEY]);
+    executeChanges("UPDATE bale_doc_tags SET untagged_at=?, untagged_by=? WHERE id=?", [at, actorId, tagId]);
+    historyAll(customerId, `catalog_document_bale_untagged:${OTHER_DOC_KEY}:${t.document_id}`, actorId, at);
+    return;
+  }
   if (d?.is_latest === 1) {
     executeChanges(`UPDATE ${tb.table} SET is_latest=0 WHERE id=?`, [d.id]);
     const prev = t.previous_document_id ? queryRow<any>(`SELECT id,storage_path FROM ${tb.table} WHERE id=? AND customer_id=? AND ${tb.col}=?`, [t.previous_document_id, customerId, t.doc_key]) : null;
