@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { TransferCheckBox } from './TransferCheckBox';
 import { InstantCreditCheck } from './InstantCreditCheck';
 import { useIccEnabled } from './api';
-import { fa, fetchCities, fetchPlanOptions, fmtDateTime, shortName, submitFirstCallEdit, submitSimpleForm, TeamSalesApiError, type TransferCheck, type CallResult, type FirstCallEditResult, type FirstCallSummary, type Military, type QualifyResult, type SimpleAnswers, type SuggestedPlan, type Tri } from './api';
+import { assignmentFa, fa, fetchCities, fetchPlanOptions, fmtDateTime, shortName, submitFirstCallEdit, submitSimpleForm, TeamSalesApiError, type TransferCheck, type CallResult, type FirstCallEditResult, type FirstCallSummary, type Military, type QualifyResult, type SimpleAnswers, type SuggestedPlan, type Tri } from './api';
 import { FIRST_CALL_FIELD_LABELS, firstCallValueText } from './first-call-edit-labels';
 import { NoPlanChip, PlanChip } from './PlanChip';
 import { JOB_LABELS, JOB_ORDER, MILITARY_LABELS, planMeta, planReasonText, type PlanEvaluation, type PlanReason } from './plan-reasons';
@@ -643,18 +643,18 @@ export function SimpleCallForm({ customer, userId, noteMin = CALL_NOTE_MIN, onCl
   if (editResult) {
     const r = editResult; const h = r.handoff;
     body = <div className="ts-result" data-testid="ts-edit-result" data-suggested={r.suggestedPriority} data-priority={r.priorityAfter ?? 'none'}>
-      <p className="ts-muted center">{h ? 'ذخیره شد و به کارشناس فروش رفت' : 'ذخیره شد — تماس جدیدی ثبت نشد'}</p>
+      <p className="ts-muted center">{h ? (h.assignment === 'kept' ? 'ذخیره شد — اولویت ۱، بدون جابه‌جایی' : 'ذخیره شد و به کارشناس فروش رفت') : 'ذخیره شد — تماس جدیدی ثبت نشد'}</p>
       <div className={`ts-bignum p${r.priorityAfter ?? 3}`} aria-label={`اولویت ${r.priorityAfter ?? ''}`}>{fa(r.priorityAfter ?? 0)}</div>
-      <h3 className="center">{h ? 'اولویت ۱ — ارسال به کارشناس فروش' : r.priorityRaised ? `اولویت از ${fa(r.priorityBefore ?? 0)} به ${fa(r.priorityAfter ?? 0)} رفت` : `اولویت ${fa(r.priorityAfter ?? 0)} — بدون تغییر`}</h3>
+      <h3 className="center">{h ? (h.assignment === 'kept' ? 'اولویت ۱ — نزد همان کارشناس' : 'اولویت ۱ — ارسال به کارشناس فروش') : r.priorityRaised ? `اولویت از ${fa(r.priorityBefore ?? 0)} به ${fa(r.priorityAfter ?? 0)} رفت` : `اولویت ${fa(r.priorityAfter ?? 0)} — بدون تغییر`}</h3>
       {!h && r.suggestedPriority !== r.priorityAfter ? <p className="ts-muted center" data-testid="ts-edit-suggested">
         {r.suggestedPriority === 1 ? 'با جواب‌های تازه، پیشنهاد سیستم اولویت ۱ است؛ برای ارسال از «ذخیره و ارسال به کارشناس فروش» یا «ارتقا به اولویت ۱» استفاده کن.'
           : `پیشنهاد سیستم: اولویت ${fa(r.suggestedPriority)}. اولویت خودکار پایین آورده نمی‌شود.`}</p> : null}
       {h ? <>
         <div className="ts-ok-card" data-testid="ts-handoff">
           <span className="ts-av" aria-hidden="true">{shortName(h.closerName).slice(0, 1)}</span>
-          <div><b>{h.message}</b><p>{h.assignment === 'previous_expert' ? 'کارشناس قبلی مشتری' : 'تقسیم عادلانه'} — به {h.closerName} اعلان و یادآور رسید</p></div>
+          <div><b>{h.message}</b><p>{h.assignment === 'kept' ? assignmentFa(h.assignment, h.assignmentLabel) : <>{assignmentFa(h.assignment, h.assignmentLabel)} — به {h.closerName} اعلان و یادآور رسید</>}</p></div>
         </div>
-        <p className="ts-muted center">مهلت تماس تا {h.dueLabel}</p>
+        {h.assignment === 'kept' ? null : <p className="ts-muted center">مهلت تماس تا {h.dueLabel}</p>}
       </> : null}
       {r.noSuitablePlan ? <div className="ts-alert warn" role="note" data-testid="ts-edit-noplan-warn"><AlertTriangle size={18} /> با جواب‌های تازه هیچ طرحی مناسب نیست.</div> : null}
       {r.changed.length ? <div className="ts-why" data-testid="ts-edit-changed"><b>تغییرها</b><ul>{r.changed.map((c) => <li key={c.field}>
@@ -677,10 +677,12 @@ export function SimpleCallForm({ customer, userId, noteMin = CALL_NOTE_MIN, onCl
       {h ? <>
         <div className="ts-ok-card" data-testid="ts-handoff">
           <span className="ts-av" aria-hidden="true">{shortName(h.closerName).slice(0, 1)}</span>
-          <div><b>{h.message}</b><p>{h.assignment === 'previous_expert' ? 'کارشناس قبلی مشتری' : 'تقسیم عادلانه'} — به {h.closerName} اعلان و یادآور رسید</p></div>
+          <div><b>{h.message}</b><p>{h.assignment === 'kept' ? assignmentFa(h.assignment, h.assignmentLabel) : <>{assignmentFa(h.assignment, h.assignmentLabel)} — به {h.closerName} اعلان و یادآور رسید</>}</p></div>
         </div>
-        <p className="center"><span className="ts-pill ok"><Timer size={15} /> مهلت تماس {h.closerName}: ۳ ساعت کاری</span></p>
-        <p className="ts-muted center">یعنی تا {h.dueLabel}</p>
+        {h.assignment === 'kept' ? null : <>
+          <p className="center"><span className="ts-pill ok"><Timer size={15} /> مهلت تماس {h.closerName}: ۳ ساعت کاری</span></p>
+          <p className="ts-muted center">یعنی تا {h.dueLabel}</p>
+        </>}
       </> : null}
       {!h && r.nextActionAt && r.outcome !== 'cold_archive' ? <p className="center"><span className="ts-pill">{r.outcome === 'no_answer' ? `تلاش ${fa(r.attempts)} از ${fa(r.maxAttempts ?? 3)} — تماس دوباره:` : 'تماس دوباره:'} {fmtDateTime(r.nextActionAt)}</span></p> : null}
       {result.selectedPlans?.length ? <div className="ts-plans-box" data-testid="ts-result-plans">
