@@ -826,3 +826,13 @@ html[data-theme="dark"] .bbt .lempty .leh-why{color:var(--nfd-nf-ink-soft-fg,#ae
 .bbt.t1169-toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9999;display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 8px 6px 16px;border-radius:14px;background:#1f2937;color:#fff;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:calc(100vw - 24px)}
 .bbt.t1169-toast .i{width:18px;height:18px}
 .bbt.t1169-toast .t1169-undo{min-height:44px;min-width:44px;padding:0 12px;border:0;border-radius:10px;background:transparent;color:#9cc3ff;font-weight:800;font-size:14px;cursor:pointer}
+
+/* t1169 r3 (Armita) */
+/* «حذف» darker grey so it does not look disabled (light + dark) */
+.bbt .t1169-acts .t1169-del{color:var(--nf-ink-soft,#3b4660);border-color:var(--nf-ink-soft,#3b4660)!important}
+html[data-theme="dark"] .bbt .t1169-acts .t1169-del{color:#c3ccdd;border-color:#8b97ad!important}
+/* toasts stacked above the composer, never overlapping each other: undo toast is the lower one, the text toast moves above it */
+.bbt.t1169-toast{bottom:calc(204px + env(safe-area-inset-bottom,0px))}
+@media (max-width:1023.98px){.bbt.t1169-toast{bottom:calc(150px + env(safe-area-inset-bottom,0px))}}
+body:has(.bbt.t1169-toast) .bbt .toast{bottom:calc(264px + env(safe-area-inset-bottom,0px))}
+@media (max-width:1023.98px){body:has(.bbt.t1169-toast) .bbt .toast{bottom:calc(210px + env(safe-area-inset-bottom,0px))}}

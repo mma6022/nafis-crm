@@ -91,11 +91,17 @@ function UndoToast() {
 /* ---------------- r2: voice player with Persian digits (native controls show Latin digits) ---------------- */
 const clock = (s: number) => { if (!isFinite(s) || s < 0) s = 0; return fd(`${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`); };
 export function VoiceMini({ src, duration }: { src: string; duration?: number | null }) {
-  const ref = useRef<HTMLAudioElement>(null);
+  const ref = useRef<HTMLAudioElement>(null); const probed = useRef(false);
   const [playing, setPlaying] = useState(false);
   const [cur, setCur] = useState(0);
   const [dur, setDur] = useState<number>(duration ?? 0);
-  useEffect(() => { setCur(0); setPlaying(false); }, [src]);
+  useEffect(() => { setCur(0); setPlaying(false); probed.current = false; }, [src]);
+  // r3: real duration. Recorded webm often reports Infinity until the browser has scanned to the end → seek far once, then back.
+  const takeDur = (a: HTMLAudioElement) => {
+    const d = a.duration;
+    if (isFinite(d) && d > 0) { setDur(Math.round(d) || d); if (probed.current) { probed.current = false; try { a.currentTime = 0; } catch { /* ignore */ } } return; }
+    if (d === Infinity && !probed.current && a.paused) { probed.current = true; try { a.currentTime = 1e101; } catch { probed.current = false; } }
+  };
   const toggle = () => { const a = ref.current; if (!a) return; if (a.paused) void a.play().catch(() => undefined); else a.pause(); };
   const seek = (e: React.MouseEvent<HTMLSpanElement>) => {
     const a = ref.current; if (!a || !dur) return; const r = e.currentTarget.getBoundingClientRect();
@@ -108,11 +114,10 @@ export function VoiceMini({ src, duration }: { src: string; duration?: number | 
         : <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>}</button>
     <span className="t1169-bar" onClick={seek} aria-hidden="true"><i style={{ width: `${dur ? Math.min(100, (cur / dur) * 100) : 0}%` }} /></span>
     <span className="t1169-vt" dir="ltr">{clock(cur)} / {dur ? clock(dur) : '۰:۰۰'}</span>
-    {duration != null ? <span className="d t1169-vd">{clock(duration)}</span> : null}
     <audio ref={ref} src={src} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setCur(0); }}
-      onTimeUpdate={(e) => setCur(e.currentTarget.currentTime)}
-      onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (isFinite(d) && d > 0) setDur(d); }}
-      onDurationChange={(e) => { const d = e.currentTarget.duration; if (isFinite(d) && d > 0) setDur(d); }} />
+      onTimeUpdate={(e) => { setCur(e.currentTarget.currentTime); takeDur(e.currentTarget); }}
+      onLoadedMetadata={(e) => takeDur(e.currentTarget)}
+      onDurationChange={(e) => takeDur(e.currentTarget)} />
   </div>;
 }
 
@@ -155,9 +160,9 @@ function OutboxBubble({ it, au, canWrite, busy, onRetry, onDelete }: { it: Outbo
     <div className="bb">
       {au ? <span className="au"><I n="user" />{au}</span> : null}
       {it.blob && url && voice ? <VoiceMini src={url} duration={it.duration} />
-        : it.blob && url && it.kind === 'photo' ? <><a className="media" href={url} target="_blank" rel="noreferrer" aria-label="عکس"><img src={url} alt="عکس" /></a>{it.text ? <span className="cap">{it.text}</span> : null}</>
-        : it.blob ? <><div className="frow"><span className="fi"><I n="doc" /></span><span className="tx"><b>{it.fileName ?? 'file'}</b><span>{KIND_FA[it.kind] ?? 'فایل'}، {bbSize(it.blob.size)}</span></span></div>{it.text ? <span className="cap">{it.text}</span> : null}</>
-        : <span style={{ whiteSpace: 'pre-wrap' }}>{it.text}</span>}
+        : it.blob && url && it.kind === 'photo' ? <><a className="media" href={url} target="_blank" rel="noreferrer" aria-label="عکس"><img src={url} alt="عکس" /></a>{it.text ? <span className="cap" dir="auto">{it.text}</span> : null}</>
+        : it.blob ? <><div className="frow"><span className="fi"><I n="doc" /></span><span className="tx"><b>{it.fileName ?? 'file'}</b><span>{KIND_FA[it.kind] ?? 'فایل'}، {bbSize(it.blob.size)}</span></span></div>{it.text ? <span className="cap" dir="auto">{it.text}</span> : null}</>
+        : <span style={{ whiteSpace: 'pre-wrap' }} dir="auto">{it.text}</span>}
     </div>
     <div className="meta"><span>{bbTime(it.at)}</span>
       {sending ? <span className="st sending"><I n="refresh" />در حال ارسال</span>
@@ -182,4 +187,11 @@ export function discardFailedStored(qc: ReturnType<typeof useQueryClient>, chatI
       void qc.invalidateQueries({ queryKey: ['bb-chats'] });
     } catch { void qc.invalidateQueries({ queryKey: ['bb-chat', chatId] }); }
   });
+}
+
+/** r3: «مدیر سیستم: مدیر سیستم» (role and name the same) is printed once. */
+export function sameRoleName(label: string): string {
+  const i = label.indexOf(': ');
+  if (i > 0 && label.slice(0, i).trim() === label.slice(i + 2).trim()) return label.slice(0, i).trim();
+  return label;
 }

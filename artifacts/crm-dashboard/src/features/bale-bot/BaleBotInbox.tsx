@@ -18,7 +18,7 @@ import { I, Ava, Nm, Cid, Ph, Uname, Unverified, useToast, Steps, Modal, copyTex
 import { handleBaleComposerEnter } from './composer-enter';
 // t1049 «ثبت به‌عنوان مدرک» (flag.bale_doc_tagging_v1, OFF → me.docTagging absent → no request, nothing renders)
 import { DocPanel, DocPanelSheet, DocStrip, DocTagSheet, DocTagUnder, jumpToMessage, useDocTags } from './DocTagging';
-import { FailedOutbox, VoiceMini, deliverOutbox, discardFailedStored, failLine, useHiddenStored } from './FailedOutbox';
+import { sameRoleName, FailedOutbox, VoiceMini, deliverOutbox, discardFailedStored, failLine, useHiddenStored } from './FailedOutbox';
 import { newClientKey, useOutbox, type OutboxItem } from './send-outbox';
 import { bbChatAfterCursor, hasBbChatPending, mergeBbChatAfter, mergeBbChatChanged, replaceBbChatMessage } from './merge-bb-chat-after';
 import { markBbChatReadLocal, markBbChatUnreadLocal, syncMeUnreadFromList } from './mark-bb-chat-read';
@@ -615,15 +615,15 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
 function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry, onDiscardFailed, under }: { m: BbMessage; chat: BbChat; me: BbMe; reply?: BbMessage; sel: boolean; toast: (t: string) => void; onClick: () => void; onRetry: () => void; onDiscardFailed?: () => void; under?: React.ReactNode }) {
   const out = m.dir === 'out';
   const mg = out && !!m.author && m.author !== me.name && me.view === 'own';
-  const au = out && m.author && (me.view === 'all' || mg) ? m.author : null;
+  const au = out && m.author && (me.view === 'all' || mg) ? sameRoleName(m.author) : null;
   const f = m.file; const url = f?.url ? bbUrl(f.url.replace(/^\/api/, '')) : null;
   let inner: React.ReactNode;
   if (m.deleted) inner = <span style={{ color: 'var(--nf-ink-muted)' }}>این پیام حذف شد.</span>;
   else if (f && f.state !== 'stored') inner = <div className="frow"><span className="fi"><I n={f.state === 'too_big' ? 'alert' : 'doc'} /></span><span className="tx"><b>{f.name ?? 'file'}</b><span>{f.state === 'too_big' ? `بیشتر از ۲۰ مگابایت؛ در CRM ذخیره نشد. ${bbSize(f.size)}` : f.state === 'pending' ? 'در حال دریافت…' : 'دریافت نشد'}</span></span></div>;
-  else if (f && url && (m.kind === 'photo' || m.kind === 'sticker')) inner = m.kind === 'sticker' ? <img src={url} alt="استیکر، به‌صورت عکس" style={{ width: 120, height: 120 }} /> : <><a className="media" href={url} target="_blank" rel="noreferrer" aria-label="عکس، باز کردن"><img src={url} alt="عکس" onError={(e) => { const a = e.currentTarget.parentElement; if (a) a.classList.add('broken'); e.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'nopv', textContent: 'پیش‌نمایش در دسترس نیست؛ برای دانلود بزنید' })); }} /></a>{m.text ? <span className="cap">{m.text}</span> : null}</>;
-  else if (f && url && (m.kind === 'video' || m.kind === 'animation')) inner = <><span className="media vid"><video src={url} controls preload="metadata" />{f.duration != null ? <span className="bdx">{m.kind === 'animation' ? 'GIF' : bbDur(f.duration)}</span> : null}</span>{m.text ? <span className="cap">{m.text}</span> : null}</>;
-  else if (f && url && (m.kind === 'voice' || m.kind === 'audio')) inner = <>{m.status === 'failed' && out ? <VoiceMini src={url} duration={f.duration} /> : <div className="vc"><audio src={url} controls preload="none" /><span className="d">{bbDur(f.duration)}</span></div>}{m.text ? <span className="cap">{m.text}</span> : null}</>;
-  else if (f && url) inner = <><div className="frow"><span className="fi"><I n="doc" /></span><span className="tx"><b>{f.name ?? 'file'}</b><span>{bbSize(f.size)}</span></span><a className="ib" href={url} download aria-label={`دانلود ${f.name ?? ''}`} onClick={(e) => e.stopPropagation()}><I n="dl" /></a></div>{m.text ? <span className="cap">{m.text}</span> : null}</>;
+  else if (f && url && (m.kind === 'photo' || m.kind === 'sticker')) inner = m.kind === 'sticker' ? <img src={url} alt="استیکر، به‌صورت عکس" style={{ width: 120, height: 120 }} /> : <><a className="media" href={url} target="_blank" rel="noreferrer" aria-label="عکس، باز کردن"><img src={url} alt="عکس" onError={(e) => { const a = e.currentTarget.parentElement; if (a) a.classList.add('broken'); e.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'nopv', textContent: 'پیش‌نمایش در دسترس نیست؛ برای دانلود بزنید' })); }} /></a>{m.text ? <span className="cap" dir="auto">{m.text}</span> : null}</>;
+  else if (f && url && (m.kind === 'video' || m.kind === 'animation')) inner = <><span className="media vid"><video src={url} controls preload="metadata" />{f.duration != null ? <span className="bdx">{m.kind === 'animation' ? 'GIF' : bbDur(f.duration)}</span> : null}</span>{m.text ? <span className="cap" dir="auto">{m.text}</span> : null}</>;
+  else if (f && url && (m.kind === 'voice' || m.kind === 'audio')) inner = <><VoiceMini src={url} duration={f.duration} />{m.text ? <span className="cap" dir="auto">{m.text}</span> : null}</>;
+  else if (f && url) inner = <><div className="frow"><span className="fi"><I n="doc" /></span><span className="tx"><b>{f.name ?? 'file'}</b><span>{bbSize(f.size)}</span></span><a className="ib" href={url} download aria-label={`دانلود ${f.name ?? ''}`} onClick={(e) => e.stopPropagation()}><I n="dl" /></a></div>{m.text ? <span className="cap" dir="auto">{m.text}</span> : null}</>;
   else if (m.kind === 'contact' && m.contact) {
     const hideNum = (!!chat.customer?.restricted && !chat.customer?.phone) || (!!m.contact.hidden && !chat.customer?.phone);
     inner = <div className="ctc"><div className="r"><span className="ava c2" aria-hidden="true">{(m.contact.name || '؟')[0]}</span><div><b>{m.contact.name || 'مخاطب'}</b>{hideNum || !m.contact.phone ? null : <Ph phone={m.contact.phone} toast={toast} />}</div></div>
@@ -632,7 +632,7 @@ function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry, onDiscardFai
   else if (m.kind === 'location' && m.location) inner = <a className="media" href={`https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=16/${m.location.lat}/${m.location.lng}`} target="_blank" rel="noreferrer" aria-label="موقعیت، باز کردن روی نقشه">
     <svg className="art" viewBox="0 0 260 170" aria-hidden="true"><rect width="260" height="170" fill="#E8F3EC" /><path d="M0 120 260 70M60 0 120 170M0 40 260 30M180 0 200 170" stroke="#fff" strokeWidth="12" /><path d="M130 52c-14 0-24 10-24 23 0 18 24 40 24 40s24-22 24-40c0-13-10-23-24-23z" fill="#D9483B" /><circle cx="130" cy="75" r="8" fill="#fff" /></svg><span className="bdx">{fd(m.location.lat.toFixed(4))}، {fd(m.location.lng.toFixed(4))}</span></a>;
   else if (m.askContact) inner = <>{m.text}<span className="kbd" aria-hidden="true"><I n="contact" />اشتراک شماره</span><span className="kbn">دکمه‌ای که مشتری در بله می‌بیند</span></>;
-  else inner = <span style={{ whiteSpace: 'pre-wrap' }}>{chat.contactFeature && m.text ? <FaPhones text={m.text} /> : m.text}</span>;
+  else inner = <span style={{ whiteSpace: 'pre-wrap' }} dir="auto">{chat.contactFeature && m.text ? <FaPhones text={m.text} /> : m.text}</span>;
   if (m.inlineButtons?.length && !m.deleted) inner = <>{inner}<div className="bc-ikb sr-ikb">{m.inlineButtons.map((b, i) => b.url ? <a key={i} className="bc-ik sr-ik" href={b.url} target="_blank" rel="noreferrer">{b.text}</a> : <span key={i} className="bc-ik sr-ik">{b.text}</span>)}</div></>;
   const st = out && m.status ? STATUS[m.status] : null;
   const ticksOn = !!useTicksMe().data?.enabled; // t1122: glyph instead of text; basic only (Bale has no delivered/read receipts)
