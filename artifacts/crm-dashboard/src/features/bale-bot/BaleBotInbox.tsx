@@ -14,10 +14,12 @@ import { SignReminderActs, SignReminderBanner, SignReminderSys, signStatusLabel 
 import { emptyHint } from './empty-hint';
 import { bbFetch, BbError, useBaleBotMe, bbListTime, bbTime, bbDay, bbDayKey, bbSize, bbDur, fa, fd, toLatin, PHONE_OK, bbUrl,
   type BbMe, type BbChat, type BbChats, type BbMessage } from './api';
-import { I, Ava, Nm, Cid, Ph, Uname, Unverified, useToast, Steps, Modal, copyText, FaPhones, faPhoneString } from './ui';
+import { I, Ava, Nm, Cid, Ph, Uname, Unverified, useToast, Steps, Modal, copyText, FaPhones, faPhoneString, faDigitsText } from './ui';
 import { handleBaleComposerEnter } from './composer-enter';
 // t1049 «ثبت به‌عنوان مدرک» (flag.bale_doc_tagging_v1, OFF → me.docTagging absent → no request, nothing renders)
 import { DocPanel, DocPanelSheet, DocStrip, DocTagSheet, DocTagUnder, jumpToMessage, useDocTags } from './DocTagging';
+import { sameRoleName, FailedOutbox, VoiceMini, deliverOutbox, discardFailedStored, failLine, useHiddenStored } from './FailedOutbox';
+import { newClientKey, useOutbox, type OutboxItem } from './send-outbox';
 import { bbChatAfterCursor, hasBbChatPending, mergeBbChatAfter, mergeBbChatChanged, replaceBbChatMessage } from './merge-bb-chat-after';
 import { markBbChatReadLocal, markBbChatUnreadLocal, syncMeUnreadFromList } from './mark-bb-chat-read';
 import { inboxPath, mergeStickyChats, readInboxPrefs, stickyBag, writeInboxPrefs, type InboxFilter, type InboxPrefs } from './inbox-prefs';
@@ -342,7 +344,7 @@ function ListPane({ platform = '', setPlatform, me, data, loading, sel, filter, 
         if (c.notices.some((n) => n.kind === 'mgr_wrote')) tags.push(<span key="mg" className="chip g"><I n="bell" />پیام مدیر</span>);
         const pvKind = c.lastPreview && PREV_IC[c.lastPreview] ? c.lastPreview : null;
         const showCid = !!c.customer && !c.pendingTypedPhone;
-        const pvBody = c.listTag ? c.listTag : <>{c.lastByManager ? 'مدیر: ' : c.lastOut ? 'شما: ' : ''}{pvKind ? <I n={PREV_IC[pvKind]} /> : null}{c.customerBot?.handoff && !c.customerBot.handoff.claimedBy ? 'واگذاری از پاسخ خودکار' : c.customerBot?.filing ? (c.customerBot.filing.stepLine.replace(/\d+/g, (d: string) => fa(d))) : (me.contactFeature && c.lastPreview && !pvKind ? faPhoneString(c.lastPreview) : faChatPreview(c.lastPreview))}</>;
+        const pvBody = c.listTag ? c.listTag : <>{c.lastByManager ? 'مدیر: ' : c.lastOut ? 'شما: ' : ''}{pvKind ? <I n={PREV_IC[pvKind]} /> : null}{c.customerBot?.handoff && !c.customerBot.handoff.claimedBy ? 'واگذاری از پاسخ خودکار' : c.customerBot?.filing ? (faDigitsText(c.customerBot.filing.stepLine)) : (me.contactFeature && c.lastPreview && !pvKind ? faPhoneString(c.lastPreview) : faChatPreview(c.lastPreview))}</>;
         const tk = tickFor(c);
         const pvShown = tk ? <><span className="bbx bbx-inl"><Tick st={tickOf(tk.status)} /></span>{tk.status === 'failed' ? <span className="bbx-failtx">ارسال ناموفق، </span> : null}{pvBody}</> : pvBody;
         const isSel = sel != null && (c.id === sel || !!c.bots?.some((x) => x.id === sel));
@@ -516,6 +518,15 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
   const thRef = useRef<HTMLDivElement>(null);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   const lastId = messages[messages.length - 1]?.id;
+  // t1169: local failed items and stored rows that turn «ارسال نشد» (with «ارسال دوباره» / «حذف») are appended below the last id → keep them in view
+  const obItems = useOutbox(chat.id, me.name); const obN = obItems.length; const obSig = obItems.map((x) => x.state).join(',');
+  const failedN = messages.filter((m) => m.status === 'failed').length;
+  useEffect(() => {
+    if (!obN && !failedN) return;
+    const toEnd = () => { const t2 = thRef.current?.parentElement; if (t2 && t2.scrollHeight > t2.clientHeight + 1) t2.scrollTop = t2.scrollHeight; };
+    const raf = requestAnimationFrame(toEnd); const h1 = window.setTimeout(toEnd, 250); const h2 = window.setTimeout(toEnd, 900);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(h1); window.clearTimeout(h2); };
+  }, [obN, obSig, failedN, chat.id]);
   useEffect(() => { const el = thRef.current; const th = el?.parentElement; if (th && th.scrollHeight > th.clientHeight + 1) th.scrollTop = th.scrollHeight; else if (el && window.innerWidth < 1024) el.scrollIntoView({ block: 'end' }); }, [lastId, chat.id]);
   useEffect(() => { setMenu(null); setReply(null); setEdit(null); }, [chat.id]);
   useEffect(() => { if (!bwc) return; const th = thRef.current?.parentElement; if (th && th.scrollHeight > th.clientHeight + 1) th.scrollTop = th.scrollHeight; }, [!!bwc, chat.id]); // «فضای کار بله»: system chips arrive with the context
@@ -536,6 +547,7 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
       });
     } catch (e) { err(e); } finally { setLoadingOlder(false); }
   };
+  const hiddenStored = useHiddenStored(); // t1169 r2
   const items: React.ReactNode[] = [];
   if (hasMore) items.push(<button key="older" className="btn gh sm" type="button" disabled={loadingOlder} onClick={() => void loadOlder()} style={{ alignSelf: 'center', margin: '8px auto' }}>{loadingOlder ? '…' : 'پیام‌های قبلی'}</button>);
   let day = '';
@@ -545,13 +557,15 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
   let bwInv = (bwc?.invites ?? []).find((x) => x.line) ?? null;
   const bwInvChip = (iv: NonNullable<typeof bwInv>) => <div key={`bwi${iv.id}`} className="sys ok bws-sys" role="status"><I n="bale" /><span>{iv.line}</span></div>;
   for (const m of messages) {
+    if (hiddenStored.has(m.id)) continue; // t1169 r2: «حذف» waiting in its «برگرداندن» window
     if (bwInv && m.at > bwInv.at) { items.push(bwInvChip(bwInv)); bwInv = null; }
     const dk = bbDayKey(m.at); if (dk !== day) { day = dk; items.push(<div key={`d${m.id}`} className="day">{bbDay(m.at)}</div>); src = ''; }
     if (multiBot && m.src && m.src !== src) { src = m.src; items.push(<div key={`s${m.id}`} className="bsrc" role="note" data-testid="bb-src"><I n="bot" /><span>{m.src}</span></div>); }
     if (m.dir === 'in' && m.kind === 'text' && m.text?.trim() === '/start') { items.push(<div key={m.id} className="sys" role="status"><I n="bale" /><span>{chat.name} گفتگو را شروع کرد</span></div>); continue; }
     items.push(<Bubble key={m.id} m={m} chat={chat} me={me} reply={m.replyTo ? byId.get(m.replyTo) : undefined} sel={menu === m.id} toast={toast} onClick={() => setMenu(menu === m.id ? null : m.id)}
       under={dt ? <DocTagUnder m={m} dt={dt} onOpen={(x) => { setMenu(null); setTagMsg(x); }} /> : null}
-      onRetry={async () => { try { await bbFetch(`/bale-bot/messages/${m.id}/retry`, { body: {} }); refresh(); } catch (e) { err(e); } }} />);
+      onRetry={async () => { try { await bbFetch(`/bale-bot/messages/${m.id}/retry`, { body: {} }); refresh(); } catch (e) { err(e); } }}
+      onDiscardFailed={async () => { try { await discardFailedStored(qc, chat.id, m.id); } catch (e) { err(e); } }} />);
     if (bwPlans.has(m.id)) items.push(<div key={`bwp${m.id}`} className="sys ok bws-sys" role="status" data-testid="bws-sys-plans"><I n="check" /><span>طرح‌های توضیح‌داده‌شده: {bwPlans.get(m.id)!.join('، ')}</span></div>);
     if (m.kind === 'contact' && m.contact?.own && chat.customer && chat.linkMethod === 'contact') items.push(<div key={`l${m.id}`} className="sys ok" role="status"><I n="check" /><span>وصل شد به پرونده‌ی {chat.customer.name}<Cid id={chat.customer.id} toast={toast} /></span></div>);
     if (m.kind === 'contact' && m.contact?.own && chat.customer && chat.linkMethod === 'contact_other') items.push(<div key={`l${m.id}`} className="sys ok lko" role="status"><span className="chip s"><I n="link" />وصل شد به پرونده‌ی کارشناس دیگر</span><span>{chat.customer.name} <Cid id={chat.customer.id} toast={toast} />؛ مسئول پرونده: {chat.customer.expert}</span></div>);
@@ -591,25 +605,25 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
     {chat.contactFeature && wiz && chat.canManualEnter ? <ManualWiz chat={chat} toast={toast} err={err} refresh={refresh} close={() => setWiz(false)} /> : null}
     {dt ? <div className={`bb-extra${extraOpen ? ' open' : ''}`}><DocStrip dt={dt} onOpen={() => setDocSheet(true)} /></div> : null}
     {chat.notices.map((n) => <div key={n.id} className="ntc" role="status"><I n="bell" /><span>{noticeText(n.kind, n.actor, n.at, chat)}</span><button className="btn lk sm" type="button" onClick={() => seen(n.id)}>باشه</button></div>)}
-    <div className="th" role="log" aria-label="پیام‌ها">{items}<CustomerBotBits chat={chat} toast={toast} where="thread" /><div ref={thRef} /></div>
+    <div className="th" role="log" aria-label="پیام‌ها">{items}<FailedOutbox chat={chat} me={me} canWrite={chat.canWrite} /><CustomerBotBits chat={chat} toast={toast} where="thread" /><div ref={thRef} /></div>
     <Composer me={me} chat={chat} reply={reply} edit={edit} clear={() => { setReply(null); setEdit(null); }} toast={toast} err={err} refresh={refresh} />
     {dt && tagMsg ? <DocTagSheet m={tagMsg} chat={chat} dt={dt} toast={toast} onClose={() => setTagMsg(null)} /> : null}
     {dt && docSheet ? <DocPanelSheet dt={dt} onClose={() => setDocSheet(false)} onJump={jumpToMessage} chatId={chat.id} /> : null}
   </section>;
 }
 
-function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry, under }: { m: BbMessage; chat: BbChat; me: BbMe; reply?: BbMessage; sel: boolean; toast: (t: string) => void; onClick: () => void; onRetry: () => void; under?: React.ReactNode }) {
+function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry, onDiscardFailed, under }: { m: BbMessage; chat: BbChat; me: BbMe; reply?: BbMessage; sel: boolean; toast: (t: string) => void; onClick: () => void; onRetry: () => void; onDiscardFailed?: () => void; under?: React.ReactNode }) {
   const out = m.dir === 'out';
   const mg = out && !!m.author && m.author !== me.name && me.view === 'own';
-  const au = out && m.author && (me.view === 'all' || mg) ? m.author : null;
+  const au = out && m.author && (me.view === 'all' || mg) ? sameRoleName(m.author) : null;
   const f = m.file; const url = f?.url ? bbUrl(f.url.replace(/^\/api/, '')) : null;
   let inner: React.ReactNode;
   if (m.deleted) inner = <span style={{ color: 'var(--nf-ink-muted)' }}>این پیام حذف شد.</span>;
   else if (f && f.state !== 'stored') inner = <div className="frow"><span className="fi"><I n={f.state === 'too_big' ? 'alert' : 'doc'} /></span><span className="tx"><b>{f.name ?? 'file'}</b><span>{f.state === 'too_big' ? `بیشتر از ۲۰ مگابایت؛ در CRM ذخیره نشد. ${bbSize(f.size)}` : f.state === 'pending' ? 'در حال دریافت…' : 'دریافت نشد'}</span></span></div>;
-  else if (f && url && (m.kind === 'photo' || m.kind === 'sticker')) inner = m.kind === 'sticker' ? <img src={url} alt="استیکر، به‌صورت عکس" style={{ width: 120, height: 120 }} /> : <><a className="media" href={url} target="_blank" rel="noreferrer" aria-label="عکس، باز کردن"><img src={url} alt="عکس" onError={(e) => { const a = e.currentTarget.parentElement; if (a) a.classList.add('broken'); e.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'nopv', textContent: 'پیش‌نمایش در دسترس نیست؛ برای دانلود بزنید' })); }} /></a>{m.text ? <span className="cap">{m.text}</span> : null}</>;
-  else if (f && url && (m.kind === 'video' || m.kind === 'animation')) inner = <><span className="media vid"><video src={url} controls preload="metadata" />{f.duration != null ? <span className="bdx">{m.kind === 'animation' ? 'GIF' : bbDur(f.duration)}</span> : null}</span>{m.text ? <span className="cap">{m.text}</span> : null}</>;
-  else if (f && url && (m.kind === 'voice' || m.kind === 'audio')) inner = <><div className="vc"><audio src={url} controls preload="none" /><span className="d">{bbDur(f.duration)}</span></div>{m.text ? <span className="cap">{m.text}</span> : null}</>;
-  else if (f && url) inner = <><div className="frow"><span className="fi"><I n="doc" /></span><span className="tx"><b>{f.name ?? 'file'}</b><span>{bbSize(f.size)}</span></span><a className="ib" href={url} download aria-label={`دانلود ${f.name ?? ''}`} onClick={(e) => e.stopPropagation()}><I n="dl" /></a></div>{m.text ? <span className="cap">{m.text}</span> : null}</>;
+  else if (f && url && (m.kind === 'photo' || m.kind === 'sticker')) inner = m.kind === 'sticker' ? <img src={url} alt="استیکر، به‌صورت عکس" style={{ width: 120, height: 120 }} /> : <><a className="media" href={url} target="_blank" rel="noreferrer" aria-label="عکس، باز کردن"><img src={url} alt="عکس" onError={(e) => { const a = e.currentTarget.parentElement; if (a) a.classList.add('broken'); e.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'nopv', textContent: 'پیش‌نمایش در دسترس نیست؛ برای دانلود بزنید' })); }} /></a>{m.text ? <span className="cap" dir="auto">{m.text}</span> : null}</>;
+  else if (f && url && (m.kind === 'video' || m.kind === 'animation')) inner = <><span className="media vid"><video src={url} controls preload="metadata" />{f.duration != null ? <span className="bdx">{m.kind === 'animation' ? 'GIF' : bbDur(f.duration)}</span> : null}</span>{m.text ? <span className="cap" dir="auto">{m.text}</span> : null}</>;
+  else if (f && url && (m.kind === 'voice' || m.kind === 'audio')) inner = <><VoiceMini src={url} duration={f.duration} />{m.text ? <span className="cap" dir="auto">{m.text}</span> : null}</>;
+  else if (f && url) inner = <><div className="frow"><span className="fi"><I n="doc" /></span><span className="tx"><b>{f.name ?? 'file'}</b><span>{bbSize(f.size)}</span></span><a className="ib" href={url} download aria-label={`دانلود ${f.name ?? ''}`} onClick={(e) => e.stopPropagation()}><I n="dl" /></a></div>{m.text ? <span className="cap" dir="auto">{m.text}</span> : null}</>;
   else if (m.kind === 'contact' && m.contact) {
     const hideNum = (!!chat.customer?.restricted && !chat.customer?.phone) || (!!m.contact.hidden && !chat.customer?.phone);
     inner = <div className="ctc"><div className="r"><span className="ava c2" aria-hidden="true">{(m.contact.name || '؟')[0]}</span><div><b>{m.contact.name || 'مخاطب'}</b>{hideNum || !m.contact.phone ? null : <Ph phone={m.contact.phone} toast={toast} />}</div></div>
@@ -618,7 +632,7 @@ function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry, under }: { m
   else if (m.kind === 'location' && m.location) inner = <a className="media" href={`https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=16/${m.location.lat}/${m.location.lng}`} target="_blank" rel="noreferrer" aria-label="موقعیت، باز کردن روی نقشه">
     <svg className="art" viewBox="0 0 260 170" aria-hidden="true"><rect width="260" height="170" fill="#E8F3EC" /><path d="M0 120 260 70M60 0 120 170M0 40 260 30M180 0 200 170" stroke="#fff" strokeWidth="12" /><path d="M130 52c-14 0-24 10-24 23 0 18 24 40 24 40s24-22 24-40c0-13-10-23-24-23z" fill="#D9483B" /><circle cx="130" cy="75" r="8" fill="#fff" /></svg><span className="bdx">{fd(m.location.lat.toFixed(4))}، {fd(m.location.lng.toFixed(4))}</span></a>;
   else if (m.askContact) inner = <>{m.text}<span className="kbd" aria-hidden="true"><I n="contact" />اشتراک شماره</span><span className="kbn">دکمه‌ای که مشتری در بله می‌بیند</span></>;
-  else inner = <span style={{ whiteSpace: 'pre-wrap' }}>{chat.contactFeature && m.text ? <FaPhones text={m.text} /> : m.text}</span>;
+  else inner = <span style={{ whiteSpace: 'pre-wrap' }} dir="auto">{chat.contactFeature && m.text ? <FaPhones text={m.text} /> : m.text}</span>;
   if (m.inlineButtons?.length && !m.deleted) inner = <>{inner}<div className="bc-ikb sr-ikb">{m.inlineButtons.map((b, i) => b.url ? <a key={i} className="bc-ik sr-ik" href={b.url} target="_blank" rel="noreferrer">{b.text}</a> : <span key={i} className="bc-ik sr-ik">{b.text}</span>)}</div></>;
   const st = out && m.status ? STATUS[m.status] : null;
   const ticksOn = !!useTicksMe().data?.enabled; // t1122: glyph instead of text; basic only (Bale has no delivered/read receipts)
@@ -630,10 +644,12 @@ function Bubble({ m, chat, me, reply, sel, toast, onClick, onRetry, under }: { m
     {under}
     <div className="meta"><span>{bbTime(m.at)}</span>{m.editedAt ? <em className="ed">ویرایش شده</em> : null}
       {m.auto ? <span className="chip mut" data-testid="bb-auto">خودکار</span> : null}
-      {st && ticksOn ? <span className={`bbx bbx-inl st-tk ${m.status}`} data-testid="bb-tick"><Tick st={tickOf(m.status === 'wait' ? 'sending' : m.status)} tm={bbTime(m.at)} />{m.status === 'failed' ? <span className="bbx-failtx">ناموفق</span> : null}</span>
+      {m.status === 'failed' && out ? <span className="st failed t1169-why" data-testid="bb-fail-line"><I n="alert" />{failLine(m.failReason)}</span> /* t1169 r2: one line */
+        : st && ticksOn ? <span className={`bbx bbx-inl st-tk ${m.status}`} data-testid="bb-tick"><Tick st={tickOf(m.status === 'wait' ? 'sending' : m.status)} tm={bbTime(m.at)} /></span>
         : st ? <span className={`st ${m.status}`}><I n={st[0]} />{st[1]}</span> : null}
-      {m.status === 'failed' && m.failReason ? <span className="st failed">{m.failReason}</span> : null}
-      {m.status === 'failed' && m.retryable && chat.canWrite ? <button className="btn lk sm rty" type="button" onClick={onRetry} data-testid="bb-retry"><I n="refresh" />تلاش دوباره</button> : null}</div>
+      {/* t1169: every stored failed outgoing message gets «ارسال دوباره» (same row, expert-initiated) + «حذف»; was only when retryable, labelled «تلاش دوباره». */}
+      </div>
+      {m.status === 'failed' && !m.deleted && out && chat.canWrite && !m.campaign ? <div className="t1169-acts"><button className="btn t1169-retry" type="button" onClick={onRetry} data-testid="bb-retry"><I n="refresh" />ارسال دوباره</button>{onDiscardFailed ? <button className="btn t1169-del" type="button" onClick={onDiscardFailed} data-testid="bb-retry-delete"><I n="trash" />حذف</button> : null}</div> : null}
   </div>;
 }
 
@@ -648,6 +664,7 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
   const sendingRef = useRef(false);
   const [rec, setRec] = useState<{ r: MediaRecorder; start: number; chunks: Blob[] } | null>(null);
   const [recS, setRecS] = useState(0); const [recB, setRecB] = useState(0);
+  const recDurRef = useRef<number | null>(null); // t1169: length of the last recording
   const pick = useRef<HTMLInputElement>(null); const kindRef = useRef('document');
   const taRef = useRef<HTMLTextAreaElement>(null);
   const bw = useBw();
@@ -701,25 +718,30 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
     if (!edit) { setText(''); setFile(null); clear(); }
     try {
       if (!edit) markBbChatReadLocal(qc, chat.id);
-      if (edit) {
+      if (!edit) {
+        /* t1169: a new text / voice / file goes through the local outbox with a client key. If the request gets no answer
+           (internet dropped) the item stays in the thread as «ارسال نشد» with «ارسال دوباره» / «حذف»; the voice blob is kept in IndexedDB. */
+        const fk = sentFile?.kind ?? 'text';
+        const item: OutboxItem = { key: newClientKey(), chatId: chat.id, who: me.name,
+          kind: (sentFile ? (['voice', 'photo', 'video', 'audio'].includes(fk) ? fk : 'document') : 'text') as OutboxItem['kind'],
+          text: sentText, replyTo: sentFile ? null : (reply?.id ?? null), fileKind: sentFile?.kind ?? null, fileName: sentFile?.f.name ?? null,
+          mime: sentFile?.f.type ?? null, blob: sentFile?.f ?? null, duration: sentFile?.kind === 'voice' ? recDurRef.current : null,
+          at: new Date().toISOString(), state: 'sending', reason: null };
+        recDurRef.current = null;
+        const ok = await deliverOutbox(item, qc);
+        if (!ok) toast('پیام ارسال نشد؛ در گفتگو ماند. با «ارسال دوباره» همان پیام فرستاده می‌شود.');
+      } else {
         const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/messages/${edit.id}/edit`, { body: { text: sentText } });
         // t1167: show the edited text at once. The thread poll only asks for ids after the last one, so without this the old
         // text stayed on screen until a page reload.
         qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) =>
           replaceBbChatMessage(old, r?.message ?? { ...edit, text: sentText, editedAt: new Date().toISOString() }));
         toast('پیام ویرایش شد'); setText((cur) => (cur === sentText ? '' : cur)); keepOnEditEnd.current = true; clear(); }
-      else if (sentFile) {
-        const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/chats/${chat.id}/files`, { raw: sentFile!.f, headers: { 'Content-Type': sentFile!.f.type || 'application/octet-stream', 'x-kind': sentFile!.kind, 'x-file-name': encodeURIComponent(sentFile!.f.name), 'x-caption': encodeURIComponent(sentText) } });
-        if (r?.message) qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) => old ? { ...old, messages: [...old.messages, r.message] } : old);
-      } else {
-        const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/chats/${chat.id}/messages`, { body: { text: sentText, replyTo: reply?.id ?? null } });
-        if (r?.message) qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) => old ? { ...old, messages: [...old.messages, r.message] } : old);
-      }
       void qc.invalidateQueries({ queryKey: ['bb-chats'] });
       void qc.invalidateQueries({ queryKey: ['bale-bot-me'] });
     } catch (e) {
-      if (!edit) { setText((cur) => (cur ? cur : sentText)); setFile((cur) => cur ?? sentFile); }
-      err(e);
+      err(e); // t1169: only the edit path throws here; a failed new send stays in the thread (outbox)
+
     } finally { sendingRef.current = false; setBusy(false); }
   };
   const startRec = async () => {
@@ -732,6 +754,7 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
   };
   const stopRec = (keep: boolean) => {
     if (!rec) return; const { r, chunks } = rec;
+    recDurRef.current = Math.max(1, Math.round((Date.now() - rec.start) / 1000));
     r.onstop = () => { r.stream.getTracks().forEach((t) => t.stop()); if (!keep) return; const type = r.mimeType || 'audio/webm'; const ext = /ogg/.test(type) ? 'ogg' : 'webm';
       setFile({ f: new File(chunks, `voice.${ext}`, { type }), kind: 'voice' }); };
     r.stop(); setRec(null); setRecS(0); setRecB(0);
