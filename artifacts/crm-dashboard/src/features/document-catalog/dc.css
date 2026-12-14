@@ -97,3 +97,7 @@
 .dc-gate .dc-gate-link{min-height:44px;height:44px;border:1px solid #b42318;background:#fff;color:#7a1d14;padding:0 16px;border-radius:10px}
 .dc-retform .dc-retok{background:#0B1450;color:#fff;border:1px solid #0B1450;font-weight:700}
 .dc-retform .dc-retok:disabled{background:#c7ccdb;border-color:#c7ccdb;color:#fff;cursor:not-allowed}
+/* t1113 r3 — blocked state: primary «رفتن به مدارک پرونده» + (admins) a quiet text link «ویرایش مدارک طرح» */
+.dc-gate .dc-gate-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
+.dc-gate .dc-gate-edit{font-size:12.5px;color:inherit;opacity:.8;text-decoration:underline;text-underline-offset:3px;min-height:44px;display:inline-flex;align-items:center;padding:0 4px}
+.dc-gate .dc-gate-edit:hover,.dc-gate .dc-gate-edit:focus-visible{opacity:1}

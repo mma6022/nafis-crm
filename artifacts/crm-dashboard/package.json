@@ -8,6 +8,7 @@
     "build": "vite build --config vite.config.ts && node scripts/dashboard-no-landline-fixture.mjs",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:t1113-plan-docs-map": "node --experimental-strip-types scripts/plan-docs-map-fixture.mjs",
     "test:releases-model": "node --experimental-strip-types scripts/releases-model-fixture.mjs",
     "test:t1069-dark-theme": "node --experimental-strip-types scripts/t1069-dark-theme-fixture.mjs",
     "gen:dark-theme": "node scripts/gen-dark-theme.mjs",
@@ -58,7 +59,9 @@
     "test:t1032-portal-font": "node --experimental-strip-types scripts/t1032-portal-font-fixture.mjs",
     "test:t1036-contact-sync-eta": "node --experimental-strip-types scripts/t1036-contact-sync-eta-fixture.mjs",
     "test:t1038-no-dnd": "node --experimental-strip-types scripts/t1038-no-dnd-fixture.mjs",
-    "test:t1115-contract-fields": "node --experimental-strip-types scripts/t1115-contract-fields-fixture.mjs"
+    "test:t1115-contract-fields": "node --experimental-strip-types scripts/t1115-contract-fields-fixture.mjs",
+    "test:t1113-r2-ui": "node --experimental-strip-types scripts/t1113-r2-ui-fixture.mjs",
+    "test:t1113-r3-ui": "node --experimental-strip-types scripts/t1113-r3-ui-fixture.mjs"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",

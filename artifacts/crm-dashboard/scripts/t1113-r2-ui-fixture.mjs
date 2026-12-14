@@ -1,0 +1,22 @@
+// t1113 r2: popup cannot be dismissed except by «متوجه شدم»; modal-open signal; amount separator; document display names. Static checks on the sources.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const r = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+const host = r('../src/features/news-popup/NewsPopupHost.tsx');
+assert.ok(!/Escape/.test(host.replace(/\/\*[\s\S]*?\*\//g, '')), 'no Escape handler in the popup');
+assert.ok(!/onMouseDown|onClick=\{\(e\)[^}]*overlay|onPointerDown/.test(host), 'no backdrop click handler');
+assert.equal((host.match(/onClick=/g) || []).length, 1, 'the only click handler is «متوجه شدم»');
+assert.ok(/data-testid="button-news-ack"/.test(host));
+const sig = r('../src/lib/modal-open-signal.ts');
+assert.ok(sig.includes("classList.toggle('modal-open'") && sig.includes("setAttribute('data-modal-open'"));
+const dockCss = r('../src/lib/modal-open-dock.css');
+assert.ok(dockCss.includes('body.modal-open .xd-wrap') && dockCss.includes('html[data-modal-open] .xd-wrap'));
+const { faAmount } = await import('../src/lib/fa-amount.ts');
+assert.equal(faAmount('300000000'), '۳۰۰\u066C۰۰۰\u066C۰۰۰');
+assert.ok(!faAmount('300000000').includes(','));
+assert.equal(faAmount('500000'), '۵۰۰\u066C۰۰۰');
+assert.equal(faAmount(''), '');
+const { docDisplayName } = await import('../src/lib/doc-display-name.ts');
+assert.equal(docDisplayName('شناسنامه - صفحه اول'), 'شناسنامه، صفحه‌ی اول');
+assert.equal(docDisplayName('روی کارت ملی'), 'روی کارت ملی');
+console.log('t1113 r2 ui fixture: ok');

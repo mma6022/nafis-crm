@@ -27,6 +27,12 @@ import { EmptyState, Modal } from '@/components/DataTools';
 import { CHECK_KIND_LABEL, encodeSide, NO_REQUIREMENTS, requirementsText, sideRequirements, type SideRequirements } from '@/lib/plan-requirements';
 import { BalePlanFileBadge, BalePlanFileBox } from '@/features/bale/BalePlanFilePanel';
 import { PlanDocsBox } from '@/features/document-catalog/PlanDocsBox'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
+import { PlanDocsReadOnly } from '@/features/document-catalog/PlanDocsStep'; // t1113 r3: expert read-only view
+import { PlanDocsStep } from '@/features/document-catalog/PlanDocsStep'; // t1113: wizard «مدارک» step reads «تعریف مدارک»
+import { useDcMe, type DcType, type PlanReq } from '@/features/document-catalog/api';
+import { docDisplayName, LOAN_TYPE_FA } from '@/lib/doc-display-name';
+import { faText, faTomanAmount } from '@/lib/fa-amount';
+import { emptySel, legacyToSelection, selectionFromItems, selectionToItems, selectionToLegacy, type PlanSel } from '@/features/document-catalog/plan-docs-map';
 import { BwsPlanTermsBox } from '@/features/bale-workspace/PlanTermsBox'; // «فضای کار بله» و (flag.bale_workspace_v1; nothing while OFF)
 import { PlanRateAlerts, PlanRateFacts, planRateKeys } from '@/features/plan-rates/PlanRatePanel';
 import { faPercent, processModeLabel } from '@/lib/plan-list-format';
@@ -117,7 +123,7 @@ function parseLegacyInstallments(value: string | null | undefined): InstallmentO
 
 function labelsFor(values: string[], options: ConsultOption[]) {
   const labels = new Map(options.map((option) => [option.value, option.labelFa]));
-  return values.map((value) => labels.get(value) ?? value);
+  return values.map((value) => faText(labels.get(value) ?? value)); // t1113 r3: Persian digits on display
 }
 
 function ChipChoices<T extends string | number>({
@@ -173,7 +179,7 @@ function DictionaryChips({
   testId?: string;
 }) {
   return <ChipChoices
-    values={options.map((option) => ({ value: option.value, label: option.labelFa }))}
+    values={options.map((option) => ({ value: option.value, label: faText(option.labelFa) }))}
     selected={selected}
     onChange={onChange}
     testId={testId}
@@ -242,7 +248,7 @@ export default function LoanPlans() {
       <div className="plan-list">
         {plans.length ? plans.map((plan) => { const active = (plan as PlanWithStatus).active !== false; return <div className={`plan-card ${selectedId === plan.id ? 'selected' : ''}`} key={plan.id} onClick={() => setSelectedId(plan.id)} data-testid={`card-loan-plan-${plan.id}`}>
           <div className="plan-card-head"><div><h3>{plan.name}</h3><p>{plan.bankName || 'بانک مشخص نشده'}{plan.platformName ? ` · ${plan.platformName}` : ''}</p></div><span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}><BalePlanFileBadge planId={plan.id} /><span className={`inline-badge ${active ? 'active' : 'inactive'}`}>{active ? 'فعال' : 'غیرفعال'}</span></span></div>
-          <div className="plan-facts"><div className="plan-fact">سقف تسهیلات<strong>{plan.principalAmount ? `${plan.principalAmount} تومان` : '—'}</strong></div><div className="plan-fact">سود سالانه<strong>{faPercent(plan.annualInterest)}</strong></div><div className="plan-fact">اقساط<strong>{plan.installmentTerms?.map((term) => term.installments).join('، ') || plan.installments || '—'}</strong></div></div>
+          <div className="plan-facts"><div className="plan-fact">سقف تسهیلات<strong>{plan.principalAmount ? faTomanAmount(plan.principalAmount) : '—'}</strong></div><div className="plan-fact">سود سالانه<strong>{faPercent(plan.annualInterest)}</strong></div><div className="plan-fact">اقساط<strong>{plan.installmentTerms?.map((term) => term.installments).join('، ') || plan.installments || '—'}</strong></div></div>
         </div>; }) : <div className="panel"><EmptyState title="طرحی در این فیلتر نیست" description="یک طرح تازه ایجاد کنید یا فیلتر را روی همه طرح‌ها بگذارید." /></div>}
       </div>
       <PlanDetail plan={selected} loading={Boolean(selectedId) && detail.isLoading} onEdit={() => selected && setEditing(selected)} />
@@ -262,7 +268,7 @@ function PlanDetail({ plan, loading, onEdit }: { plan: LoanPlan | null; loading:
   const documentOptions = optionsFor(options, 'required_document');
   return <div className="panel">
     <div className="panel-head"><div><div className="eyebrow">جزئیات طرح</div><h3>{plan.name}</h3><p>{plan.bankName || 'بانک مشخص نشده'} · آخرین ثبت {formatDate(plan.createdAt)}</p></div><button className="table-action" onClick={onEdit}><Edit3 size={13} />ویرایش</button></div>
-     <div className="plan-facts"><div className="plan-fact">نوع طرح <LockBadge>فقط کارکنان</LockBadge><strong>{optionsFor(options, 'loan_type').find((item) => item.value === plan.loanType)?.labelFa || plan.loanType || '—'}</strong></div><div className="plan-fact">روش اجرا<strong data-testid="text-plan-process-mode">{processModeLabel(plan.processMode, optionsFor(options, 'process_mode').find((item) => item.value === plan.processMode)?.labelFa)}</strong></div><div className="plan-fact">هزینه ثابت تشکیل پرونده<strong>{BigInt(plan.filingFeeToman).toLocaleString('fa-IR')} تومان</strong></div><div className="plan-fact">زمان انجام<strong>{GRANT_TIMES.find((item) => item.value === plan.grantDays)?.label || plan.grantDays || '—'}</strong></div><div className="plan-fact">قالب قرارداد<strong>{templatesReq.data?.find((template) => template.id === plan.contractTemplateId)?.name || '—'}</strong></div></div>
+     <div className="plan-facts"><div className="plan-fact">نوع طرح <LockBadge>فقط کارکنان</LockBadge><strong>{optionsFor(options, 'loan_type').find((item) => item.value === plan.loanType)?.labelFa || LOAN_TYPE_FA[plan.loanType ?? ''] || plan.loanType || '—'}</strong></div><div className="plan-fact">روش اجرا<strong data-testid="text-plan-process-mode">{processModeLabel(plan.processMode, optionsFor(options, 'process_mode').find((item) => item.value === plan.processMode)?.labelFa)}</strong></div><div className="plan-fact">هزینه ثابت تشکیل پرونده<strong>{BigInt(plan.filingFeeToman).toLocaleString('fa-IR')} تومان</strong></div><div className="plan-fact">زمان انجام<strong>{GRANT_TIMES.find((item) => item.value === plan.grantDays)?.label || plan.grantDays || '—'}</strong></div><div className="plan-fact">قالب قرارداد<strong>{templatesReq.data?.find((template) => template.id === plan.contractTemplateId)?.name || '—'}</strong></div></div>
      {plan.loanType === 'goods' ? <section className="plan-detail-section"><h4>اطلاعات خرید کالا</h4><div className="plan-facts"><div className="plan-fact">شرکت پلتفرم<strong>{plan.platformCompanyName || '—'}</strong></div><div className="plan-fact">فروشگاه خریدار<strong>{plan.goodsStoreName || '—'}</strong></div><div className="plan-fact">حق‌العمل<strong>{faPercent(plan.commissionPercent)}</strong></div><div className="plan-fact">هزینه عملیات<strong>{faPercent(plan.operationCostsPercent)}</strong></div><div className="plan-fact">تخفیف اعطایی<strong>{faPercent(plan.grantedDiscountPercent)}</strong></div><div className="plan-fact">حق‌العمل خرید<strong>{faPercent(plan.purchaseCommissionPercent)}</strong></div><div className="plan-fact">حق‌العمل فروش<strong>{faPercent(plan.salesCommissionPercent)}</strong></div><div className="plan-fact">کارمزد اخذ وام<strong>{faPercent(plan.loanAcquisitionFeePercent)}</strong></div><div className="plan-fact">وجه التزام<strong>{plan.penaltyValue == null ? '—' : `${plan.penaltyValue.toLocaleString('fa-IR')}${plan.penaltyMode === 'percent' ? '٪' : ' تومان'}`}</strong></div><div className="plan-fact">مدت قرارداد<strong>{plan.contractDurationDays == null ? '—' : `${plan.contractDurationDays} روز`}</strong></div></div></section> : null}
     <PlanRateFacts planId={plan.id} />
     {plan.installmentTerms?.length ? <section className="plan-detail-section"><h4>اقساط و درصدها</h4><div className="installment-terms-display">{plan.installmentTerms.map((term) => <div className="term-display-card" key={term.installments}><strong>{term.installments} قسط</strong><span>پیش‌پرداخت: {faPercent(term.prepaymentPercent)}</span><span>کسر از مشتری: {faPercent(term.deductionPercent)}</span><span>واریزی مشتری: {faPercent(term.depositPercent)}</span></div>)}</div></section> : null}
@@ -279,7 +285,7 @@ function PlanDetail({ plan, loading, onEdit }: { plan: LoanPlan | null; loading:
         return <div className="condition-item" key={condition.id}>
           <strong>مسیر {faDigits(index + 1)}</strong>
           <ul>
-             {condition.maxPrincipal ? <li>سقف مبلغ: {condition.maxPrincipal} تومان</li> : null}
+             {condition.maxPrincipal ? <li>سقف مبلغ: {faTomanAmount(condition.maxPrincipal)}</li> : null}
             {condition.installmentOptions?.length ? <li>اقساط مجاز: {condition.installmentOptions.join('، ')}</li> : null}
             {invalidRouteOptions(condition.installmentOptions, plan.installmentTerms).length ? <li className="condition-warning" data-testid={`warning-condition-options-${condition.id}`}>⚠ اقساط {monthsText(invalidRouteOptions(condition.installmentOptions, plan.installmentTerms))} در اقساط این طرح نیست و نادیده گرفته می‌شود؛ پیش از ذخیره‌ی دوباره‌ی طرح اصلاحش کنید.</li> : null}
             {customerRanks.length ? <li>رتبه مشتری: <GradeChipList values={customerRanks} testId={`text-condition-customer-ranks-${condition.id}`} /></li> : null}
@@ -370,6 +376,31 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
   const [form, setForm] = useState<BaseForm>(blankForm);
   const [terms, setTerms] = useState<InstallmentTermForm[]>([]);
   const [documents, setDocuments] = useState<string[]>([]);
+  // t1113: «مدارک» from «تعریف مدارک» (flag.bale_doc_tagging_v1, admins). Untouched docs on an existing plan are saved exactly as loaded.
+  const dcMe = useDcMe();
+  const catalogOn = Boolean(dcMe.data?.enabled && dcMe.data.canManage);
+  const dcTypesQ = useQuery({ queryKey: ['dc-list'], enabled: catalogOn, queryFn: () => api.get<{ canManage: boolean; types: DcType[] }>('/document-catalog') });
+  // r3: the read needs only loan_plans.view (anyone who can open the wizard); editing stays admin-only (PUT = loan_plans.manage + admin, catalogOn above).
+  const dcReadOn = Boolean(dcMe.data?.enabled && plan?.id);
+  const dcPlanQ = useQuery({ queryKey: ['dc-plan', plan?.id ?? 0], enabled: dcReadOn, retry: false, queryFn: () => api.get<{ items: PlanReq[]; types?: DcType[] }>(`/document-catalog/plans/${plan?.id}`) });
+  const roDocs = dcMe.data?.enabled && !catalogOn && Boolean(plan?.id) && (dcPlanQ.data?.items.length ?? 0) > 0 ? dcPlanQ.data! : null;
+  const [docSel, setDocSel] = useState<PlanSel>(emptySel());
+  const [legacyKept, setLegacyKept] = useState<string[]>([]);
+  const [docsTouched, setDocsTouched] = useState(false);
+  const [docsReady, setDocsReady] = useState(false);
+  const docsInitFor = useRef('');
+  useEffect(() => {
+    if (!catalogOn || !dcTypesQ.data || (plan?.id && !dcPlanQ.data && !dcPlanQ.isError)) return;
+    const tag = String(plan?.id ?? 'new');
+    if (docsInitFor.current === tag) return;
+    docsInitFor.current = tag;
+    const known = new Set(dcTypesQ.data.types.map((t) => t.key));
+    const mapped = legacyToSelection(plan?.requiredDocuments ?? [], known);
+    const items = dcPlanQ.data?.items ?? [];
+    setDocSel(items.length ? selectionFromItems(items) : mapped.sel);
+    setLegacyKept(mapped.unmatched);
+    setDocsTouched(false); setDocsReady(true);
+  }, [catalogOn, dcTypesQ.data, dcPlanQ.data, dcPlanQ.isError, plan?.id, plan?.requiredDocuments]);
   const [conditions, setConditions] = useState<ConditionForm[]>([]);
   const [step, setStep] = useState<PlanStepKey>('basics');
   const [route, setRoute] = useState(0);
@@ -536,7 +567,9 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
         deductionPercent: Number(term.deductionPercent || 0),
         depositPercent: Number(term.depositPercent || 0),
       })),
-      requiredDocuments: documents,
+      requiredDocuments: catalogOn && docsReady && (docsTouched || !plan) ? selectionToLegacy(docSel, legacyKept) : documents,
+      ...(catalogOn && docsReady && (docsTouched || (!plan && Object.keys(docSel.borrower).length + Object.keys(docSel.guarantor).length > 0))
+        ? { catalogDocuments: selectionToItems(docSel, (dcTypesQ.data?.types ?? []).map((t) => t.key)) } : {}),
       conditions: conditions.map((condition, index) => {
         const customer = encodeSide(condition.customer);
         const guarantor = encodeSide(condition.needsGuarantor ? condition.guarantor : NO_REQUIREMENTS);
@@ -594,7 +627,7 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
 
   const condition = conditions[route];
   const isRouteStep = ROUTE_STEPS.includes(current.key);
-  const loanTypeLabel = optionsFor(options, 'loan_type').find((item) => item.value === form.loanType)?.labelFa;
+  const loanTypeLabel = optionsFor(options, 'loan_type').find((item) => item.value === form.loanType)?.labelFa || LOAN_TYPE_FA[form.loanType ?? ''];
   const jobLabels = (values: string[], field: string) => values.length ? labelsFor(values, optionsFor(options, field)).join('، ') : 'همه‌ی مشاغل';
   const gradesText = (values: string[]) => values.length ? sortGrades(values).join('، ') : 'همه‌ی رتبه‌ها';
 
@@ -615,11 +648,12 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
 
   const noRoute = <div className="empty-state compact-empty" data-testid="status-no-routes"><p>این طرح مسیری ندارد. بدون مسیر، شرایط کلی طرح بررسی می‌شود. برای افزودن شرط، «مسیر تازه» را بزنید.</p></div>;
 
-  return <Modal title={plan ? `ویرایش طرح — ${plan.name}` : 'طرح تسهیلاتی تازه'} eyebrow="کاتالوگ تأمین مالی" onClose={onClose} testId="loan-plan-form">
+  return <Modal title={plan ? `ویرایش طرح — ${plan.name}` : 'طرح تسهیلاتی تازه'} eyebrow="کاتالوگ تأمین مالی" onClose={onClose} testId="loan-plan-form" size="plan">
     <div className="pc-wizard">
       <div className="pc-sub">{loanTypeLabel ? <LockBadge>{loanTypeLabel}</LockBadge> : null}<span>{conditions.length ? `${faDigits(conditions.length)} مسیر` : 'بدون مسیر'}</span></div>
       <WizardProgress title={current.title} index={stepIndex} total={steps.length} testId="plan-wizard-progress" />
       {routeBar}
+      <div className="pc-scroll" data-testid="plan-wizard-scroll">
       <form id="plan-wizard-form" onSubmit={submit} className="loan-plan-form pc-body" data-testid={`plan-step-${current.key}`}>
         {current.key === 'basics' ? <div className="form-grid">
           <div className="field full"><label>نام طرح</label><input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required data-testid="input-plan-name" /></div>
@@ -674,7 +708,13 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
 
         {current.key === 'docs' ? <div className="pc-body">
           <div className="field full"><label>قالب قرارداد</label><select value={form.contractTemplateId} onChange={(e) => setForm({ ...form, contractTemplateId: e.target.value })} required><option value="">انتخاب قالب قرارداد</option>{templates.map(tpl => <option key={tpl.id} value={tpl.id}>{tpl.name}</option>)}</select></div>
-          <div className="field"><label>لیست مدارک مورد نیاز</label><DictionaryChips selected={documents} options={optionsFor(options, 'required_document')} onChange={setDocuments} testId="required-documents" /></div>
+          <div className="field full pds-field"><label>لیست مدارک مورد نیاز{catalogOn ? <span className="pc-hint"> از «تعریف مدارک»</span> : null}</label>
+            {roDocs ? <PlanDocsReadOnly items={roDocs.items} types={roDocs.types ?? []} /> : catalogOn ? (docsReady && dcTypesQ.data
+              ? <PlanDocsStep types={dcTypesQ.data.types} sel={docSel} onSel={(next) => { setDocSel(next); setDocsTouched(true); }} legacy={legacyKept}
+                  legacyLabel={(key) => labelsFor([key], optionsFor(options, 'required_document'))[0] ?? key} onDropLegacy={(key) => { setLegacyKept(legacyKept.filter((k) => k !== key)); setDocsTouched(true); }} />
+              : <div className="subtle-note" data-testid="plan-docs-loading">در حال خواندن «تعریف مدارک»…</div>)
+              : <DictionaryChips selected={documents} options={optionsFor(options, 'required_document')} onChange={setDocuments} testId="required-documents" />}
+          </div>
           <div className="field"><label>توضیحات طرح</label><textarea value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} data-testid="textarea-plan-notes" /></div>
         </div> : null}
 
@@ -698,7 +738,10 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
           </dl></div>) : <div className="pc-review-card"><header><strong>مسیرها</strong><button type="button" onClick={() => goStep('applicant')}>ویرایش</button></header><p className="subtle-note">بدون مسیر؛ شرایط کلی طرح بررسی می‌شود.</p></div>}
           <div className="pc-review-card"><header><strong>مدارک و قرارداد</strong><button type="button" onClick={() => goStep('docs')}>ویرایش</button></header><dl>
             <dt>قالب قرارداد</dt><dd>{templates.find((tpl) => String(tpl.id) === form.contractTemplateId)?.name || '—'}</dd>
-            <dt>مدارک</dt><dd>{documents.length ? labelsFor(documents, optionsFor(options, 'required_document')).join('، ') : '—'}</dd>
+            {catalogOn && docsReady && dcTypesQ.data ? <>
+              {(['borrower', 'guarantor'] as const).map((party) => <><dt>مدارک {party === 'borrower' ? 'متقاضی' : 'ضامن'}</dt><dd>{dcTypesQ.data!.types.filter((t) => docSel[party][t.key]).map((t) => `${docDisplayName(t.name)} (${docSel[party][t.key] === 'req' ? 'الزامی' : 'اختیاری'})`).join('، ') || '—'}</dd></>)}
+              {legacyKept.length ? <><dt>مدارک قدیمی</dt><dd>{labelsFor(legacyKept, optionsFor(options, 'required_document')).join('، ')}</dd></> : null}
+            </> : <><dt>مدارک</dt><dd>{documents.length ? labelsFor(documents, optionsFor(options, 'required_document')).join('، ') : '—'}</dd></>}
           </dl></div>
         </div> : null}
       </form>
@@ -708,6 +751,7 @@ function PlanForm({ plan, pending, goodsError, canGoodsFinance, onClose, onSave 
       </div>
       {stepError ? <div className="gp-alert">{stepError}</div> : null}
       {goodsError ? <div className="gp-alert">{goodsError}</div> : null}
+      </div>
       <div className="pc-footer">
         <button className="btn btn-primary" type="submit" form="plan-wizard-form" disabled={pending} data-testid="button-plan-wizard-next">{current.key === 'review' ? (pending ? 'در حال ذخیره…' : 'ذخیره طرح') : <>بعدی <ArrowLeft size={16} /></>}</button>
         {stepIndex > 0 ? <button className="btn btn-ghost" type="button" onClick={() => goStep(steps[stepIndex - 1].key)} data-testid="button-plan-wizard-back"><ArrowRight size={16} /> قبلی</button> : <button className="btn btn-ghost" type="button" onClick={onClose}>انصراف</button>}

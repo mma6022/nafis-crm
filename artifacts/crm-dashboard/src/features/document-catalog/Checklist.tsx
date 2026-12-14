@@ -3,9 +3,10 @@
    earlier requests or tagged from a Bale chat → «از قبل در پروفایل»); guarantor items belong to this file. Typed values are entered
    inline; files are checked against the type's input kind. Data entry only: stages and approvals are unchanged. */
 import { useRef, useState } from 'react';
+import { docDisplayName } from '@/lib/doc-display-name';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, Circle, ClipboardList, Download, MessageCircle, RotateCcw, UploadCloud } from 'lucide-react';
-import { api, errText } from '@/lib/goods-api';
+import { api, errText, useMe } from '@/lib/goods-api';
 import { acceptAttr, faNum, kindLabel, showValue, useDcMe, type CheckItem, type Checklist } from './api';
 import './dc.css';
 
@@ -67,7 +68,7 @@ function Row({ appId, it, canEdit, max }: { appId: number; it: CheckItem; canEdi
   const has = it.state !== 'missing';
   return <li className={`st-${it.state}`} data-testid={`dc-item-${it.party}-${it.key}`}>
     <span className="ic" aria-hidden="true">{it.state === 'needs_fix' ? <AlertCircle size={17} /> : has ? <CheckCircle2 size={17} /> : <Circle size={17} />}</span>
-    <span className="tx"><b>{it.name}<span className={`dc-req ${it.required ? 'r' : 'o'}`}>{it.required ? 'الزامی' : 'اختیاری'}</span></b>
+    <span className="tx"><b>{docDisplayName(it.name)}<span className={`dc-req ${it.required ? 'r' : 'o'}`}>{it.required ? 'الزامی' : 'اختیاری'}</span></b>
       <small>{typed ? (has && !edit ? <span className="dc-val" dir="auto">{showValue(it.valueType, it.value)}</span> : kindLabel(it)) : `${STATE_FA[it.state]}، ${kindLabel(it)}`}
         {returned ? <span className="dc-ret" data-testid={`dc-returned-${it.key}`}>عودت برای اصلاح{it.returnReason ? `: ${it.returnReason}` : ''}</span> : null}
         {it.pinned ? <span className="dc-pin">نسخه‌ی زمان تأیید نهایی</span> : null}
@@ -99,18 +100,24 @@ function Row({ appId, it, canEdit, max }: { appId: number; it: CheckItem; canEdi
 }
 
 /** t1052s4130: the advance is locked until the plan's required catalog docs are complete. Server enforces; this shows why. */
-export function CatalogAdvanceGate({ appId, docsTab = 'docs' }: { appId: number; docsTab?: string }) {
+export function CatalogAdvanceGate({ appId, docsTab = 'docs', onOpenDocs, planId }: { appId: number; docsTab?: string; onOpenDocs?: () => void; planId?: number | null }) {
   const me = useDcMe();
+  const { user } = useMe();
   const q = useChecklist(appId, !!me.data?.enabled);
   const miss = me.data?.enabled ? q.data?.advanceBlock ?? [] : [];
   if (!miss.length) return null;
+  // r3: the primary button opens THIS file's «مدارک» tab (FileDetailV1 passes onOpenDocs = switch tab; the classic page falls back to its hash + scroll).
+  const open = () => {
+    if (onOpenDocs) onOpenDocs(); else window.location.hash = docsTab;
+    window.setTimeout(() => document.querySelector('[data-testid^="dc-checklist-"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+  };
   return <div className="dc-gate" role="status" data-testid="dc-advance-gate">
     <b><AlertCircle size={16} /> تا مدارک الزامی طرح کامل نشود، پرونده به مرحله‌ی بعد نمی‌رود.</b>
-    <ul>{miss.map((m) => <li key={`${m.party}-${m.key}`}>{m.name} ({m.party === 'borrower' ? 'متقاضی' : 'ضامن'}){m.state === 'needs_fix' ? '، عودت برای اصلاح' : ''}</li>)}</ul>
-    <button type="button" className="btn dc-gate-link" data-testid="dc-advance-gate-link" onClick={() => {
-      window.location.hash = docsTab;
-      window.setTimeout(() => document.querySelector('[data-testid^="dc-checklist-"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
-    }}>رفتن به فهرست مدارک طرح</button>
+    <ul>{miss.map((m) => <li key={`${m.party}-${m.key}`}>{docDisplayName(m.name)} ({m.party === 'borrower' ? 'متقاضی' : 'ضامن'}){m.state === 'needs_fix' ? '، عودت برای اصلاح' : ''}</li>)}</ul>
+    <div className="dc-gate-acts">
+      <button type="button" className="btn dc-gate-link" data-testid="dc-advance-gate-link" onClick={open}>رفتن به مدارک پرونده</button>
+      {user?.role === 'admin' ? <a className="dc-gate-edit" href={planId ? `/loan-plans?bws-plan=${planId}` : '/loan-plans'} data-testid="dc-advance-gate-edit-plan">ویرایش مدارک طرح</a> : null}
+    </div>
   </div>;
 }
 export function useCatalogAdvanceBlocked(appId: number): boolean {
