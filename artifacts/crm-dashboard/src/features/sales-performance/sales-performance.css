@@ -182,3 +182,18 @@ body.rm .sp-skel i{animation:none}
     line-height: 1.3;
   }
 }
+
+/* t1160 r3 (polish): at ≥700px the inline error is out of flow (absolute, under the «تا» field) and the box
+   reserves room for it, so the error appearing never moves «تا» relative to «از». */
+@media (min-width: 700px) {
+  .sp-custom{padding-bottom:36px}
+  .sp-field{position:relative}
+  .sp-field .sp-err{position:absolute;inset-inline:0;top:100%;margin:4px 0 0}
+}
+/* t1160 r3 (polish): the «همهٔ کارشناسان» list fills the page width as a grid instead of a 420px column. */
+.sp-picker{max-width:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 12px}
+/* t1160 r3: <700px the message is in flow; keep its line reserved on the «تا» field so the button/field don't jump
+   (the app has a global [hidden]{display:none!important}, so reserve space on the field instead). */
+@media (max-width: 699px) {
+  .sp-field:has(> .sp-err[hidden]){padding-bottom:29px}
+}
