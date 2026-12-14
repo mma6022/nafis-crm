@@ -812,3 +812,5 @@ html[data-theme="dark"] .bbt .lempty .leh-why{color:var(--nfd-nf-ink-soft-fg,#ae
 .bbt .bdt-other-t small.bad{color:#be123c}
 .bbt .bdt-other-h{margin:6px 2px 0}
 html[data-theme="dark"] .bbt .bdt-other-t input{background:var(--nfd-nf-surface,#1e293b);color:var(--nfd-nf-ink,#e2e8f0)}
+/* t1166 r2: on phones the Bale workspace tab bar (z-index 61) covered the doc-tag sheet footer (overlay z-index 60); lift the sheet above the dock */
+@media (max-width:1023px){.bbt .bdt-mx{padding-bottom:calc(56px + env(safe-area-inset-bottom))}.bbt .bdt-mx .bdt-md{max-height:calc(100dvh - 56px - 64px);overflow:hidden}.bbt .bdt-mx .bdt-md .mb{flex:1 1 auto;min-height:0}}
