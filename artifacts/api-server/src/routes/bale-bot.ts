@@ -20,7 +20,7 @@ import {
   bbNotice, chatName, messageView, redactPhonesInText, ensureBaleBotSchema, fileOwnerUsers, normPhone, filesDir, isBotExpert, BB_EXTRA_EXPERT_USER_IDS, BB_SHARED_BOT_USER_ID, isSharedCustomerBot, nameOf, redact, tokenShapeOk, type BbUser,
 } from "../lib/bale-bot";
 import {
-  bcApproveTyped, bcCanAct, bcCommitManual, bcCustomerForViewer, bcFlagOn, bcInboxTitle, bcPreviewManual, bcRejectTyped,
+  bcApproveTyped, bcCanAct, bcCanActOnChat, bcCommitManual, bcCustomerForViewer, bcFlagOn, bcInboxTitle, bcPreviewManual, bcRejectTyped,
   BC_GHASEMI_USER_ID, bcResendAsk, bcSourceLine, bcTypedMatch, ensureBaleContactSchema, runBaleContactBatch,
 } from "../lib/bale-contact";
 import { bvaCanAccessSalesperson, bvaCanSeeBotOwner, bvaOwnerUserIds } from "../lib/bale-view-as";
@@ -248,7 +248,7 @@ function chatView(c: ChatRow & { owner_id: number }, u: BbUser, tagMap?: Consult
   const feature = pf ? pf.bcOn : bcFlagOn();
   const platform = platformOfOwner(c.owner_id); const onPlatform = platform !== "bale"; // t1154
   const shared = isSharedCustomerBot({ user_id: c.owner_id }) || onPlatform;
-  const canAct = feature && (bcCanAct(u, c.owner_id) || sharedBotAssignedTo(u, c));
+  const canAct = feature && (bcCanAct(u, c.owner_id) || sharedBotAssignedTo(u, c) || bcCanActOnChat(u, c, c.owner_id));
   const assignedName = shared ? (full?.expert ?? null) : null;
   const waitingAssignment = !!(shared && c.customer_id && !assignedName);
   const listTag = shared
@@ -374,7 +374,7 @@ export function createBaleBotRouter(): IRouter {
         if (has(title) || has(chatName(c)) || has(c.username) || has(cust?.name) || (c.customer_id != null && nqd !== "" && String(c.customer_id) === nqd)) return true;
         if (!pq) return false;
         if (cust && bbPhoneMatches(bcCustomerForViewer(u, cust, flagOn).phone, pq)) return true;
-        const typedShown = flagOn && !!c.pending_typed_phone && (bcCanAct(u, c.owner_id) || sharedBotAssignedTo(u, c));
+        const typedShown = flagOn && !!c.pending_typed_phone && ((bcCanAct(u, c.owner_id) || sharedBotAssignedTo(u, c) || bcCanActOnChat(u, c, c.owner_id)));
         return typedShown && bbPhoneMatches(c.pending_typed_phone, pq);
       };
       const found = new Set<number>(all.filter(c => gOf.get(c.id)!.rows.some(hit)).map(c => c.id));
@@ -809,7 +809,7 @@ export function createBaleBotRouter(): IRouter {
   r.post("/bale-bot/chats/:id/manual/preview", express.json(), (req, res) => {
     const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
     if (!bcFlagOn()) return fail(res, 409, "flag_off");
-    if (!bcCanAct(u, c.owner_id)) return fail(res, 403, "forbidden");
+    if (!bcCanActOnChat(u, c, c.owner_id)) return fail(res, 403, "forbidden");
     const owner = bbUser(c.owner_id);
     const r2 = bcPreviewManual(String(req.body?.phone ?? ""), owner?.salesperson_id ?? null);
     if (!r2.ok) return fail(res, 400, r2.error);
