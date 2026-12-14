@@ -348,7 +348,19 @@ function narrow(res: Response, allowed: Set<number>, kind: "customers" | "loan_f
     }
     const kept = list.filter((x) => { const sp = owner.get(cid(x)); return sp != null && allowed.has(sp); });
     const out = set(kept);
-    if (out && typeof out === "object" && !Array.isArray(out) && "total" in out) (out as any).total = kept.length;
+    // t1159: `total` is the size of the whole filtered list, not of this page. Overwriting it with this page's
+    // kept rows made every paginated list look like a single page (e.g. 50 of 140 «در حال انجام», no next page,
+    // kanban columns stuck at their first 15). Keep the query's total when nothing was removed; when the guard
+    // did drop rows on this page, subtract only those, never below what is reachable up to this page.
+    if (out && typeof out === "object" && !Array.isArray(out) && "total" in out) {
+      const removed = list.length - kept.length;
+      if (removed > 0) {
+        const prev = Number((out as any).total);
+        const off = Number((out as any).offset);
+        const floor = (Number.isFinite(off) && off > 0 ? off : 0) + kept.length;
+        (out as any).total = Number.isFinite(prev) ? Math.max(floor, prev - removed) : kept.length;
+      }
+    }
     return orig(out);
   }) as Response["json"];
 }
