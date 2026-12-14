@@ -8,6 +8,7 @@
  */
 import { crmDb, execute, queryRow, queryRows } from "./crm-db";
 import { CREDIT_LIMITS, auditCredit } from "./credit-check-guard";
+import { creditValidHours } from "./credit-validity";
 import { sapiDebt, SapiDebtError, type SapiDebtCheck } from "./sapi";
 
 export const CP_FLAG = "flag.credit_panel_v1";
@@ -71,13 +72,8 @@ function partErrorValue(e: unknown): string {
 
 /** «اعتبارسنجی» duration from «مدیریت فروش» — read-only (no seed insert). null = forever. */
 export function cpValidHours(): number | null {
-  try {
-    const r = queryRow<{ payload_json: string }>("SELECT payload_json FROM smc_settings WHERE section='valid'");
-    const credit = r ? (JSON.parse(r.payload_json) as { credit?: { mode?: string; hours?: number } }).credit : undefined;
-    if (credit?.mode === "forever") return null;
-    const h = Number(credit?.hours);
-    return Number.isFinite(h) && h > 0 ? Math.round(h) : 24;
-  } catch { return 24; }
+  const h = creditValidHours(); // t1158: shared reader (admin setting; 24 h default only when missing)
+  return h == null ? null : Math.round(h);
 }
 
 /** Drop identifiers before storing (the customer row already has the code). */
@@ -121,7 +117,7 @@ export function cpView(customerId: number, now = Date.now()): CpView {
     parts[p] = { data, at: hit?.created_at ?? null, error: Boolean(tried && tried[COL[p].err] != null), errorDetail: cpStaffError(tried?.[COL[p].err]) };
   }
   const lastErrors = CP_PARTS.filter((p) => parts[p].error);
-  const validHours = last ? (last.valid_hours == null ? null : Number(last.valid_hours)) : cpValidHours();
+  const validHours = cpValidHours(); // t1158: the CURRENT admin setting applied to created_at (the hours stamped at insert time are ignored)
   const validUntil = last && validHours != null ? new Date(Date.parse(last.created_at) + validHours * 3_600_000).toISOString() : null;
   const valid = Boolean(last) && (validHours == null || (validUntil != null && Date.parse(validUntil) > now));
   return { enabled: true, customerId, lastAt: last?.created_at ?? null, validHours, validUntil, valid, parts, lastErrors };

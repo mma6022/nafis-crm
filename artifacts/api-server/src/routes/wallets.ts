@@ -5,6 +5,7 @@ import { logCreditRankOverride } from "../lib/credit-rank-override-log";
 import { guarantorGradeAllows, guarantorGradeVerdict } from "../lib/guarantor-grade-rule";
 import { customerGuarantorGrade } from "../lib/guarantor-grade-source";
 import { execute, queryRow, queryRows, executeChanges, runTransaction } from "../lib/crm-db";
+import { creditFreshCutoffIso } from "../lib/credit-validity";
 import { creditVerifiedCashPayment, ensureWalletSchema, getWalletSummary, getWalletSummaryReadOnly, wallet } from "../lib/wallets";
 import { requireAuth } from "../lib/auth";
 import { requirePermission } from "../lib/access-control";
@@ -271,7 +272,7 @@ router.post("/customers/:customerId/wallet/share-links", requireAuth, requirePer
     planId = Number(planInput);
     if (!Number.isSafeInteger(planId) || planId <= 0) { res.status(400).json({ error: "invalid_plan_id" }); return; }
     const plan = queryRow<any>("SELECT * FROM loan_plans WHERE id=? AND active=1 AND COALESCE(contract_template_id,primary_contract_template_id) IS NOT NULL", [planId]);
-    const credit = queryRow<any>("SELECT score_label FROM customer_credit_checks WHERE customer_id=? AND status='report_generated' AND completed_at>=? ORDER BY completed_at DESC,id DESC LIMIT 1", [customerId, new Date(Date.now() - 86400000).toISOString()]);
+    const credit = queryRow<any>("SELECT score_label FROM customer_credit_checks WHERE customer_id=? AND status='report_generated' AND completed_at>=? ORDER BY completed_at DESC,id DESC LIMIT 1", [customerId, creditFreshCutoffIso()]);
     const conditions = queryRows<any>("SELECT * FROM loan_plan_conditions WHERE plan_id=?", [planId]);
     const guarantorRank = ignoreCreditRank ? null : customerGuarantorGrade(customerId).rank;
     const eligible = conditions.some((condition) => {
