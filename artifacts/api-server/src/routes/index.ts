@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import baleBroadcastRouter from "./bale-broadcast";
+import socialBotsRouter from "./social-bots";
 import healthRouter from "./health";
 import crmRouter from "./crm";
 import consultationReportRouter from "./consultation-report";
@@ -137,6 +138,7 @@ router.use(consultationReportRouter);
 router.use(glassUiRouter); // t1082 «ظاهر شیشه‌ای» (flag.crm_glass_ui_v1, OFF → /glass-ui/me enabled:false, دیگر مسیرها ۴۰۴)
 router.use(darkThemeRouter); // t1069 «تم تیره» (flag.dark_theme_v1, OFF → /me enabled:false)
 router.use(baleBroadcastRouter); // t1122 پیام انبوه ربات اصلی بله + تیک‌ها (flag.bale_broadcast_v1 / flag.bale_seen_ticks_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴)
+router.use(socialBotsRouter); // t1154 ربات شبکه‌های اجتماعی + انتشار در کانال‌ها (flag.social_bots_v1 / flag.social_channels_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴)
 router.use(customerSegmentsRouter); // t878 گزارش مشتریان (flag.customer_segments_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴)
 router.use(docResendRouter); // t882 بازگشت مرحله و ارسال دوباره سند (flag.doc_resend_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴)
 router.use(leadAnnotatorRouter);
