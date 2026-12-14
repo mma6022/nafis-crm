@@ -27,6 +27,7 @@ import { bvaCanAccessSalesperson, bvaCanSeeBotOwner, bvaOwnerUserIds } from "../
 import { bdtCanTag, bdtChatTags, bdtOn, bdtSlots, bdtTag, bdtTaggable, bdtUntag, ensureBdtSchema } from "../lib/bale-doc-tagging";
 import { dcGet, dcTypesForMedia, mediaClass, returnCustomerDoc } from "../lib/document-catalog";
 import { ensureBbMarksSchema, bbAllKeyRows, bbBotLabel, bbGroupRows, bbMark, bbMarksOf, bbMergeKeys, bbSiblingCandidates, bbUnmark } from "../lib/bale-inbox-merge";
+import { listOtherDocs, OTHER_DOC_KEY } from "../lib/other-docs";
 
 export const baleBotWorker = new BaleBotWorker();
 import { isPlatformOwner, platformOfOwner, sbBotLabel, sbOn, sbChatWritable, sbPlatformsView, sbAttemptPlatformSend, platformInfo } from "../lib/social-bots";
@@ -979,7 +980,7 @@ export function createBaleBotRouter(): IRouter {
     const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
     const st = bdtState(u, c, res);
     res.json({ enabled: true, linked: !!st.cid, customerId: st.cid, canTag: st.canTag, canView: st.canView,
-      slots: st.cid && st.canView ? bdtSlots(st.cid) : [], tags: bdtChatTags(c.id), accepts: st.canTag ? bdtAccepts(c.id) : {} });
+      slots: st.cid && st.canView ? bdtSlots(st.cid) : [], tags: bdtChatTags(c.id), accepts: st.canTag ? bdtAccepts(c.id) : {}, otherDocs: st.cid && st.canView ? listOtherDocs(st.cid) : [], otherKey: OTHER_DOC_KEY });
   });
   r.post("/bale-bot/messages/:id/doc-tag", express.json({ limit: "2kb" }), (req, res) => {
     if (!bdtGate(res)) return;
@@ -988,10 +989,10 @@ export function createBaleBotRouter(): IRouter {
     const st = bdtState(u, c, res);
     if (!st.cid) return fail(res, 409, "not_linked");
     if (!st.canTag) return fail(res, 403, "forbidden");
-    const out = bdtTag({ actorId: u.id, chatRow: c.id, customerId: st.cid, message: m, type: String(req.body?.type ?? ""), replace: req.body?.replace === true, filesRoot: filesDir() });
+    const out = bdtTag({ actorId: u.id, chatRow: c.id, customerId: st.cid, message: m, type: String(req.body?.type ?? ""), replace: req.body?.replace === true, filesRoot: filesDir() , title: req.body?.title });
     if (!out.ok) return fail(res, out.status, out.error, out.extra ?? {});
     bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.tag", outcome: "ok", detail: { type: String(req.body?.type), replaced: out.value.replaced } });
-    res.json({ ok: true, ...out.value, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id) });
+    res.json({ ok: true, ...out.value, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id), otherDocs: st.cid && st.canView ? listOtherDocs(st.cid) : [] });
   });
   // t1055u «عودت برای اصلاح» from the «مدارک مشتری» panel: marks a customer document for replacement (optional reason). Sends nothing.
   r.post("/bale-bot/chats/:id/customer-docs/:key/return", express.json({ limit: "2kb" }), (req, res) => {
@@ -1006,7 +1007,7 @@ export function createBaleBotRouter(): IRouter {
     if (!reason) return fail(res, 400, "return_reason_required"); // Armita r2: reason is required
     returnCustomerDoc(st.cid, key, reason, u.id, null);
     bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.return", outcome: "ok", detail: { type: key } });
-    res.json({ ok: true, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id) });
+    res.json({ ok: true, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id), otherDocs: st.cid && st.canView ? listOtherDocs(st.cid) : [] });
   });
   r.post("/bale-bot/doc-tags/:id/untag", (req, res) => {
     if (!bdtGate(res)) return;
@@ -1017,7 +1018,7 @@ export function createBaleBotRouter(): IRouter {
     const out = bdtUntag({ actorId: u.id, tagId: num(req.params.id) });
     if (!out.ok) return fail(res, out.status, out.error);
     bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.untag", outcome: "ok" });
-    res.json({ ok: true, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id) });
+    res.json({ ok: true, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id), otherDocs: st.cid && st.canView ? listOtherDocs(st.cid) : [] });
   });
   // Last line of defence: no error from this router may carry a token.
   r.use("/bale-bot", (err: any, _req: Request, res: Response, _next: NextFunction) => { bbLog({ action: "route.error", outcome: redact(err?.type ?? err?.message ?? "error").slice(0, 60) }); fail(res, err?.status === 413 ? 413 : 500, err?.status === 413 ? "file_too_big" : "unknown"); });

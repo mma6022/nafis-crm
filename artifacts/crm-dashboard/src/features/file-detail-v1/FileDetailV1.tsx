@@ -30,6 +30,7 @@ import { cneHistorySentence, cneWhen } from '@/features/customer-name-edit/api';
 import { cneParseHistoryReason } from '@/features/customer-name-edit/CustomerNameEdit';
 import { CatalogAdvanceGate, CatalogChecklist, useCatalogAdvanceBlocked, useChecklist, dcItemComplete } from '@/features/document-catalog/Checklist'; // t1050 (flag.bale_doc_tagging_v1; nothing while OFF)
 import { useDcMe } from '@/features/document-catalog/api';
+import { OtherDocs } from '@/features/document-catalog/OtherDocs';
 
 type Step = { id: string; label: string; stages: string[] };
 type Tab = 'ov' | 'docs' | 'contract' | 'hist' | 'chat';
@@ -388,7 +389,8 @@ export function FileDetailV1(p: Props) {
       <ul className="dl">{custDocs.map(d => docRow(d, false))}</ul></section>
     {idDocs.length ? <section className="card sec" aria-labelledby="fdv1-did"><div className="sh"><div className="sht"><h3 id="fdv1-did"><Shield {...I} />مدارک هویتی</h3><small className="shs">برای همه‌ی پرونده‌های این مشتری</small></div></div>
       <ul className="dl">{idDocs.map(d => docRow(d, true))}</ul></section> : null}
-    <CatalogChecklist appId={appId} party="borrower" skin="fdv1" /><CatalogChecklist appId={appId} party="guarantor" skin="fdv1" /></>;
+    <CatalogChecklist appId={appId} party="borrower" skin="fdv1" /><CatalogChecklist appId={appId} party="guarantor" skin="fdv1" /><OtherDocs appId={appId} skin="fdv1" /></>;
+
 
   const resendBtn = (it: ResendItem, title: string) => {
     const left = leftFor(it);
