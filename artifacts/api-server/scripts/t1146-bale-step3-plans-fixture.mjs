@@ -295,11 +295,13 @@ await checkAsync("typed text: with/without «طرح», ZWNJ, extra spaces, Arabi
 
 await checkAsync("other text → «لطفاً یکی از دکمه‌ها را بزنید» with the same keyboard; state and plan untouched", async () => {
   const s = newScenario(); await s.say(CB_BTNS.resume);
-  for (const junk of ["سلام", "۱", "نمیدونم", "طرح"]) {
-    const out = await s.say(junk);
+  // t1165: a try at choosing («۱» from the numbered list) still gets the hint; text that is no choice at all is asked about ONCE and then left alone
+  { const out = await s.say("۱");
     assert.equal(out.length, 1); assert.equal(out[0].text, "لطفاً یکی از دکمه‌ها را بزنید");
-    assert.deepEqual(rowsOf(out[0]), [["طرح ترنم ۱۲ ماهه"], ["طرح ترنم ۲۴ ماهه ۱"], ["طرح سپهر"], ["پیشنهادهای دیگه", "هیچ‌کدوم رو نمی‌خوام"], [CB_TEXTS.backMenu]]);
-  }
+    assert.deepEqual(rowsOf(out[0]), [["طرح ترنم ۱۲ ماهه"], ["طرح ترنم ۲۴ ماهه ۱"], ["طرح سپهر"], ["پیشنهادهای دیگه", "هیچ‌کدوم رو نمی‌خوام"], [CB_TEXTS.backMenu]]); }
+  { const out = await s.say("سلام");
+    assert.equal(out.length, 1); assert.equal(out[0].text, CB_TEXTS.unrelatedAsk); assert.equal(out[0].keyboard, "cb_unrelated"); }
+  for (const junk of ["نمیدونم", "طرح", "سلام"]) assert.equal((await s.say(junk)).length, 0, "no repeated question for «" + junk + "»");
   const f = s.filing(); assert.equal(f.plan_id, null); assert.equal(f.step, 3);
 });
 
@@ -316,8 +318,10 @@ await checkAsync("no eligible plan at all: the «no more» text with reject/back
   executeChanges("UPDATE loan_plans SET active=0");
   try {
     const out = await s.say(CB_BTNS.resume);
-    assert.equal(out.at(-1).text, "فعلاً طرح دیگری برای شما نداریم.");
-    assert.deepEqual(rowsOf(out.at(-1)), [["هیچ‌کدوم رو نمی‌خوام"], [CB_TEXTS.backMenu]]);
+    // t1165: no plan at all is no longer the «no more» line with a dead-end keyboard: a clear message + «گفتگو با کارشناس»
+    assert.equal(out.length, 1);
+    assert.ok(out.at(-1).text.includes("فعلاً طرحی پیدا نشد که با رتبه‌ی اعتباری شما بخواند"));
+    assert.deepEqual(rowsOf(out.at(-1)), [[CB_BTNS.expert], [CB_BTNS.recheck], [CB_TEXTS.backMenu]]);
   } finally { for (const r of saved) executeChanges("UPDATE loan_plans SET active=? WHERE id=?", [r.active, r.id]); }
 });
 
