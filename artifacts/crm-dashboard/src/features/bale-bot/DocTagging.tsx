@@ -11,7 +11,9 @@ import { I } from './ui';
 export type BdtState = 'missing' | 'pending' | 'approved' | 'needs_fix' | 'stale';
 export type BdtSlot = { type: string; label: string; kind: string; allowedExts: string[]; identity: boolean; state: BdtState; documentId: number | null; at: string | null; fromBale: { tagId: number; messageId: number; chatRow: number } | null; replaceable: boolean; returned?: { reason: string | null; at: string } | null };
 export type BdtTag = { tagId: number; type: string; label: string; current: boolean; approved: boolean; canUntag: boolean };
-export type BdtData = { enabled: true; linked: boolean; customerId: number | null; canTag: boolean; canView: boolean; slots: BdtSlot[]; tags: Record<string, BdtTag>; accepts: Record<string, string[]> };
+export type BdtOther = { id: number; title: string; at: string; fromBale: boolean };
+const OTHER_KEY = '__other__';
+export type BdtData = { otherDocs?: BdtOther[]; enabled: true; linked: boolean; customerId: number | null; canTag: boolean; canView: boolean; slots: BdtSlot[]; tags: Record<string, BdtTag>; accepts: Record<string, string[]> };
 
 export function useDocTags(chatId: number | null, on: boolean) {
   return useQuery<BdtData | null>({
@@ -51,22 +53,27 @@ export function DocTagUnder({ m, dt, onOpen }: { m: BbMessage; dt: BdtData | nul
 export function DocTagSheet({ m, chat, dt, onClose, toast }: { m: BbMessage; chat: BbChat; dt: BdtData; onClose: () => void; toast: (t: string) => void }) {
   const qc = useQueryClient();
   const tag = dt.tags[String(m.id)];
-  const [pick, setPick] = useState<string | null>(tag?.type ?? null);
+  const [pick, setPick] = useState<string | null>(tag?.type === OTHER_KEY ? null : tag?.type ?? null);
+  const [oTitle, setOTitle] = useState('');
+  const [oTouched, setOTouched] = useState(false);
+  const isOther = pick === OTHER_KEY;
+  const oErr = (() => { const t = oTitle.replace(/\s+/g, ' ').trim(); if (!t) return 'عنوان مدرک را بنویسید؛ مدرک «سایر» بدون عنوان ذخیره نمی‌شود.'; const n = [...t].length; if (n < 2 || n > 60) return 'عنوان مدرک باید بین ۲ تا ۶۰ نویسه باشد.'; if (/^(مدرک|مدارک)?(سایر|other|sayer)(مدرک|مدارک)?$/.test(t.replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\s]+/g, '').toLowerCase())) return 'به‌جای «سایر» عنوان واقعی مدرک را بنویسید، مثلاً «عکس چک».'; return null; })();
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   const url = m.file?.url ? bbUrl(m.file.url.replace(/^\/api/, '')) : null;
   const opts = offered(dt, m);
   const slot = dt.slots.find((s) => s.type === pick) ?? null;
-  const same = !!tag && tag.type === pick && tag.current;
-  const replacing = !!slot && !!slot.documentId && !same && !(slot.fromBale && slot.fromBale.messageId === m.id);
+  const same = !!tag && tag.type === pick && tag.current && !isOther;
+  const replacing = !isOther && !!slot && !!slot.documentId && !same && !(slot.fromBale && slot.fromBale.messageId === m.id);
   const apply = (d: Partial<BdtData>) => qc.setQueryData(['bb-doc-tags', chat.id], (old: BdtData | null | undefined) => (old ? { ...old, ...d } : old));
   const save = async () => {
     if (!pick || busy) return; setBusy(true); setErrMsg(null);
     try {
-      const r = await bbFetch<{ slots: BdtSlot[]; tags: Record<string, BdtTag>; replaced: boolean }>(`/bale-bot/messages/${m.id}/doc-tag`, { body: { type: pick, replace: replacing } });
-      apply({ slots: r.slots, tags: r.tags }); void qc.invalidateQueries({ queryKey: ['bb-doc-tags', chat.id] });
-      toast(`${slot?.label ?? 'مدرک'} روی پرونده‌ی مشتری ثبت شد`); onClose();
+      if (isOther && oErr) { setOTouched(true); setErrMsg(oErr); setBusy(false); return; }
+      const r = await bbFetch<{ slots: BdtSlot[]; tags: Record<string, BdtTag>; replaced: boolean } & Partial<BdtData>>(`/bale-bot/messages/${m.id}/doc-tag`, { body: isOther ? { type: OTHER_KEY, title: oTitle.trim() } : { type: pick, replace: replacing } });
+      apply({ slots: r.slots, tags: r.tags, ...(r.otherDocs ? { otherDocs: r.otherDocs } : {}) }); void qc.invalidateQueries({ queryKey: ['bb-doc-tags', chat.id] });
+      toast(`${isOther ? oTitle.trim() : slot?.label ?? 'مدرک'} روی پرونده‌ی مشتری ثبت شد`); onClose();
     } catch (e) { setErrMsg(e instanceof BbError ? e.message : 'ثبت نشد. دوباره تلاش کنید.'); } finally { setBusy(false); }
   };
   const untag = async () => {
@@ -96,11 +103,22 @@ export function DocTagSheet({ m, chat, dt, onClose, toast }: { m: BbMessage; cha
               {st ? <span className={`chip ${st.c}`}>{locked ? <I n="lock" /> : null}{st.t}</span> : locked ? <span className="chip mut"><I n="lock" /></span> : null}</button></li>;
           })}
           </ul></div>)}
+        <div className="bdt-grp" data-testid="bdt-other-grp">
+          <ul className="bdt-opts" role="radiogroup" aria-label="سایر">
+            <li><button type="button" role="radio" aria-checked={isOther} disabled={busy} className={`bdt-opt${isOther ? ' on' : ''}`} onClick={() => { setPick(OTHER_KEY); setErrMsg(null); }} data-testid="bdt-opt-other">
+              <span className="rd" aria-hidden="true" /><span className="nm">سایر</span><span className="chip mut">عنوان دلخواه</span></button></li>
+          </ul>
+          {isOther ? <div className="bdt-other-t" data-testid="bdt-other-title-box">
+            <label htmlFor="bdt-other-title">عنوان مدرک <em>الزامی</em></label>
+            <input id="bdt-other-title" value={oTitle} maxLength={80} autoFocus placeholder="مثلاً: عکس کارت بانکی، عکس چک، عکس سفته" onChange={(e) => { setOTitle(e.target.value); setErrMsg(null); }} onBlur={() => setOTouched(true)} aria-invalid={oTouched && !!oErr} data-testid="bdt-other-title" />
+            <small className={oTouched && oErr ? 'bad' : ''}>{oTouched && oErr ? oErr : 'همین عنوان به‌جای «سایر» نمایش داده می‌شود. هر مشتری می‌تواند چند مدرک سایر با عنوان‌های مختلف داشته باشد.'}</small>
+          </div> : <p className="m bdt-other-h">مدرکی که در فهرست نیست ولی ارزش نگه‌داری دارد؟ «سایر» را بزنید و عنوانش را بنویسید.</p>}
+        </div>
         {replacing ? <p className="bdt-note" role="note" data-testid="bdt-replace-note"><I n="alert" />برای «{slot!.label}» قبلاً فایلی ثبت شده است. با «ثبت مدرک» این فایل جای آن را می‌گیرد. فایل قبلی پاک نمی‌شود.</p> : null}
         {errMsg ? <p className="aerr" role="alert"><I n="alert" />{errMsg}</p> : null}
       </div>
       <div className="mf">
-        <button type="button" className="btn pri" disabled={!pick || busy || same} onClick={() => void save()} data-testid="bdt-save">{busy ? '…' : replacing ? 'جایگزین کن و ثبت مدرک' : 'ثبت مدرک'}</button>
+        <button type="button" className="btn pri" disabled={!pick || busy || same || (isOther && !!oErr && oTouched)} onClick={() => void save()} data-testid="bdt-save">{busy ? '…' : replacing ? 'جایگزین کن و ثبت مدرک' : 'ثبت مدرک'}</button>
         {tag && tag.canUntag ? <button type="button" className="btn gh" disabled={busy} onClick={() => void untag()} data-testid="bdt-untag"><I n="x" />برداشتن برچسب</button> : null}
         <button type="button" className="btn lk" onClick={onClose}>انصراف</button>
       </div>
@@ -148,6 +166,8 @@ export function DocPanel({ dt, onJump, compact, chatId }: { dt: BdtData; onJump:
     <ul className="bdt-slots">{idn.map((s) => <SlotRow key={s.type} s={s} onJump={onJump} chatId={chatId} canReturn={dt.canTag} />)}</ul>
     <h3 className="bdt-h2">سایر مدارک <span className="bdt-cnt">{fa(otherOn.length)} ثبت شده</span></h3>
     {otherOn.length ? <ul className="bdt-slots">{otherOn.map((s) => <SlotRow key={s.type} s={s} onJump={onJump} chatId={chatId} canReturn={dt.canTag} />)}</ul> : null}
+    {dt.otherDocs?.length ? <><h3 className="bdt-h2" data-testid="bdt-other-docs-h">مدارک دیگر (سایر) <span className="bdt-cnt">{fa(dt.otherDocs.length)} ثبت شده</span></h3>
+      <ul className="bdt-slots">{dt.otherDocs.map((o) => <li key={o.id} className="st-pending" data-testid={`bdt-other-doc-${o.id}`}><span className="ic" aria-hidden="true"><I n="check" /></span><span className="tx"><b>{o.title}</b><small>ثبت شده{o.fromBale ? '، از گفتگوی بله' : ''}</small></span></li>)}</ul></> : null}
     {otherMissing ? <p className="m">{fa(otherMissing)} نوع مدرک دیگر در «تعریف مدارک» هنوز برای این مشتری ثبت نشده است.</p> : null}
     {dt.canTag && n < idn.length ? <p className="m">زیر عکس یا فایلی که مشتری فرستاده «ثبت به‌عنوان مدرک» را بزنید.</p> : null}
   </div>;
