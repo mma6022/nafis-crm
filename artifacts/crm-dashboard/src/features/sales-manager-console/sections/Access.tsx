@@ -1,7 +1,7 @@
 // بخش ۳ — دسترسی کارشناس‌ها (§3.2). مشاهده، محدودهٔ نوشتن و سطح (فقط خواندن / نوشتن / ویرایش) جدا هستند؛ هیچ‌کدام از مشاهده بیشتر نمی‌شود.
 import type { SectionProps } from '../SalesManagerConsolePage';
 import type { AccessDoc, AccessLevel, AccessPolicy, Level, TeammateAction, WriteLevel } from '../api';
-import { allowedWriteLevels, capWriteLevel, effectiveAccessLevel, reachCoversOthers, seesOthers, TEAMMATE_ACTIONS } from '../api';
+import { allowedWriteLevels, capWriteLevel, effectiveAccessLevel, reachCoversOthers, TEAMMATE_ACTIONS } from '../api';
 import { c, clone, fa, Chip, Seg } from '../ui';
 const Mixed = () => <span className={c('mixed')} data-testid="seg-mixed">متفاوت</span>;
 
@@ -27,7 +27,7 @@ function fix(prev: AccessPolicy, next: AccessPolicy): AccessPolicy {
     if (reachCoversOthers(reachN)) out[LK(k)] = reachCoversOthers(reachP) ? effectiveAccessLevel(reachP, prev[LK(k)]) : 'write';
     else delete out[LK(k)];
   }
-  if (!seesOthers(out)) delete out.actions; // t1163: ticks need «مشاهده» تیمش/همه
+  // r2: ticks need «نوشتن روی» تیمش/همه on customers or loan files (server: smcTicksCoverCustomer).
   return out;
 }
 const onActs = (p: AccessPolicy): TeammateAction[] => TEAMMATE_ACTIONS.map(([k]) => k).filter((k) => p.actions?.[k] === true);
@@ -37,9 +37,21 @@ const withAct = (p: AccessPolicy, k: TeammateAction, on: boolean): AccessPolicy 
   const out: AccessPolicy = { ...p }; if (Object.keys(acts).length) out.actions = acts; else delete out.actions;
   return out;
 };
-/** «کار روی مشتری‌های دیگران»: one tick per action (t1163u). Disabled until the expert can see others. */
-function ActTicks({ label, value, onToggle, disabled, mixedKeys }: { label: string; value: TeammateAction[]; onToggle: (k: TeammateAction, on: boolean) => void; disabled?: boolean; mixedKeys?: TeammateAction[] }) {
+const ACTS_TITLE = 'کار روی مشتری‌های دیگران';
+const ACTS_WHO = 'دیگران یعنی مشتری‌هایی که در دامنهٔ «نوشتن روی» این کارشناس هستند (تیمش یا همه) و مال خودش نیستند.';
+const ACTS_NEED = 'اول سطح را «نوشتن» یا «ویرایش» کنید';
+/** r2: ticks can apply only while «نوشتن روی» covers others (team|all) on customers or loan files. */
+const ticksUsable = (p: AccessPolicy): boolean => reachCoversOthers(p.customers_write ?? 'own') || reachCoversOthers(p.loan_files_write ?? 'own');
+/** «کار روی مشتری‌های دیگران»: one tick per action (t1163u). The group title + «دیگران» line show at every width (r2). */
+function ActTicks({ label, value, onToggle, disabled, mixedKeys, onAll, onNone, state }: { label: string; value: TeammateAction[]; onToggle: (k: TeammateAction, on: boolean) => void; disabled?: boolean; mixedKeys?: TeammateAction[]; onAll?: () => void; onNone?: () => void; state?: string }) {
   return (
+    <div className={c('actg', disabled && 'off')} data-testid="smc-actg">
+      <b className={c('actg-t')}>{ACTS_TITLE}</b>
+      <span className={c('acc-note')}>{ACTS_WHO}</span>
+      {onAll && onNone ? <span className={c('actg-b')}>
+        <button type="button" className={c('btn', 'sm')} disabled={disabled} onClick={onAll} aria-label={`همهٔ کارها — ${label}`}>همه</button>
+        <button type="button" className={c('btn', 'sm')} disabled={disabled} onClick={onNone} aria-label={`هیچ‌کدام از کارها — ${label}`}>هیچ‌کدام</button>
+      </span> : null}
     <div className={c('acts')} role="group" aria-label={label} data-testid="smc-acts">
       {TEAMMATE_ACTIONS.map(([k, t, hint]) => {
         const on = value.includes(k); const mixed = !on && !!mixedKeys?.includes(k);
@@ -51,6 +63,8 @@ function ActTicks({ label, value, onToggle, disabled, mixedKeys }: { label: stri
           </label>
         );
       })}
+    </div>
+      {state ? <span className={c('acc-note')} data-testid="smc-acts-state">{state}</span> : null}
     </div>
   );
 }
@@ -121,15 +135,15 @@ export function AccessSection({ st, doc, docs, set, toast }: SectionProps<'acces
               <tr key={t.id} className={c('team')}><td><b className={c('tname')}>{t.name}</b><span className={c('tcnt')}>{fa(ms.length)} کارشناس</span><span className={c('hint')} style={{ display: 'block', fontWeight: 600 }}>یکسان برای همه‌ی تیم</span></td>
                 <td><b className={c('grp')}>{GROUP_FA.customers}</b>{bulk('customers', 'مشتریان')}</td>
                 <td><b className={c('grp')}>{GROUP_FA.loan_files}</b>{bulk('loan_files', 'پرونده‌های')}</td>
-                <td><b className={c('grp')}>کار روی مشتری‌های دیگران</b>{(() => {
-                  const can = ms.filter((m) => seesOthers(pol(m.id)));
+                <td>{(() => {
+                  const can = ms.filter((m) => ticksUsable(pol(m.id)));
                   const all = TEAMMATE_ACTIONS.map(([k]) => k).filter((k) => can.length > 0 && can.every((m) => pol(m.id).actions?.[k] === true));
                   const some = TEAMMATE_ACTIONS.map(([k]) => k).filter((k) => !all.includes(k) && can.some((m) => pol(m.id).actions?.[k] === true));
-                  return <>
-                    <ActTicks label={`یکسان برای همه‌ی ${t.name}`} value={all} mixedKeys={some} disabled={!can.length}
-                      onToggle={(k, on) => { upd((d) => { for (const m of can) d.policies[m.id] = withAct(pol(m.id), k, on); }, can.length); done(can.length, ms.length - can.length, 'مشاهده‌شان «فقط خودش» است'); }} />
-                    <span className={c('acc-note')}>{!can.length ? 'اول «مشاهده» را تیمش یا همه کنید' : 'هر تیک فقط همان کار را باز می‌کند.'}</span>
-                  </>;
+                  const setAll = (on: boolean) => { upd((d) => { for (const m of can) { let p = pol(m.id); for (const [k] of TEAMMATE_ACTIONS) p = withAct(p, k, on); d.policies[m.id] = p; } }, can.length); done(can.length, ms.length - can.length, 'سطحشان «فقط خواندن» است'); };
+                  return <ActTicks label={`یکسان برای همه‌ی ${t.name}`} value={all} mixedKeys={some} disabled={!can.length}
+                      onAll={() => setAll(true)} onNone={() => setAll(false)}
+                      state={!can.length ? ACTS_NEED : 'هر تیک فقط همان کار را باز می‌کند.'}
+                      onToggle={(k, on) => { upd((d) => { for (const m of can) d.policies[m.id] = withAct(pol(m.id), k, on); }, can.length); done(can.length, ms.length - can.length, 'سطحشان «فقط خواندن» است'); }} />;
                 })()}</td></tr>,
               ...ms.map((e) => {
                 const p = pol(e.id); const s = saved[e.id];
@@ -156,9 +170,11 @@ export function AccessSection({ st, doc, docs, set, toast }: SectionProps<'acces
                     <td className={c('nm')}><b>{e.displayName}</b> {e.role === 'lead' ? <span className={c('hint')}>سرپرست</span> : null} {dirty && st.docs.access.policies[e.id] ? <Chip k="g">تغییر ذخیره‌نشده</Chip> : null}</td>
                     <td><b className={c('grp')}>{GROUP_FA.customers}</b>{cell('customers', 'مشتریان', 'مشاهده مشتریان')}</td>
                     <td><b className={c('grp')}>{GROUP_FA.loan_files}</b>{cell('loan_files', 'پرونده‌های', 'مشاهده پرونده‌های')}</td>
-                    <td><b className={c('grp')}>کار روی مشتری‌های دیگران</b>
-                      <ActTicks label={`کار ${e.displayName} روی مشتری‌های دیگران`} value={onActs(p)} disabled={!seesOthers(p)} onToggle={(k, on) => setAct(e.id, k, on)} />
-                      <span className={c('acc-note')}>{seesOthers(p) ? (onActs(p).length ? `${fa(onActs(p).length)} کار روشن` : 'همه خاموش') : 'اول «مشاهده» را تیمش یا همه کنید'}</span></td>
+                    <td>
+                      <ActTicks label={`کار ${e.displayName} روی مشتری‌های دیگران`} value={onActs(p)} disabled={!ticksUsable(p)} onToggle={(k, on) => setAct(e.id, k, on)}
+                        onAll={() => upd((d) => { let q = pol(e.id); for (const [k] of TEAMMATE_ACTIONS) q = withAct(q, k, true); d.policies[e.id] = q; })}
+                        onNone={() => upd((d) => { const q: AccessPolicy = { ...pol(e.id) }; delete q.actions; d.policies[e.id] = q; })}
+                        state={!ticksUsable(p) ? ACTS_NEED : onActs(p).length ? `${fa(onActs(p).length)} کار روشن` : 'همه خاموش'} /></td>
                   </tr>
                 );
               }),

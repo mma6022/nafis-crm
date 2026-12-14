@@ -512,7 +512,25 @@ export function smcTicksCoverCustomer(u: ScopeActor | null | undefined, customer
   const owner = ownerOfCustomer(customerId);
   if (owner === undefined) return false;
   if (owner != null && u.salespersonId != null && Number(owner) === Number(u.salespersonId)) return false; // own customer: the expert's own rules apply
+  // r2 (Armita review): a tick works only on customers inside the expert's «نوشتن روی» reach (team|all) of customers or loan files.
+  // «نوشتن روی» = «فقط خودش» (shown as level «فقط خواندن») or «هیچ‌کدام» → ticks do nothing; the UI dims them.
+  if (!smcWriteReachCoversOwner(u, owner)) return false;
   return smcCanViewCustomer(u, customerId, "customers") || smcCanViewCustomer(u, customerId, "loan_files");
+}
+/** r2: is `ownerId` inside the expert's write reach (team|all) for customers or loan_files? */
+export function smcWriteReachCoversOwner(u: ScopeActor | null | undefined, ownerId: number | null): boolean {
+  const ctx = expertPolicy(u);
+  if (!ctx || !u) return false;
+  for (const res of ["customers", "loan_files"] as SmcResource[]) {
+    const w = smcWriteLevel(u, res);
+    if (w != null && reachCovers(u, w, ownerId, ctx.expert)) return true;
+  }
+  return false;
+}
+/** r2 UI/normalize: may this expert's ticks ever apply (write reach covers others on customers or loan_files)? */
+export function smcTicksUsable(u: ScopeActor | null | undefined): boolean {
+  const cw = smcWriteLevel(u, "customers"), lw = smcWriteLevel(u, "loan_files");
+  return cw === "team" || cw === "all" || lw === "team" || lw === "all";
 }
 export function smcTicksCoverApplication(u: ScopeActor | null | undefined, applicationId: number, actions: SmcAction[]): boolean {
   if (!u || !actions.length) return false;

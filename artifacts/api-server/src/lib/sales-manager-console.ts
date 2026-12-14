@@ -161,9 +161,10 @@ export function normalizeAccessDoc(d: AccessDoc): AccessDoc {
     // a stored level only matters (and is only kept) while the write reach covers other people's cases; a legacy policy without one stays without one.
     if (isAccessLevel(v.customers_level) && (cw === "team" || cw === "all")) next.customers_level = v.customers_level;
     if (isAccessLevel(v.loan_files_level) && (lw === "team" || lw === "all")) next.loan_files_level = v.loan_files_level;
-    // t1163: per-action ticks on teammates' customers; kept only while the expert can SEE others (view team|all), only known keys set to true.
+    // t1163: per-action ticks on teammates' customers; only known keys set to true.
     const acts = normalizeSmcActions(v.actions);
-    if (acts && (customers === "team" || customers === "all" || loan_files === "team" || loan_files === "all")) next.actions = acts;
+    // r2: ticks are kept only while «نوشتن روی» covers others on customers or loan files (cw/lw are already capped by the view).
+    if (acts && (cw === "team" || cw === "all" || lw === "team" || lw === "all")) next.actions = acts;
     policies[id] = next;
   }
   return { policies };

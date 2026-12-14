@@ -136,7 +136,9 @@ try {
 
   const ALL = ["stars", "priority", "edit_info", "contract", "notes_calls", "reminders", "messages", "loan_file"];
   const ticks = (...ks) => Object.fromEntries(ks.map((k) => [k, true]));
-  const viewOnly = (acts) => ({ customers: "team", loan_files: "team", customers_write: "own", loan_files_write: "own", ...(acts ? { actions: acts } : {}) });
+  // r2: ticks need «نوشتن روی» team|all, so the base policy for tick tests is write team (legacy level = edit).
+  const viewOnly = (acts) => ({ customers: "team", loan_files: "team", customers_write: "team", loan_files_write: "team", customers_level: "write", loan_files_level: "write", ...(acts ? { actions: acts } : {}) });
+  const writeOwn = (acts) => ({ customers: "team", loan_files: "team", customers_write: "own", loan_files_write: "own", ...(acts ? { actions: acts } : {}) });
   const custOf = (sp, extra = "") => Number(queryRow("SELECT id FROM customers WHERE salesperson_id=? AND merged_into_customer_id IS NULL " + extra + " ORDER BY id DESC LIMIT 1", [sp])?.id);
   const prioCands = queryRows("SELECT id FROM customers WHERE salesperson_id=6 AND merged_into_customer_id IS NULL AND status='in_progress' AND COALESCE(priority,0)<>1 ORDER BY id DESC LIMIT 40").map((r) => Number(r.id));
   const mate = custOf(6); // Kazemi's customer: Hasani's teammate
@@ -213,14 +215,16 @@ try {
     assert.ok(r.status >= 400 && r.status < 500, "non-boolean refused: " + r.status);
     r = await setPolicy("e3", { customers: "own", loan_files: "own", customers_write: "own", loan_files_write: "own", actions: { stars: true } });
     assert.equal(r.status, 200); assert.equal(r.policy.actions, undefined, "no view of others → ticks dropped");
+    r = await setPolicy("e3", writeOwn({ stars: true }));
+    assert.equal(r.status, 200); assert.equal(r.policy.actions, undefined, "r2: «نوشتن روی» فقط خودش (level read) → ticks dropped");
     r = await setPolicy("e3", viewOnly());
     assert.equal(r.status, 200); assert.equal(r.policy.actions, undefined, "default: no ticks");
   });
 
-  await ok("ticks OFF (view team, write own): every action on the teammate's customer is refused (403/404); nothing changed", async () => {
+  await ok("ticks OFF (view team, write team, level «نوشتن»): every action on the teammate's customer is refused (403/404); nothing changed", async () => {
     setRaw("e3", viewOnly());
     const spBefore = spOf(mate);
-    for (const a of ALL) {
+    for (const a of ALL.filter((x) => !["notes_calls", "reminders"].includes(x))) { // notes/calls/reminders already allowed by level «نوشتن»
       const { ok: allowed, r } = await can(a);
       assert.equal(allowed, false, a + " must be refused, got " + (r ? r.status + " " + JSON.stringify(r.body).slice(0, 160) : "helper true"));
       if (r) assert.ok(denied(r), a + " status " + r.status);
@@ -233,7 +237,8 @@ try {
       setRaw("e3", viewOnly(ticks(on)));
       for (const a of ALL) {
         const { ok: allowed, r } = await can(a);
-        assert.equal(allowed, a === on, "tick=" + on + " action=" + a + " → " + (r ? r.status + " " + JSON.stringify(r.body).slice(0, 160) : allowed));
+        const byLevel = ["notes_calls", "reminders"].includes(a); // level «نوشتن» already allows these on teammates
+        assert.equal(allowed, a === on || byLevel, "tick=" + on + " action=" + a + " → " + (r ? r.status + " " + String(JSON.stringify(r.body)).slice(0, 160) : allowed));
       }
     }
   });
@@ -247,6 +252,28 @@ try {
     assert.equal(Number(row.s), 6); assert.equal(Number(row.p), 1);
     const h = queryRow("SELECT actor_user_id a FROM customer_priority_history WHERE customer_id=? ORDER BY id DESC LIMIT 1", [cid]);
     assert.equal(Number(h?.a), 2);
+  });
+
+  await ok("r2: ticks stored raw but «نوشتن روی» = فقط خودش (level «فقط خواندن») or «هیچ‌کدام»: every action stays refused; display hints empty", async () => {
+    for (const pol of [writeOwn(ticks(...ALL)), { customers: "team", loan_files: "team", customers_write: "none", loan_files_write: "none", actions: ticks(...ALL) }]) {
+      setRaw("e3", pol);
+      for (const a of ALL) { const { ok: allowed, r } = await can(a); assert.equal(allowed, false, a + " " + (r ? r.status : "")); }
+      const d = await call("GET", "/customers/" + mate, HAS);
+      assert.deepEqual(d.body.teammateActions ?? [], []);
+      assert.equal(scope.smcTicksUsable(hasAuth), false);
+    }
+    setRaw("e3", { customers: "team", loan_files: "team", customers_write: "team", loan_files_write: "own", actions: ticks(...ALL) });
+    assert.equal(scope.smcTicksUsable(hasAuth), true, "write team on one resource is enough");
+    assert.equal((await HTTP.stars(mate)).status, 200);
+  });
+
+  await ok("r2: view = همه but «نوشتن روی» = تیمش: a tick opens the teammate (in write reach) but not a customer of the other team", async () => {
+    setRaw("e3", { customers: "all", loan_files: "all", customers_write: "team", loan_files_write: "team", actions: ticks("edit_info", "notes_calls") });
+    assert.equal((await HTTP.edit_info(mate)).status, 200);
+    const o = await HTTP.edit_info(outside);
+    assert.ok(denied(o), "outside write reach " + o.status);
+    const d = await call("GET", "/customers/" + outside, HAS);
+    assert.deepEqual(d.body.teammateActions ?? [], []);
   });
 
   await ok("all ticks ON but the customer is OUTSIDE the view (team t2): still refused", async () => {
@@ -278,7 +305,7 @@ try {
     assert.equal(d.body.canEditFields, true);
     setRaw("e3", viewOnly());
     const d2 = await call("GET", "/customers/" + mate, HAS);
-    assert.deepEqual(d2.body.teammateActions, []); assert.equal(d2.body.canEdit, false);
+    assert.deepEqual(d2.body.teammateActions, []); assert.equal(d2.body.canEdit, true, "level «نوشتن» keeps its own write controls"); assert.equal(d2.body.canEditFields, false);
     const o = await call("GET", "/customers/" + own, HAS);
     assert.deepEqual(o.body.teammateActions, []);
   });
