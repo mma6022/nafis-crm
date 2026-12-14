@@ -1,0 +1,31 @@
+/* t1170 r3 (Armita review of 39e99276)
+   1. Desktop ≥1024 under the expert bottom dock (.gl-dock): the t1105 r2 / t1106 r2 rules let the full-height columns run to the
+      bottom of the viewport on the assumption that the glass shell has no bottom dock, but the expert dock floats over that area
+      (the workspace sheet zeroes .app-main's padding-bottom). The composer / «فقط مشاهده» bar ended up under the dock.
+      Give the three columns back the dock clearance so they end just above the dock. Phones keep the bottom tab bar layout. */
+@media (min-width:1024px){
+  .app-shell.glass-ui.gl-dock .app-main .bbt.bw-on.bw-fh .pg.bbpg .bx>.pane,
+  .app-shell.glass-ui.gl-dock .bbt.bw-on.bw-fh .bx>.pane,
+  .app-shell.glass-ui.gl-dock .bbt.bw-on.bw-fh .bx>.pane.ch,
+  .app-shell.glass-ui.gl-dock .bbt.bw-on.bw-fh .bx>.bws-ctx.pane,
+  .app-shell.glass-ui.gl-dock .bbt.bw-on.bw-fh .bx>.lst.pane{
+    margin-bottom:calc(var(--xd-gap,16px) + var(--xd-h,84px) + var(--xd-safe-b,0px) + 8px);height:auto}
+}
+/* 2. «فقط مشاهده» is informational (another expert's bot): grey/navy with the lock icon. Red stays for «ربات قطع است» (.czoff). */
+.bbt .czoff.czvo{color:var(--nf-ink-soft,#3D4A6B);background:var(--nf-surface-2,#EFF1F8);border:1px solid var(--nf-line,#E3E6F0);border-radius:12px;padding:6px 12px;margin:0;line-height:1.7;flex-wrap:wrap}
+.bbt .czoff.czvo>.i{color:var(--nf-brand-700,#212C85);flex:none}
+.bbt .czoff.czvo>span{flex:1 1 200px;min-width:0}
+html[data-theme="dark"] .bbt .czoff.czvo{color:var(--nfd-nf-ink-soft-fg,#bcc5dc);background:var(--nfd-nf-brand-50-bg,#212736);border-color:var(--nfd-nf-ink-soft-border,#465572)}
+html[data-theme="dark"] .bbt .czoff.czvo>.i{color:var(--nfd-nf-brand-700-fg,#94b3fc)}
+/* Short desktop viewports: the thread's 72px minimum (and the owner's tall customer-status block) pushed the composer
+   past the column's clipped bottom. Let the thread give up space first, then the status block / bot strip scroll inside themselves,
+   and keep the composer pinned to the visible bottom of the column as the last guarantee. */
+@media (min-width:1024px){
+  .app-shell.glass-ui.gl-dock .bbt.bw-on .bx>.pane.ch{overflow-y:auto}
+  .app-shell.glass-ui.gl-dock .bbt.bw-on .bx>.pane.ch>.cz{position:sticky;bottom:0}
+  .app-shell.glass-ui.gl-dock .bbt.bw-on .bx>.pane.ch>.th{min-height:0;flex-shrink:1000}
+  .app-shell.glass-ui.gl-dock .bbt.bw-on .bx>.pane.ch>.bc-meta,
+  .app-shell.glass-ui.gl-dock .bbt.bw-on .bx>.pane.ch>.bbots,
+  .app-shell.glass-ui.gl-dock .bbt.bw-on .bx>.pane.ch>.bb-xrow>:not(.bb-extra-t),
+  .app-shell.glass-ui.gl-dock .bbt.bw-on .bx>.pane.ch>.bb-extra>*{flex-shrink:1;min-height:0;overflow-y:auto}
+}

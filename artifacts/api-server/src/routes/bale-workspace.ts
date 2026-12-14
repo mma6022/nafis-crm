@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { AuthUser } from "../lib/auth";
 import { queryRow, queryRows } from "../lib/crm-db";
-import { BB_LIMITS, bbUser, nameOf, type BbUser } from "../lib/bale-bot";
+import { BB_LIMITS, bbUser, bbView, nameOf, type BbUser } from "../lib/bale-bot";
 import {
   BWS_NEVER_USER_IDS, BWS_NO_BALE_TEXT, K, adminState, audienceChats, bwsBotSendable, bwsCanManage, bwsChatFor, bwsCustomerAccess, bwsInvite, bwsInviteRefresh,
   bwsMe, bwsOn, bwsQueue, bwsCanViewCustomer, bwsSeesCustomer, bwsStageFile, bwsTick, ensureBwsSchema, explainedOf, fill, inviteView, invitesOf, parseAudience, planTermsMessage, plans,
@@ -23,6 +23,7 @@ import { cpOn, cpView } from "../lib/credit-panel";
 import { buildDossier } from "../lib/customer-dossier";
 import { baleBotWorker } from "./bale-bot";
 import { bfhCanViewWallet, bfhOn, bfhWallet } from "../lib/bale-fullheight";
+import { t1170CanReadCustomerChat, t1170CustomerAccess } from "../lib/bale-chat-history";
 
 const ERR_FA: Record<string, string> = {
   not_enabled: "فضای کار بله برای شما روشن نیست.", forbidden: "دسترسی ندارید.", not_found: "پیدا نشد.", not_linked: "این گفتگو هنوز به پرونده‌ی مشتری وصل نیست.",
@@ -106,8 +107,16 @@ export function createBaleWorkspaceRouter(opts: { kick?: () => void } = {}): IRo
 
   /* الف: context column / tabs */
   r.get("/bale-workspace/chats/:id/context", (req, res) => {
-    const u = U(res); const c = bwsChatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
-    res.json({ chatId: c.id, canSend: bwsBotSendable(c.bot_id), context: c.customer_id ? context(u, c.customer_id) : null, assets: assets(u, c.customer_id) });
+    const u = U(res); let c = bwsChatFor(u, num(req.params.id));
+    // t1170 r3: a chat opened read-only through the linked customer (another expert's bot) also loads its «زمینهٔ مشتری» column.
+    // Read only; the customer details inside still follow bwsCanViewCustomer (restricted view otherwise). No send right is added.
+    const t1170History = !c;
+    if (!c) {
+      const x = queryRow<BwsChat>("SELECT c.id,c.bot_id,c.chat_id,c.customer_id,c.first_name,c.last_name,c.username,c.last_at,b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.id=?", [num(req.params.id)]);
+      if (x && bbView(u) && t1170CanReadCustomerChat(u, x, t1170CustomerAccess(u, res.locals.authUser as AuthUser | undefined))) c = x;
+    }
+    if (!c) return fail(res, 404, "not_found");
+    res.json({ chatId: c.id, canSend: t1170History ? false : bwsBotSendable(c.bot_id), context: c.customer_id ? context(u, c.customer_id) : null, assets: assets(u, c.customer_id) });
   });
   /* t984 «گفتگوهای بله تمام‌قد»: the customer's wallet, read-only (flag.bale_fullheight_v1; OFF = 404 like any unknown route).
      Same visibility as the context column (bwsSeesCustomer) AND as GET /api/customers/:id/wallet (bfhCanViewWallet). Never creates an account, never writes. */
