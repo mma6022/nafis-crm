@@ -10,7 +10,7 @@ import { requestWalletShare } from '@/lib/wallet-share';
 import { documentFileAccept, supportedDocumentFile } from '@/lib/document-upload-type';
 import { getListCustomerWalletShareLinksQueryKey } from '@workspace/api-client-react';
 import React, { useState, useEffect, useRef } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { clearLoanDraft, readLoanDraft, writeLoanDraft } from "@/lib/loan-draft";
 import { useMultiCaseCustomer, useMultiCaseStatus } from "@/lib/multi-case";
@@ -1463,9 +1463,15 @@ function Step2ProfileAndCredit({ customer, onNext, onPrev, onCustomerUpdate, can
   const [creditOtpError, setCreditOtpError] = useState('');
   
   const latestCredit = creditChecks?.[0];
+  // t1158: validity = the admin setting «اعتبار اعتبارسنجی» (null = forever), not a hardcoded 24 h. 24 only until the setting loads.
+  const { data: creditValidity } = useQuery<{ hours: number | null }>({
+    queryKey: ["credit-validity"], staleTime: 60_000, retry: false,
+    queryFn: async () => { const r = await fetch("/api/credit-validity", { credentials: "include" }); if (!r.ok) throw new Error("credit-validity"); return r.json(); },
+  });
+  const creditValidMs = creditValidity ? (creditValidity.hours == null ? Infinity : creditValidity.hours * 3_600_000) : 24 * 3_600_000;
   const listedFreshCredit = creditChecks?.find((check) =>
     check.status === "report_generated" &&
-    Date.now() - new Date(check.completedAt || check.updatedAt).getTime() < 24 * 60 * 60 * 1000
+    Date.now() - new Date(check.completedAt || check.updatedAt).getTime() < creditValidMs
   );
   // The plan step trusts the server's credit rule, which also discards an
   // inquiry taken before the customer's identity changed (for example when

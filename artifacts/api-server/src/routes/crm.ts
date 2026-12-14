@@ -184,6 +184,7 @@ import {
   validateSqliteDatabase,
 } from "../lib/database-backup";
 import { databasePath } from "../lib/crm-db";
+import { creditFreshCutoffIso, creditFreshUntilIso, creditValidHours } from "../lib/credit-validity";
 import { cleanPlanRequirements, dcCanManage, dcOn, writePlanRequirements, type PlanReq } from "../lib/document-catalog";
 import { pnOn, planSnapshot, recordPlanNews } from "../lib/plan-news";
 import { PERMISSIONS, requirePermission } from "../lib/access-control";
@@ -3965,6 +3966,11 @@ router.post("/credit-panel/customers/:id/birth-date", cpGate, requirePermission(
   res.json({ customerId: id, changed: true, identityChanged });
 });
 
+/** t1158: the admin-set validity of a finished credit check, so the staff wizard decides «تازه» with the same number as the server (null = forever). Read-only. */
+router.get("/credit-validity", requirePermission("loan_applications.view"), (_req, res): void => {
+  res.json({ hours: creditValidHours() });
+});
+
 router.get(
   "/customers/:id/credit-checks",
   requirePermission("customers.credit_check"),
@@ -4019,9 +4025,9 @@ router.post(
       res.status(409).json({ error: "An active customer already has this national code" });
       return;
     }
-    const staleBefore = new Date(
-      Date.now() - 24 * 60 * 60 * 1000,
-    ).toISOString();
+    // a stuck pending inquiry older than 24h is expired below (unchanged); a FINISHED report is reused for the admin-set validity (t1158).
+    const staleBefore = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const freshCutoff = creditFreshCutoffIso();
     const customerNationalCode = normalizeCustomerNationalCode(customer.nationalCode ?? "");
     const requestedNationalCode = normalizeCustomerNationalCode(nationalCode);
     const requestedMobileMatchesProfile =
@@ -4035,11 +4041,11 @@ router.post(
              checks.created_at>c.identity_changed_at AND checks.completed_at>c.identity_changed_at
            ))
          ORDER BY checks.completed_at DESC,checks.id DESC LIMIT 1`,
-        [params.data.id, staleBefore],
+        [params.data.id, freshCutoff],
       )
       : undefined;
     if (fresh) {
-      res.json({ ...creditCheckFromRow(fresh), reused: true, freshUntil: new Date(Date.parse(fresh.completed_at) + 86400000).toISOString() });
+      res.json({ ...creditCheckFromRow(fresh), reused: true, freshUntil: creditFreshUntilIso(fresh.completed_at) });
       return;
     }
     if (activeCreditStarts.has(params.data.id)) {

@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto, { randomBytes } from "node:crypto";
 import multer from "multer";
+import { creditFreshUntilIso } from "../lib/credit-validity";
 import { databasePath, execute, executeChanges, queryRow, queryRows, runImmediateTransaction, runTransaction } from "../lib/crm-db";
 import { documentStoreDir, isAllowedStoredFile, resolveCrmDataDir } from "../lib/crm-data-dir";
 import { customerPortalSession, requireCustomerPortal } from "../lib/customer-portal-auth";
@@ -314,7 +315,7 @@ function portalApplication(applicationId: number, customerId: number) {
 
 function creditCheckView(row: any) {
   const expiresAt = row.completed_at
-    ? new Date(new Date(row.completed_at).getTime() + 24 * 60 * 60 * 1000).toISOString()
+    ? creditFreshUntilIso(row.completed_at) ?? new Date(Date.now() + 100 * 365 * 86_400_000).toISOString() // t1158: completed_at + admin setting ('forever' → far future so the portal still sees it valid)
     : null;
   return {
     id: Number(row.id),
