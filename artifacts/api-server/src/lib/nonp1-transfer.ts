@@ -207,8 +207,9 @@ export function nonP1Decision(input: NonP1Input): NonP1Result & { newPriority: n
  * row for the same change).
  */
 /**
- * t1172 «ارسال خودکار مشتری» (flag.auto_assign_rules_v1 ON): the admin's switch / rules replace the «اولویت غیر ۱ → کاظمی» move.
- * Switch OFF or no matching rule → the customer stays with its owner. A rule may move it, but never past the same safety gates
+ * t1172 «ارسال خودکار مشتری» (flag.auto_assign_rules_v1 ON): an enabled matching rule (switch ON) replaces the «اولویت غیر ۱ → کاظمی» move.
+ * «legacy» (switch OFF, no rule, target unavailable) → today's move runs unchanged. A «پیش کارشناس فعلی بماند» rule keeps the owner.
+ * A rule may move it, but never past the same safety gates
  * (explicit owner choice, protected customer, merged / not in progress, open case, reactivation-keeps-owner).
  */
 function aaNonP1Decision(input: NonP1Input, legacy: ReturnType<typeof nonP1Decision>): (ReturnType<typeof nonP1Decision> & { aaReason?: string }) {
@@ -229,7 +230,8 @@ function aaNonP1Decision(input: NonP1Input, legacy: ReturnType<typeof nonP1Decis
   if (input.reactivation && sf480ReactivateKeepOwner()) return no("reactivate_keep_owner");
   const ctx: AaContext = { event: "priority_down", customerId: input.customerId, priority: newPriority, ownerSalespersonId: sp, ...aaCustomerFacts(input.customerId) };
   const dec = aaDecide(ctx, { commit: true });
-  // Logged only when something would have moved: the old rule (now held back) or an admin rule.
+  if (dec.kind === "legacy") return legacy;
+  // Logged only when a rule decided and something would have moved or the rule moves it.
   if (legacy.transferred || dec.kind === "assign") aaLog({ ctx, decision: dec, via: input.via, actorUserId: input.actor.id ?? null, now: input.now });
   if (dec.kind !== "assign" || sp == null) return no(`auto_assign_${dec.kind === "keep" ? dec.why : "no_owner"}`);
   return { transferred: true, skip: null, fromSalespersonId: sp, toSalespersonId: dec.toSalespersonId, newPriority, aaReason: dec.reasonFa };

@@ -6,7 +6,9 @@
 .smc-root .smc-aa-badge{display:inline-flex;align-items:center;gap:8px;font-weight:800;color:var(--ink);font-size:15px}
 .smc-root .smc-aa-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .smc-root .smc-aa-rule{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:#fff}
-.smc-root .smc-aa-rule.smc-off{opacity:.62;background:var(--surface)}
+.smc-root .smc-aa-rule.smc-off{background:var(--surface)}
+.smc-root .smc-aa-rule.smc-off .smc-tgl{opacity:.55}
+.smc-root .smc-aa-rule.smc-off .smc-aa-rx p{color:var(--muted)}
 .smc-root .smc-aa-n{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--brand-50);color:var(--brand-700);font-weight:800;font-size:13px;margin-top:6px}
 .smc-root .smc-aa-rx{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
 .smc-root .smc-aa-rx b{color:var(--ink);font-weight:800}
@@ -59,3 +61,19 @@ html[data-theme="dark"] .smc-root .smc-aa-ps.smc-on .smc-aa-pn{background:#4256b
 html[data-theme="dark"] .smc-root .smc-aa-ps.smc-done .smc-aa-pn{background:#232b41;border-color:#86a0fe;color:#a9c4fc}
 html[data-theme="dark"] .smc-root .smc-aa-ps.smc-done::before,html[data-theme="dark"] .smc-root .smc-aa-ps.smc-on::before{background:#86a0fe}
 html[data-theme="dark"] .smc-root .smc-aa-review .smc-aa-to{background:#212736}
+
+/* r2 designer review */
+.smc-root .smc-btn.smc-ic.smc-aa-del,.smc-root .smc-btn.smc-ic.smc-bad{color:var(--bad)}
+.smc-root .smc-btn.smc-danger{background:var(--bad);color:#fff}
+.smc-root .smc-dlg.smc-aa-deldlg{width:min(440px,100%);display:flex;flex-direction:column;gap:10px}
+.smc-root .smc-aa-delact{justify-content:flex-end;margin-top:6px}
+.smc-root .smc-aa-warn{color:var(--gold-700);background:var(--gold-50);border:1px solid var(--gold-300);border-radius:12px;padding:8px 12px;font-weight:700;font-size:14px}
+.smc-root .smc-aa-nav{flex-direction:row}
+@media (max-width:560px){
+  .smc-root .smc-aa-ract .smc-btn.smc-ic{min-width:44px;min-height:44px;width:44px;height:44px}
+  .smc-root .smc-aa-ract .smc-tgl{min-height:44px}
+}
+html[data-theme="dark"] .smc-root .smc-btn.smc-ic.smc-aa-del{color:#f08a8a;background:#1c2232}
+html[data-theme="dark"] .smc-root .smc-btn.smc-danger{background:#b3413f;color:#fff}
+html[data-theme="dark"] .smc-root .smc-aa-warn{color:#f3bd47;background:#2b2618;border-color:#6b5520}
+html[data-theme="dark"] .smc-root .smc-aa-rule.smc-off .smc-aa-rx p{color:#909cb5}

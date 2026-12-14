@@ -60,10 +60,14 @@ export type AaContext = {
   registrationSource?: string | null;
   creditRank?: string | null;
 };
-export type AaKeepWhy = "global_off" | "no_rule" | "rule_keep" | "same_owner" | "target_unavailable";
+export type AaKeepWhy = "rule_keep" | "same_owner";
+/** «legacy» = the rules engine does not decide (main switch OFF, no enabled rule matches, or the rule's target is unavailable)
+ *  → the caller runs today's path unchanged (t1172 r2: flag ON + switch OFF must be identical to today). */
+export type AaLegacyWhy = "global_off" | "no_rule" | "target_unavailable";
 export type AaDecision =
   | { kind: "assign"; toSalespersonId: number; rule: AaRule; reasonFa: string }
-  | { kind: "keep"; why: AaKeepWhy; rule: AaRule | null; reasonFa: string };
+  | { kind: "keep"; why: AaKeepWhy; rule: AaRule; reasonFa: string }
+  | { kind: "legacy"; why: AaLegacyWhy; rule: AaRule | null; reasonFa: string };
 
 const fa = (v: string | number) => String(v).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]!);
 
@@ -373,13 +377,13 @@ function pickFromTeam(rule: AaRule, t: Extract<AaTarget, { kind: "team" }>, ctx:
 export function aaDecide(ctx: AaContext, opts: { commit: boolean; rules?: AaRule[]; globalOn?: boolean } = { commit: false }): AaDecision {
   ensureAutoAssignSchema();
   const on = opts.globalOn ?? aaGlobalOn();
-  if (!on) return { kind: "keep", why: "global_off", rule: null, reasonFa: "ارسال خودکار مشتری خاموش است؛ مشتری نزد کارشناس فعلی می‌ماند" };
+  if (!on) return { kind: "legacy", why: "global_off", rule: null, reasonFa: "ارسال خودکار مشتری خاموش است؛ مثل امروز" };
   const rules = (opts.rules ?? aaListRules()).filter((r) => r.enabled);
   const rule = rules.find((r) => ruleMatches(r, ctx));
-  if (!rule) return { kind: "keep", why: "no_rule", rule: null, reasonFa: "هیچ قانون ارسال خودکاری به این مشتری نخورد؛ نزد کارشناس فعلی می‌ماند" };
+  if (!rule) return { kind: "legacy", why: "no_rule", rule: null, reasonFa: "هیچ قانون ارسال خودکاری به این مشتری نخورد؛ مثل امروز" };
   if (rule.target.kind === "keep") return { kind: "keep", why: "rule_keep", rule, reasonFa: `قانون «${rule.name}»: پیش کارشناس فعلی بماند` };
   const to = rule.target.kind === "expert" ? (isActiveSp(rule.target.salespersonId) ? rule.target.salespersonId : null) : pickFromTeam(rule, rule.target, ctx, opts.commit);
-  if (to == null) return { kind: "keep", why: "target_unavailable", rule, reasonFa: `قانون «${rule.name}» خورد ولی مقصدش کارشناس فعالی ندارد؛ نزد کارشناس فعلی می‌ماند` };
+  if (to == null) return { kind: "legacy", why: "target_unavailable", rule, reasonFa: `قانون «${rule.name}» خورد ولی مقصدش کارشناس فعالی ندارد؛ مثل امروز` };
   if (ctx.ownerSalespersonId != null && Number(ctx.ownerSalespersonId) === to && ctx.event !== "new_customer")
     return { kind: "keep", why: "same_owner", rule, reasonFa: `قانون «${rule.name}»: مقصد همان کارشناس فعلی است` };
   return { kind: "assign", toSalespersonId: to, rule, reasonFa: `قانون ارسال خودکار «${rule.name}» ← ${spName(to)}` };

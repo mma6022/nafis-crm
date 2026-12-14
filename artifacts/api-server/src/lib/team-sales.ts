@@ -249,15 +249,16 @@ export type PromoteResult = {
  */
 function promoteInTx(c: CustomerState, actor: Actor, cfg: TeamSalesConfig, source: PriorityChange["source"],
   reason: string | null, now: Date, note: string | null = null): PromoteResult {
-  // t1172 «ارسال خودکار مشتری» (flag.auto_assign_rules_v1 ON): the admin's switch and rules decide instead of the closer hand-off.
-  // Switch OFF or no matching rule → priority becomes 1 and the customer stays with its current owner (keepP1InTx).
+  // t1172 «ارسال خودکار مشتری» (flag.auto_assign_rules_v1 ON): an enabled matching rule (switch ON) decides instead of the closer hand-off.
+  // «legacy» (switch OFF, no rule, target unavailable) → the closer hand-off below runs exactly as today.
+  // Only a «پیش کارشناس فعلی بماند» rule (or a rule whose target is the current owner) keeps the customer (keepP1InTx).
   let aaTo: number | null = null; let aaLabel = "";
   if (aaFlagOn()) {
     const ctx: AaContext = { event: "priority_1", customerId: c.id, priority: 1, ownerSalespersonId: c.salesperson_id, ...aaCustomerFacts(c.id) };
     const d = aaDecide(ctx, { commit: true });
-    aaLog({ ctx, decision: d, via: String(source), actorUserId: actor.id, now });
+    if (d.kind !== "legacy") aaLog({ ctx, decision: d, via: String(source), actorUserId: actor.id, now });
     if (d.kind === "keep") return keepP1InTx(c, actor, source, reason, now, note, d.reasonFa);
-    aaTo = d.toSalespersonId; aaLabel = `ارسال خودکار: ${d.rule.name}`;
+    if (d.kind === "assign") { aaTo = d.toSalespersonId; aaLabel = `ارسال خودکار: ${d.rule.name}`; }
   }
   const choice: { kind: PromoteResult["assignment"]; label: string } = aaTo != null ? { kind: "auto_rule", label: aaLabel } : chooseCloserFor(c.id, c.salesperson_id, cfg);
   const closer = aaTo != null ? aaTo : choice.kind === "previous_expert" ? (choice as Extract<CloserChoice, { kind: "previous_expert" }>).salespersonId
@@ -344,7 +345,7 @@ function promoteInTx(c: CustomerState, actor: Actor, cfg: TeamSalesConfig, sourc
 }
 
 /**
- * t1172: P1 without a hand-off (switch OFF, no rule, or a «پیش کارشناس فعلی بماند» rule). Same shape as closerSelfUpgrade:
+ * t1172: P1 without a hand-off (a «پیش کارشناس فعلی بماند» rule, or a rule whose target is the current owner; switch ON). Same shape as closerSelfUpgrade:
  * priority=1 only, one timeline row, no bell / reminder / SMS, one history row (source expert_upgrade, owner unchanged — so the
  * qualifier P1 commission event, which reads source qualifier_form / promote, is not created for a customer nobody was handed).
  */

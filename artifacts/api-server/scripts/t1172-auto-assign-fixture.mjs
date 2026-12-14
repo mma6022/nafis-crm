@@ -73,6 +73,7 @@ try {
   const lastHist = (id) => queryRow("SELECT * FROM customer_priority_history WHERE customer_id=? ORDER BY id DESC LIMIT 1", [id]);
   const aaLogN = () => queryRow("SELECT 1 x FROM sqlite_master WHERE name='auto_assign_log'") ? Number(queryRow("SELECT count(*) n FROM auto_assign_log").n) : 0;
   const lastAaLog = () => queryRow("SELECT * FROM auto_assign_log ORDER BY id DESC LIMIT 1");
+  const teamsMembersHash = () => crypto.createHash("sha256").update(JSON.stringify([queryRows("SELECT id,name,enabled FROM sales_teams ORDER BY id"), queryRows("SELECT * FROM sales_team_members ORDER BY team_id, salesperson_id")])).digest("hex");
   const nsHash = () => crypto.createHash("sha256").update(JSON.stringify(queryRows("SELECT key,value FROM notification_settings WHERE key IN ('team_sales_config','team_sales_closer_cursor') ORDER BY key"))).digest("hex");
   const teamsHash = () => crypto.createHash("sha256").update(JSON.stringify([queryRows("SELECT id,name,enabled,p1_cursor FROM sales_teams ORDER BY id"), queryRows("SELECT * FROM sales_team_members ORDER BY team_id,salesperson_id")])).digest("hex");
   const promote = (id, actor = "kazemi") => call("POST", `/customers/${id}/team-sales/promote`, actor, { reason: "مشتری آماده‌ی پیگیری است" });
@@ -94,7 +95,7 @@ try {
 
   /* ---------- flag ON, switch absent (= OFF) ---------- */
   flag("1");
-  const ns0 = nsHash(); const teams0 = teamsHash(); const ns0rows = queryRows("SELECT key,value FROM notification_settings WHERE key IN ('team_sales_config','team_sales_closer_cursor') ORDER BY key");
+  const ns0 = nsHash(); const teams0 = teamsHash(); const teamsMembers0 = teamsMembersHash(); const ns0rows = queryRows("SELECT key,value FROM notification_settings WHERE key IN ('team_sales_config','team_sales_closer_cursor') ORDER BY key");
   await ok("access: admin 200 (switch OFF by default, no rules); sales manager / expert / user 29 → 403; no session → 401", async () => {
     const s = await call("GET", "/sales-admin/auto-assign", "admin");
     assert.equal(s.status, 200); assert.equal(s.body.global.enabled, false); assert.deepEqual(s.body.rules, []);
@@ -109,22 +110,22 @@ try {
     const r = await call("POST", "/sales-admin/auto-assign/rules", "admin", { name: "x", events: ["priority_1"], target: { kind: "expert", salespersonId: 22 } });
     assert.equal(r.status, 422);
   });
-  await ok("switch OFF: P1 upgrade by Kazemi → priority 1, stays with Kazemi, no bell/reminder, history expert_upgrade, log kept_global_off", async () => {
-    const a = subject(6, 2); const rem0 = Number(queryRow("SELECT count(*) n FROM reminders WHERE customer_id=?", [a]).n);
+  await ok("switch OFF: P1 upgrade by Kazemi → handed to a closer exactly as today (peek not «kept»), history 'promote', nothing in auto_assign_log", async () => {
+    const a = subject(6, 2); const n0 = aaLogN();
     const peek = await call("GET", `/sales/next-closer?customerId=${a}`, "kazemi");
-    assert.equal(peek.status, 200); assert.equal(peek.body.assignment, "kept"); assert.equal(peek.body.self, true);
+    assert.equal(peek.status, 200); assert.notEqual(peek.body.assignment, "kept"); assert.ok([3, 4].includes(peek.body.salespersonId));
     const r = await promote(a);
-    assert.equal(r.status, 200, r.raw); assert.deepEqual(owner(a), { sp: 6, p: 1 });
-    assert.equal(r.body.assignment, "kept");
-    const h = lastHist(a); assert.equal(h.source, "expert_upgrade"); assert.equal(Number(h.new_salesperson_id), 6); assert.equal(h.new_priority, 1);
-    assert.equal(Number(queryRow("SELECT count(*) n FROM reminders WHERE customer_id=?", [a]).n), rem0);
-    assert.equal(Number(queryRow("SELECT count(*) n FROM site_notification_events WHERE customer_id=? AND kind='p1_assigned'", [a]).n), 0);
-    const l = lastAaLog(); assert.equal(l.outcome, "kept_global_off"); assert.equal(Number(l.customer_id), a);
+    assert.equal(r.status, 200, r.raw); assert.equal(owner(a).p, 1); assert.ok([3, 4].includes(owner(a).sp), "P1 handed to a closer");
+    assert.notEqual(r.body.assignment, "kept");
+    const h = lastHist(a); assert.equal(h.source, "promote");
+    assert.equal(Number(queryRow("SELECT count(*) n FROM site_notification_events WHERE customer_id=? AND kind='p1_assigned'", [a]).n), 1);
+    assert.equal(aaLogN(), n0);
   });
-  await ok("switch OFF: priority 2 on Hasani's customer stays with Hasani (the old «اولویت غیر ۱ → کاظمی» is held back, logged)", async () => {
-    const b = subject(3, 1); const r = await call("PATCH", `/customers/${b}`, "admin", { priority: 2 });
-    assert.equal(r.status, 200, r.raw); assert.deepEqual(owner(b), { sp: 3, p: 2 });
-    const l = lastAaLog(); assert.equal(l.outcome, "kept_global_off"); assert.equal(l.event, "priority_down");
+  await ok("switch OFF: priority 2 on Hasani's customer → back to Kazemi as today; nothing in auto_assign_log", async () => {
+    const b = subject(3, 1); const n0 = aaLogN(); const r = await call("PATCH", `/customers/${b}`, "admin", { priority: 2 });
+    assert.equal(r.status, 200, r.raw); assert.deepEqual(owner(b), { sp: 6, p: 2 });
+    assert.equal(lastHist(b).source, "nonp1_auto_transfer");
+    assert.equal(aaLogN(), n0);
   });
   await ok("switch OFF: a new customer gets the same first owner as today (intake untouched)", async () => {
     const c = await call("POST", "/customers", "admin", { name: "مشتری نمونه دوم", phone: phone(), status: "in_progress" });
@@ -139,8 +140,41 @@ try {
   });
   const mk = async (body) => { const r = await call("POST", "/sales-admin/auto-assign/rules", "admin", body); assert.equal(r.status, 201, r.raw); return r.body.rule; };
   const R1 = await mk({ name: "اولویت ۱ تیم یک به قاسمی", enabled: true, events: ["priority_1"], priorities: ["1"], fromTeamIds: [1], target: { kind: "expert", salespersonId: 4 } });
-  await ok("rules exist but switch OFF → still nobody moves", async () => {
-    const a = subject(6, 3); await promote(a); assert.deepEqual(owner(a), { sp: 6, p: 1 });
+  await ok("rules exist but switch OFF → still today's hand-off (P1 → a closer), rules ignored", async () => {
+    const a = subject(6, 3); await promote(a); assert.equal(owner(a).p, 1); assert.ok([3, 4].includes(owner(a).sp));
+  });
+  await ok("PARITY flag ON + switch OFF = flag OFF: promote gives the same closer, same history source, same bell/reminder counts", async () => {
+    const snap = () => ({ ns: queryRows("SELECT key,value FROM notification_settings WHERE key IN ('team_sales_config','team_sales_closer_cursor') ORDER BY key"),
+      cur: queryRows("SELECT id,p1_cursor FROM sales_teams ORDER BY id") });
+    const restore = (x) => { for (const r of x.ns) execute("UPDATE notification_settings SET value=? WHERE key=?", [r.value, r.key]); for (const r of x.cur) execute("UPDATE sales_teams SET p1_cursor=? WHERE id=?", [r.p1_cursor, r.id]); };
+    const histTables = ["customer_priority_history", "team_sales_transfer_snapshot", "call_logs"].filter((t) => queryRow("SELECT 1 x FROM sqlite_master WHERE type='table' AND name=?", [t]));
+    const counts = (id) => ({ bells: Number(queryRow("SELECT count(*) n FROM site_notification_events WHERE customer_id=? AND kind='p1_assigned'", [id]).n),
+      rem: Number(queryRow("SELECT count(*) n FROM reminders WHERE customer_id=?", [id]).n) });
+    for (const [sp, pri] of [[6, 2], [6, 3], [3, 2]]) {
+      const a = subject(sp, pri); const s0 = snap();
+      const histSnap = histTables.map((t) => [t, Number(queryRow('SELECT MAX(id) m FROM ' + t + ' WHERE customer_id=?', [a])?.m ?? 0)]);
+      flag(null); const r0 = await promote(a, "admin"); const o0 = owner(a); const h0 = lastHist(a); const c0 = counts(a);
+      assert.equal(r0.status, 200, r0.raw);
+      restore(s0); execute("UPDATE customers SET salesperson_id=?, priority=? WHERE id=?", [sp, pri, a]);
+      // undo the first promote's traces so the second run sees the same customer history (crm-kz-return reads it)
+      for (const [t, m] of histSnap) execute('DELETE FROM ' + t + ' WHERE customer_id=? AND id>?', [a, m]);
+      execute("DELETE FROM site_notification_events WHERE customer_id=? AND kind='p1_assigned'", [a]); execute("DELETE FROM reminders WHERE customer_id=?", [a]);
+      flag("1"); const n0 = aaLogN();
+      const r1 = await promote(a, "admin"); const o1 = owner(a); const h1 = lastHist(a); const c1 = counts(a);
+      assert.equal(r1.status, 200, r1.raw);
+      assert.deepEqual(o1, o0, `promote sp${sp}/p${pri}: flag on+switch off ${JSON.stringify(o1)} vs flag off ${JSON.stringify(o0)}`);
+      if (sp === 6) assert.notEqual(o1.sp, sp, "handed off, not kept");
+      assert.equal(h1.source, h0.source); assert.equal(Number(h1.new_salesperson_id), Number(h0.new_salesperson_id));
+      assert.equal(r1.body.assignment, r0.body.assignment); assert.deepEqual(c1, c0);
+      assert.equal(aaLogN(), n0);
+    }
+  });
+  await ok("PARITY flag ON + switch OFF = flag OFF: priority 2/3 on a closer's customer returns to the same owner (Kazemi / Kheradkar)", async () => {
+    for (const [sp, pri] of [[3, 2], [4, 3], [3, null]]) {
+      const run = async (f) => { flag(f); const b = subject(sp, 1); const r = await call("PATCH", `/customers/${b}`, "admin", { priority: pri }); assert.equal(r.status, 200, r.raw); return { o: owner(b), src: lastHist(b).source }; };
+      const off = await run(null); const on = await run("1");
+      assert.deepEqual(on, off, `non-P1 sp${sp}→${pri}`); assert.notEqual(on.o.sp, sp, "moved back as today");
+    }
   });
   await ok("switch ON (audited) + matching rule: P1 → the rule's expert (Ghasemi), bell + reminder for her, history 'promote' with the rule, log assigned", async () => {
     const g = await call("PUT", "/sales-admin/auto-assign/global", "admin", { enabled: true }); assert.equal(g.status, 200); assert.equal(g.body.changed, true);
@@ -169,9 +203,9 @@ try {
     const r = await call("PUT", `/sales-admin/auto-assign/rules/${R2.id}/enabled`, "admin", { enabled: false }); assert.equal(r.status, 200);
     const a = subject(6, 2); await promote(a); assert.equal(owner(a).sp, 4);
   });
-  await ok("no rule matches (filter: only team 2) → P1 stays with the current owner, log kept_no_rule", async () => {
+  await ok("switch ON but no rule matches (filter: only team 2) → today's hand-off to a closer (stay only via a «بماند» rule)", async () => {
     await call("PUT", `/sales-admin/auto-assign/rules/${R1.id}`, "admin", { ...R1, fromTeamIds: [2] });
-    const a = subject(6, 2); await promote(a); assert.deepEqual(owner(a), { sp: 6, p: 1 }); assert.equal(lastAaLog().outcome, "kept_no_rule");
+    const a = subject(6, 2); const n0 = aaLogN(); await promote(a); assert.equal(owner(a).p, 1); assert.ok([3, 4].includes(owner(a).sp)); assert.equal(aaLogN(), n0);
     await call("PUT", `/sales-admin/auto-assign/rules/${R1.id}`, "admin", { ...R1, fromTeamIds: [1] });
   });
   await ok("priority_down rule → team 2's owner of that priority (Kheradkar 20); history nonp1_auto_transfer with the rule", async () => {
@@ -179,7 +213,7 @@ try {
     const b = subject(3, 1); const r = await call("PATCH", `/customers/${b}`, "admin", { priority: 3 });
     assert.equal(r.status, 200, r.raw); assert.deepEqual(owner(b), { sp: 20, p: 3 });
     const h = lastHist(b); assert.equal(h.source, "nonp1_auto_transfer"); assert.match(h.reason, /قانون ارسال خودکار/);
-    const c = subject(3, 1); await call("PATCH", `/customers/${c}`, "admin", { priority: 2 }); assert.equal(owner(c).sp, 3, "P2 has no rule → stays");
+    const c = subject(3, 1); await call("PATCH", `/customers/${c}`, "admin", { priority: 2 }); assert.equal(owner(c).sp, 6, "P2 has no rule → back to Kazemi as today");
   });
   await ok("new_customer rule (staff form → team 2 in turn): owners alternate Kheradkar / Aslanian, history auto_assign_rule", async () => {
     await mk({ name: "ثبت کارمندان به تیم دو", enabled: true, events: ["new_customer"], regSources: ["staff_form"], target: { kind: "team", teamId: 2, mode: "round_robin" } });
@@ -204,12 +238,23 @@ try {
     const acts = queryRows("SELECT action FROM auto_assign_admin_log ORDER BY id").map((r) => r.action);
     assert.deepEqual(acts, ["create", "global", "create", "reorder", "create", "reorder", "disable", "update", "update", "create", "create", "delete"]);
   });
-  await ok("switch OFF again → nobody moves; flag OFF again → legacy hand-off and routes 404", async () => {
+  let keepRule;
+  await ok("switch ON + enabled «پیش کارشناس فعلی بماند» rule → P1 stays with the current owner, log kept_rule_keep", async () => {
+    keepRule = await mk({ name: "اولویت ۱ تیم یک بماند", enabled: true, events: ["priority_1"], fromTeamIds: [1], target: { kind: "keep" } });
+    const st = (await call("GET", "/sales-admin/auto-assign", "admin")).body;
+    await call("PUT", "/sales-admin/auto-assign/order", "admin", { ids: [keepRule.id, ...st.rules.map((r) => r.id).filter((x) => x !== keepRule.id)] });
+    const a = subject(6, 2); const r = await promote(a); assert.equal(r.status, 200, r.raw);
+    assert.deepEqual(owner(a), { sp: 6, p: 1 }); assert.equal(r.body.assignment, "kept");
+    assert.equal(lastAaLog().outcome, "kept_rule_keep");
+    const peek = await call("GET", `/sales/next-closer?customerId=${subject(6, 2)}`, "kazemi"); assert.equal(peek.body.assignment, "kept");
+  });
+  await ok("switch OFF again → today's hand-off again (rules ignored); flag OFF again → legacy hand-off and routes 404", async () => {
     await call("PUT", "/sales-admin/auto-assign/global", "admin", { enabled: false });
-    const a = subject(6, 2); await promote(a); assert.deepEqual(owner(a), { sp: 6, p: 1 });
+    const a = subject(6, 2); await promote(a); assert.equal(owner(a).p, 1); assert.ok([3, 4].includes(owner(a).sp), "switch OFF → closer hand-off as today");
     // never written while the flag was ON: team_sales_config / closer cursor (notification_settings), sales_teams / members
-    assert.deepEqual(queryRows("SELECT key,value FROM notification_settings WHERE key IN ('team_sales_config','team_sales_closer_cursor') ORDER BY key"), ns0rows);
-    assert.equal(nsHash(), ns0); assert.equal(teamsHash(), teams0);
+    // r2: with the switch OFF the legacy hand-off runs, so the closer / P1 rotation cursors advance exactly as today; the config and members never change.
+    assert.deepEqual(queryRows("SELECT key,value FROM notification_settings WHERE key='team_sales_config'"), ns0rows.filter((r) => r.key === 'team_sales_config'));
+    assert.equal(teamsMembersHash(), teamsMembers0);
     flag("0");
     assert.equal((await call("GET", "/sales-admin/auto-assign", "admin")).status, 404);
     const b = subject(6, 2); await promote(b); assert.ok([3, 4].includes(owner(b).sp));

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { smcApi, type ApiError } from '../api';
 import { c, fa, I, Chip, Pick, Seg, Tgl } from '../ui';
+import { CustomerIdBadge } from '@/components/customer/CustomerName';
 import './autoassign.css';
 
 type Ev = 'new_customer' | 'priority_1' | 'priority_down';
@@ -16,7 +17,7 @@ export type AaState = {
   rules: Rule[];
   options: { events: Opt<Ev>[]; priorities: Opt[]; creditRanks: Opt[]; regSources: Opt[]; experts: { salespersonId: number; name: string; teamId: number | null }[];
     teams: { id: number; name: string; enabled: boolean; memberIds: number[] }[] };
-  log: { id: number; at: string; customerName: string; eventFa: string; outcome: string; outcomeFa: string; ruleName: string | null; from: string | null; to: string | null }[];
+  log: { id: number; at: string; customerId: number | null; customerName: string; eventFa: string; outcome: string; outcomeFa: string; ruleName: string | null; from: string | null; to: string | null }[];
   adminLog: { id: number; at: string; who: string; summary: string }[];
 };
 export const useAutoAssign = (on: boolean) => useQuery({ queryKey: ['smc-aa'], enabled: on, retry: false, queryFn: () => smcApi<AaState>('/auto-assign') });
@@ -59,18 +60,18 @@ export function AutoAssignSection({ onToast }: { onToast: (msg: string) => void 
     <div className={c('aa')} data-testid="aa-root" data-global={on ? 'on' : 'off'}>
       <div className={c('aa-top', on ? 'on' : 'off')}>
         <div className={c('aa-topx')}>
-          <span className={c('aa-badge')} role="status" data-testid="aa-global-badge"><I n={on ? 'play' : 'lock'} />ارسال خودکار مشتری {on ? 'روشن است' : 'خاموش است'}</span>
+          <span className={c('aa-badge')} role="status" data-testid="aa-global-badge"><I n={on ? 'play' : 'lock'} />ارسال خودکار مشتری</span>
           <p className={c('hint')}>{on
-            ? 'قانون‌های روشن به ترتیب بررسی می‌شوند و اولین قانونی که به مشتری بخورد تصمیم می‌گیرد. اگر هیچ قانونی نخورد، مشتری پیش کارشناس فعلی‌اش می‌ماند.'
-            : 'هیچ مشتری‌ای خودکار از کارشناس فعلی‌اش به کس دیگری نمی‌رود: «ارتقا به اولویت ۱» و اولویت ۲ یا ۳ پرونده را همان‌جا نگه می‌دارند. مشتری جدید مثل امروز اولین کارشناسش را می‌گیرد.'}</p>
+            ? 'قانون‌های روشن به ترتیب بررسی می‌شوند و اولین قانونی که به مشتری بخورد تصمیم می‌گیرد. اگر هیچ قانونی نخورد، مثل قبل از روشن کردن کلید عمل می‌شود.'
+            : 'تا وقتی این کلید خاموش است، همه‌چیز مثل قبل کار می‌کند: «ارتقا به اولویت ۱» مشتری را به کارشناس پیگیری می‌سپارد و اولویت ۲ یا ۳ طبق قانون قبلی برمی‌گردد. قانون‌ها فقط وقتی این کلید روشن باشد اعمال می‌شوند.'}</p>
         </div>
         {askOn
           ? <div className={c('row1')} role="alert">
-              <b>{on ? 'خاموش شود؟ از همین لحظه هیچ مشتری‌ای خودکار جابه‌جا نمی‌شود.' : `روشن شود؟ ${fa(s.rules.filter((r) => r.enabled).length)} قانون روشن از همین لحظه اعمال می‌شود.`}</b>
+              <b>{on ? 'خاموش شود؟ از همین لحظه قانون‌ها اعمال نمی‌شوند و همه‌چیز مثل قبل کار می‌کند.' : `روشن شود؟ ${fa(s.rules.filter((r) => r.enabled).length)} قانون روشن از همین لحظه اعمال می‌شود.`}</b>
               <button className={c('btn pri')} type="button" disabled={busy != null} data-testid="aa-global-yes" onClick={() => void run('global', '/auto-assign/global', 'PUT', { enabled: !on }).then(() => setAskOn(false))}>{on ? 'بله، خاموش کن' : 'بله، روشن کن'}</button>
               <button className={c('btn gh')} type="button" onClick={() => setAskOn(false)}>انصراف</button>
             </div>
-          : <Tgl on={on} disabled={busy != null} onClick={() => setAskOn(true)} cls="aa-gtgl">ارسال خودکار <Chip k={on ? 'ok' : 'lock'}>{on ? 'روشن' : 'خاموش'}</Chip></Tgl>}
+          : <Tgl on={on} disabled={busy != null} onClick={() => setAskOn(true)} cls="aa-gtgl">ارسال خودکار</Tgl>}
       </div>
 
       <h3 className={c('h3')}>قانون‌ها <span className={c('hint')}>به ترتیب از بالا بررسی می‌شوند</span></h3>
@@ -82,16 +83,13 @@ export function AutoAssignSection({ onToast }: { onToast: (msg: string) => void 
             <div className={c('aa-rx')}>
               <b>{r.name}</b>
               <p>{fa(r.sentence)}</p>
-              {askDel === r.id ? <div className={c('row1')} role="alert"><span>این قانون حذف شود؟</span>
-                <button className={c('btn pri')} type="button" disabled={busy != null} onClick={() => void run('del', `/auto-assign/rules/${r.id}`, 'DELETE').then(() => setAskDel(null))}>بله، حذف</button>
-                <button className={c('btn gh')} type="button" onClick={() => setAskDel(null)}>انصراف</button></div> : null}
             </div>
             <div className={c('aa-ract')}>
               <Tgl on={r.enabled} disabled={busy != null} onClick={() => void run('en', `/auto-assign/rules/${r.id}/enabled`, 'PUT', { enabled: !r.enabled })}>{r.enabled ? 'روشن' : 'خاموش'}</Tgl>
               <button className={c('btn ic')} type="button" aria-label="بالاتر" disabled={i === 0 || busy != null} onClick={() => move(i, -1)}><I n="up" /></button>
               <button className={c('btn ic')} type="button" aria-label="پایین‌تر" disabled={i === s.rules.length - 1 || busy != null} onClick={() => move(i, 1)}><I n="down" /></button>
               <button className={c('btn ic')} type="button" aria-label="ویرایش" onClick={() => setDraft({ id: r.id, name: r.name, enabled: r.enabled, events: r.events, priorities: r.priorities, fromTeamIds: r.fromTeamIds, fromSalespersonIds: r.fromSalespersonIds, regSources: r.regSources, creditRanks: r.creditRanks, target: r.target })}><I n="edit" /></button>
-              <button className={c('btn ic')} type="button" aria-label="حذف" onClick={() => setAskDel(r.id)}><I n="trash" /></button>
+              <button className={c('btn ic bad aa-del')} type="button" aria-label="حذف" data-testid={`aa-del-${r.id}`} onClick={() => setAskDel(r.id)}><I n="trash" /></button>
             </div>
           </li>
         ))}
@@ -102,13 +100,24 @@ export function AutoAssignSection({ onToast }: { onToast: (msg: string) => void 
       {s.log.length === 0 ? <p className={c('hint')}>هنوز موردی ثبت نشده.</p> : (
         <ul className={c('aa-log')} data-testid="aa-log">
           {s.log.slice(0, 10).map((l) => (
-            <li key={l.id}><span className={c('aa-when')}>{when(l.at)}</span><b>{l.customerName}</b><span>{l.eventFa}</span>
+            <li key={l.id}><span className={c('aa-when')}>{when(l.at)}</span><b>{l.customerName}</b>{l.customerId != null ? <CustomerIdBadge id={l.customerId} /> : null}<span>{l.eventFa}</span>
               <Chip k={l.outcome === 'assigned' ? 'b' : 'lock'}>{l.outcomeFa}</Chip>
               <span className={c('hint')}>{l.outcome === 'assigned' ? `${l.from ?? '—'} ← ${l.to ?? '—'}` : (l.from ?? '')}{l.ruleName ? ` · ${l.ruleName}` : ''}</span></li>
           ))}
         </ul>
       )}
       {s.adminLog.length ? <p className={c('hint')} data-testid="aa-last">آخرین تغییر: {s.adminLog[0]!.summary} · {s.adminLog[0]!.who} · {when(s.adminLog[0]!.at)}</p> : null}
+      {askDel != null && s.rules.some((r) => r.id === askDel) ? (() => { const dr = s.rules.find((r) => r.id === askDel)!; return (
+        <div className={c('scrim')} onClick={(e) => { if (e.target === e.currentTarget && busy == null) setAskDel(null); }}>
+          <div className={c('dlg aa-deldlg')} role="alertdialog" aria-modal="true" aria-labelledby="aa-del-t" data-testid="aa-delete-modal">
+            <h3 id="aa-del-t">قانون «{dr.name}» حذف شود؟</h3>
+            <p className={c('hint')}>این قانون دیگر بررسی نمی‌شود. مشتری‌هایی که قبلاً با آن جابه‌جا شده‌اند تغییر نمی‌کنند.</p>
+            <div className={c('row1 aa-delact')}>
+              <button className={c('btn gh')} type="button" onClick={() => setAskDel(null)}>انصراف</button>
+              <button className={c('btn danger')} type="button" disabled={busy != null} data-testid="aa-delete-yes" onClick={() => void run('del', `/auto-assign/rules/${dr.id}`, 'DELETE').then(() => setAskDel(null))}><I n="trash" />حذف</button>
+            </div>
+          </div>
+        </div>); })() : null}
       {draft ? <RuleWizard s={s} init={draft} busy={busy != null} onClose={() => setDraft(null)}
         onSave={async (d) => { const body = { ...d, target: d.target }; const ok = await run('save', d.id ? `/auto-assign/rules/${d.id}` : '/auto-assign/rules', d.id ? 'PUT' : 'POST', body); if (ok) setDraft(null); }} /> : null}
     </div>
@@ -136,6 +145,12 @@ function RuleWizard({ s, init, busy, onClose, onSave }: { s: AaState; init: Draf
   const tgt = d.target;
   const tgtFa = !tgt ? '—' : tgt.kind === 'expert' ? nameOfSp(tgt.salespersonId) : tgt.kind === 'team' ? `${nameOfTeam(tgt.teamId)} (${tgt.mode === 'round_robin' ? 'نوبتی بین همه‌ی اعضا' : 'مسئول همان اولویت در تیم'})` : 'پیش کارشناس فعلی بماند';
   const any = 'همه';
+  const covers = (a: string[], b: string[]) => a.length === 0 || (b.length > 0 && b.every((x) => a.includes(x)));
+  const coversN = (a: number[], b: number[]) => a.length === 0 || (b.length > 0 && b.every((x) => a.includes(x)));
+  const earlier = s.rules.filter((r, i) => r.enabled && r.id !== d.id && (d.id == null || i < s.rules.findIndex((x) => x.id === d.id)));
+  const shadow = earlier.map((r) => ({ r, n: s.rules.findIndex((x) => x.id === r.id) + 1 })).find(({ r }) =>
+    d.events.every((e) => r.events.includes(e)) && covers(r.priorities, d.priorities) && coversN(r.fromTeamIds, d.fromTeamIds)
+    && coversN(r.fromSalespersonIds, d.fromSalespersonIds) && covers(r.regSources, d.regSources) && covers(r.creditRanks, d.creditRanks));
   return (
     <div className={c('scrim')} onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className={c('dlg aa-wiz')} role="dialog" aria-modal="true" aria-labelledby="aa-wiz-t" data-testid="aa-wizard" data-step={step + 1}>
@@ -143,7 +158,6 @@ function RuleWizard({ s, init, busy, onClose, onSave }: { s: AaState; init: Draf
         <div className={c('aa-prog')} role="progressbar" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1} aria-label={`مرحله‌ی ${fa(step + 1)} از ${fa(STEPS.length)}`}>
           {STEPS.map((t, i) => <span key={t} className={c('aa-ps', i === step && 'on', i < step && 'done')}><span className={c('aa-pn')}>{fa(i + 1)}</span><span className={c('aa-pt')}>{t}</span></span>)}
         </div>
-        <p className={c('aa-stepline')}>مرحله‌ی {fa(step + 1)} از {fa(STEPS.length)}: <b>{STEPS[step]}</b></p>
         <div className={c('aa-body')}>
           {step === 0 ? <>
             <label className={c('aa-fld')}><span>اسم قانون</span>
@@ -191,14 +205,17 @@ function RuleWizard({ s, init, busy, onClose, onSave }: { s: AaState; init: Draf
               <div className={c('aa-to')}><span>مقصد</span><b>{tgtFa}</b></div>
             </div>
             <Tgl on={d.enabled} onClick={() => set({ enabled: !d.enabled })}>این قانون روشن باشد <Chip k={d.enabled ? 'ok' : 'lock'}>{d.enabled ? 'روشن' : 'خاموش'}</Chip></Tgl>
+            {shadow && d.enabled ? <p className={c('aa-warn')} role="note" data-testid="aa-review-shadow">قانون {fa(shadow.n)} قبل از این بررسی می‌شود («{shadow.r.name}»). مشتری‌هایی که آن قانون بگیرد، به این قانون نمی‌رسند.</p> : null}
             {!s.global.enabled ? <p className={c('hint')} data-testid="aa-review-off">کلید اصلی «ارسال خودکار مشتری» خاموش است؛ این قانون تا روشن شدن آن اثری ندارد.</p> : null}
           </> : null}
         </div>
         {err ? <p className={c('err')} role="alert">{err}</p> : null}
         <div className={c('row1 aa-nav')}>
-          <button className={c('btn gh')} type="button" disabled={busy} onClick={() => (step === 0 ? onClose() : setStep(step - 1))}>{step === 0 ? 'انصراف' : 'قبلی'}</button>
+          {step === 0
+            ? <button className={c('btn gh')} type="button" disabled={busy} onClick={onClose}>انصراف</button>
+            : <button className={c('btn gh')} type="button" disabled={busy} onClick={() => setStep(step - 1)} data-testid="aa-prev">→ قبلی</button>}
           {step < STEPS.length - 1
-            ? <button className={c('btn pri')} type="button" onClick={next} data-testid="aa-next">بعدی</button>
+            ? <button className={c('btn pri')} type="button" onClick={next} data-testid="aa-next">بعدی ←</button>
             : <button className={c('btn pri')} type="button" disabled={busy} onClick={() => { const e = check(0) ?? check(3); if (e) { setErr(e); return; } void onSave(d); }} data-testid="aa-save">ذخیره‌ی قانون</button>}
         </div>
       </div>
