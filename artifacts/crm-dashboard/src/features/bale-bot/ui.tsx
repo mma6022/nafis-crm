@@ -54,9 +54,19 @@ export function Confirm({ title, items, foot, ic = 'alert' }: { title: string; i
 
 /** Persian digits for a phone-like or #id run. Stored values stay Latin 09… */
 const PHONE_OR_ID = /(?:#\s*)?(?:\+98|0098|98|0)?9\d{8,9}|#\s*\d{2,}/g;
+/** t1169 r4: digits inside a Latin word («light-390», «abc09123456789») keep their Latin digits; only Persian/neutral text is converted. */
+export function inLatinWord(text: string, start: number, end: number): boolean {
+  let a = start; while (a > 0 && !/\s/.test(text[a - 1])) a--;
+  let b = end; while (b < text.length && !/\s/.test(text[b])) b++;
+  return /[A-Za-z]/.test(text.slice(a, start) + text.slice(end, b));
+}
+/** Persian digits for every digit run that is not part of a Latin word. */
+export function faDigitsText(text: string): string {
+  return text.replace(/\S*[A-Za-z]\S*|[0-9]+/g, (t) => (/[A-Za-z]/.test(t) ? t : fd(t)));
+}
 export function faPhoneString(text: string | null | undefined): string {
   if (!text) return text ?? '';
-  return text.replace(PHONE_OR_ID, (m) => fd(m));
+  return text.replace(PHONE_OR_ID, (m, off: number) => (inLatinWord(text, off, off + m.length) ? m : fd(m)));
 }
 /** Render text with phone/id runs in Persian digits and dir=ltr. */
 export function FaPhones({ text }: { text: string }) {
@@ -64,6 +74,7 @@ export function FaPhones({ text }: { text: string }) {
   const parts: ReactNode[] = [];
   let last = 0, m: RegExpExecArray | null, i = 0;
   while ((m = re.exec(text))) {
+    if (inLatinWord(text, m.index, m.index + m[0].length)) continue; // r4: stays inside its Latin word, plain text
     if (m.index > last) parts.push(text.slice(last, m.index));
     parts.push(<bdi key={i++} className="bc-iso" dir="ltr">{fd(m[0])}</bdi>);
     last = m.index + m[0].length;
