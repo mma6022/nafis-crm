@@ -71,13 +71,26 @@ try {
   await page.waitForTimeout(1500);
   console.log("theme", await page.evaluate(() => document.documentElement.dataset.theme || "light"));
   const tag = VW + "-" + (DARK ? "dark" : "light");
+  if (process.env.T1163_DISABLED === "1") {
+    // r2 disabled state: Khordkar (e20) write team; set Aslanian? use e20: set its write to own via raw doc, reload
+    const acc = JSON.parse(queryRow("SELECT payload_json p FROM smc_settings WHERE section='access'").p);
+    acc.policies.e3 = { ...acc.policies.e3, customers_write: "own", loan_files_write: "own" }; delete acc.policies.e3.customers_level; delete acc.policies.e3.loan_files_level;
+    execute("UPDATE smc_settings SET payload_json=? WHERE section='access'", [JSON.stringify(acc)]);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator('[data-testid="smc-acts"]').first().waitFor({ timeout: 40000 }); await page.waitForTimeout(1500);
+    const row = page.locator("tr", { hasText: "خانم حسنی" }).last();
+    await row.scrollIntoViewIfNeeded(); await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(shotsDir, "t1163-r2-disabled-" + tag + ".png") }); console.log("shot disabled", tag);
+    await row.screenshot({ path: path.join(shotsDir, "t1163-r2-disabled-row-" + tag + ".png") });
+  } else {
   const sec = page.locator('[data-testid="smc-acts"]').first().locator("xpath=ancestor::table[1]");
   await sec.scrollIntoViewIfNeeded(); await page.waitForTimeout(500);
-  await sec.screenshot({ path: path.join(shotsDir, "t1163-access-table-" + tag + ".png") }); console.log("shot table", tag);
+  await sec.screenshot({ path: path.join(shotsDir, "t1163-r2-access-table-" + tag + ".png") }); console.log("shot table", tag);
   const hasani = page.locator("tr", { hasText: "خانم حسنی" }).last();
   await hasani.scrollIntoViewIfNeeded(); await page.waitForTimeout(400);
-  await page.screenshot({ path: path.join(shotsDir, "t1163-access-viewport-" + tag + ".png") }); console.log("shot viewport", tag);
-  await hasani.screenshot({ path: path.join(shotsDir, "t1163-access-hasani-row-" + tag + ".png") }); console.log("shot row", tag);
+  await page.screenshot({ path: path.join(shotsDir, "t1163-r2-access-viewport-" + tag + ".png") }); console.log("shot viewport", tag);
+  await hasani.screenshot({ path: path.join(shotsDir, "t1163-r2-access-hasani-row-" + tag + ".png") }); console.log("shot row", tag);
+  }
 } finally {
   try { await browser?.close(); } catch {}
   try { server?.close(); } catch {}
