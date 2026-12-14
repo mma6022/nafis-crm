@@ -113,6 +113,7 @@
     "test:t1047-register-team": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1047-register-team-fixture.mjs",
     "test:site-analytics": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1042-site-analytics-fixture.mjs",
     "test:bale-doc-tagging": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1049-bale-doc-tagging-fixture.mjs",
+    "test:t1171-docs-for-other": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1171-docs-for-other-fixture.mjs",
     "test:t1113-plan-news": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1113-plan-news-fixture.mjs",
     "test:t1113-r2-gate": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1113-r2-gate-fixture.mjs",
     "test:t869-attendance": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t869-attendance-fixture.mjs"

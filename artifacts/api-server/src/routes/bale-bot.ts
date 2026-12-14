@@ -24,7 +24,8 @@ import {
   BC_GHASEMI_USER_ID, bcResendAsk, bcSourceLine, bcTypedMatch, ensureBaleContactSchema, runBaleContactBatch,
 } from "../lib/bale-contact";
 import { bvaCanAccessSalesperson, bvaCanSeeBotOwner, bvaOwnerUserIds } from "../lib/bale-view-as";
-import { bdtCanTag, bdtChatTags, bdtOn, bdtSlots, bdtTag, bdtTaggable, bdtUntag, ensureBdtSchema } from "../lib/bale-doc-tagging";
+import { bdtTagForOther, bdtTagOwnerMismatch, bdtSearchTargets, bdtOtherInfoByChat, ensureBdtOtherSchema } from "../lib/bale-doc-for-other";
+import { bdtCanTag, bdtChatTags as bdtChatTagsRaw, bdtOn, bdtSlots, bdtTag, bdtTaggable, bdtUntag, ensureBdtSchema } from "../lib/bale-doc-tagging";
 import { dcGet, dcTypesForMedia, mediaClass, returnCustomerDoc } from "../lib/document-catalog";
 import { ensureBbMarksSchema, bbAllKeyRows, bbBotLabel, bbGroupRows, bbMark, bbMarksOf, bbMergeKeys, bbSiblingCandidates, bbUnmark } from "../lib/bale-inbox-merge";
 import { listOtherDocs, OTHER_DOC_KEY } from "../lib/other-docs";
@@ -53,6 +54,11 @@ const ERR_FA: Record<string, string> = {
   approved_locked: "این مدرک قبلاً تأیید شده است و از گفتگو عوض نمی‌شود.", slot_taken: "برای این مدرک قبلاً فایلی ثبت شده است. برای جایگزینی تأیید کنید.",
   kind_mismatch: "این نوع مدرک چنین فایلی را نمی‌پذیرد.",
 };
+// t1171u «ثبت مدرک برای دیگران»
+Object.assign(ERR_FA, {
+  target_not_found: "این مشتری پیدا نشد یا به پرونده‌اش دسترسی ندارید.", same_customer: "این مشتری همان مشتریِ همین گفتگوست. «ثبت مدرک برای خود مشتری» را بزنید.",
+  bad_target: "اول مشتری را انتخاب کنید.", tagged_for_other: "این فایل قبلاً برای مشتری دیگری ثبت شده است. اول برچسبش را بردارید.",
+});
 const fail = (res: Response, status: number, error: string, extra: Record<string, unknown> = {}) => { if (!res.headersSent) res.status(status).json({ error, message: ERR_FA[error] ?? ERR_FA.unknown, ...extra }); };
 const me = (res: Response): BbUser | undefined => { const a = res.locals.authUser as AuthUser | undefined; return a ? bbUser(a.id) : undefined; };
 const num = (v: unknown) => { const n = Number(v); return Number.isSafeInteger(n) && n > 0 ? n : 0; };
@@ -899,7 +905,21 @@ export function createBaleBotRouter(): IRouter {
     res.json({ ok: true });
   });
   // t1049 «ثبت به‌عنوان مدرک» (flag.bale_doc_tagging_v1; OFF → 404, nothing created).
-  const bdtGate = (res: Response) => { if (!bdtOn()) { fail(res, 404, "not_found"); return false; } ensureBdtSchema(); return true; };
+  // t1171u: the viewer of the request being handled (handlers are synchronous, so this is safe) – used only to decide whether a «برای مشتری دیگر» chip may show the other customer's name.
+  let bdtViewer: AuthUser | undefined;
+  const bdtGate = (res: Response) => { if (!bdtOn()) { fail(res, 404, "not_found"); return false; } ensureBdtSchema(); ensureBdtOtherSchema(); bdtViewer = res.locals.authUser as AuthUser | undefined; return true; };
+  /** Tags of a chat's messages; a tag filed for ANOTHER customer carries forCustomer { id, name | null }. */
+  const bdtChatTags = (chatRow: number) => {
+    const base = bdtChatTagsRaw(chatRow); const other = bdtOtherInfoByChat(chatRow);
+    if (!other.size) return base;
+    const out: Record<number, (typeof base)[number] & { forCustomer?: { id: number; name: string | null } }> = { ...base };
+    for (const [mid, o] of other) {
+      if (!out[mid]) continue;
+      const nm = bdtCanTag(bdtViewer, o.targetCustomerId) ? (queryRow<{ name: string }>("SELECT name FROM customers WHERE id=?", [o.targetCustomerId])?.name ?? null) : null;
+      out[mid] = { ...out[mid], forCustomer: { id: o.targetCustomerId, name: nm } };
+    }
+    return out;
+  };
   const bdtActor = (res: Response) => res.locals.authUser as AuthUser | undefined;
   const bdtState = (u: BbUser, c: ChatRow & { owner_id: number }, res: Response) => {
     const cid = c.customer_id ? Number(c.customer_id) : null;
@@ -935,10 +955,42 @@ export function createBaleBotRouter(): IRouter {
     const st = bdtState(u, c, res);
     if (!st.cid) return fail(res, 409, "not_linked");
     if (!st.canTag) return fail(res, 403, "forbidden");
+    { // t1171u «ثبت مدرک برای دیگران»: the file is stored on ANOTHER existing customer (checked server-side); ownership and approvals untouched
+      const rawFor = req.body?.forCustomerId;
+      if (rawFor != null && rawFor !== "") {
+        const forCid = Number(rawFor);
+        const o2 = bdtTagForOther({ actor: bdtActor(res) as AuthUser, sourceCustomerId: st.cid, targetCustomerId: forCid, actorId: u.id, chatRow: c.id, message: m, type: String(req.body?.type ?? ""), replace: req.body?.replace === true, filesRoot: filesDir(), ...({ title: req.body?.title }) }); // title: the «سایر» custom title of fix/t1166 (ignored until that is merged)
+        if (!o2.ok) { bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.tag_other", outcome: o2.error }); return fail(res, o2.status, o2.error, o2.extra ?? {}); }
+        bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.tag_other", outcome: "ok", detail: { type: String(req.body?.type), forCustomerId: forCid, replaced: o2.value.replaced } });
+        return res.json({ ok: true, ...o2.value, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id), forCustomer: { id: forCid, slots: bdtSlots(forCid) } });
+      }
+      if (bdtTagOwnerMismatch(m.id, st.cid)) return fail(res, 409, "tagged_for_other");
+    }
     const out = bdtTag({ actorId: u.id, chatRow: c.id, customerId: st.cid, message: m, type: String(req.body?.type ?? ""), replace: req.body?.replace === true, filesRoot: filesDir() , title: req.body?.title });
     if (!out.ok) return fail(res, out.status, out.error, out.extra ?? {});
     bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.tag", outcome: "ok", detail: { type: String(req.body?.type), replaced: out.value.replaced } });
     res.json({ ok: true, ...out.value, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id), otherDocs: st.cid && st.canView ? listOtherDocs(st.cid) : [] });
+  });
+  // t1171u: customers this expert may file documents for (name / mobile / national-code tail / id), never the chat's own customer
+  r.get("/bale-bot/chats/:id/doc-tags/targets", (req, res) => {
+    if (!bdtGate(res)) return;
+    const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
+    const st = bdtState(u, c, res);
+    if (!st.cid) return fail(res, 409, "not_linked");
+    if (!st.canTag) return fail(res, 403, "forbidden");
+    res.json({ results: bdtSearchTargets(bdtActor(res) as AuthUser, { q: String(req.query.q ?? ""), excludeCustomerId: st.cid }) });
+  });
+  // t1171u: the document slots (state per type) of one chosen target customer, so the sheet shows what is already on THEIR file
+  r.get("/bale-bot/chats/:id/doc-tags/for/:cid", (req, res) => {
+    if (!bdtGate(res)) return;
+    const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
+    const st = bdtState(u, c, res);
+    if (!st.cid) return fail(res, 409, "not_linked");
+    if (!st.canTag) return fail(res, 403, "forbidden");
+    const cid = num(req.params.cid);
+    if (!cid || cid === st.cid || !bdtCanTag(bdtActor(res), cid)) return fail(res, 404, "target_not_found");
+    const cu = queryRow<{ name: string }>("SELECT name FROM customers WHERE id=?", [cid]);
+    res.json({ customer: { id: cid, name: cu?.name ?? "" }, slots: bdtSlots(cid) });
   });
   // t1055u «عودت برای اصلاح» from the «مدارک مشتری» panel: marks a customer document for replacement (optional reason). Sends nothing.
   r.post("/bale-bot/chats/:id/customer-docs/:key/return", express.json({ limit: "2kb" }), (req, res) => {
@@ -960,7 +1012,11 @@ export function createBaleBotRouter(): IRouter {
     const u = U(res); const t0 = queryRow<{ chat_row: number }>("SELECT chat_row FROM bale_doc_tags WHERE id=?", [num(req.params.id)]);
     const c = t0 ? chatFor(u, t0.chat_row) : undefined; if (!t0 || !c) return fail(res, 404, "not_found");
     const st = bdtState(u, c, res);
-    if (!st.cid || !st.canTag) return fail(res, 403, "forbidden");
+    if (!st.cid) return fail(res, 403, "forbidden");
+    { // t1171u: judged on the customer the tag belongs to (a tag filed for another customer needs access to THAT customer)
+      const tc = queryRow<{ customer_id: number }>("SELECT customer_id FROM bale_doc_tags WHERE id=?", [num(req.params.id)]);
+      if (!tc || !bdtCanTag(bdtActor(res), Number(tc.customer_id))) return fail(res, 403, "forbidden");
+    }
     const out = bdtUntag({ actorId: u.id, tagId: num(req.params.id) });
     if (!out.ok) return fail(res, out.status, out.error);
     bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.untag", outcome: "ok" });
