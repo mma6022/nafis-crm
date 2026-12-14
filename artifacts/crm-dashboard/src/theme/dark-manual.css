@@ -126,3 +126,6 @@ html[data-theme="dark"] .lwz .lwz-contract-fields .lwz-cf-paren { color: var(--n
 html[data-theme="dark"] .lwz .lwz-contract-fields .field input { background: var(--nf-cf-input-bg); border: 1px solid var(--nf-cf-input-border); color: var(--nf-cf-input-text); }
 html[data-theme="dark"] .lwz .lwz-contract-fields .field input:focus { border-color: var(--nf-cf-input-focus); box-shadow: 0 0 0 3px rgba(212, 175, 55, .18); }
 html[data-theme="dark"] .lwz .lwz-contract-fields .field input[aria-invalid="true"] { border-color: var(--nfd-nf-danger-border, #FF9AA5); }
+
+/* t1171u «برای مشتری دیگر» chip text on the gold document chip */
+html[data-theme="dark"] .bbt .bdt-chip em.for{background:rgba(255,255,255,.6);color:#0B1450}

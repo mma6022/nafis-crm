@@ -74,6 +74,8 @@ const actions = {
   identity_document_bale_untagged: 'برداشتن مدرک هویتی ثبت‌شده از گفتگوی بله',
   catalog_document_bale_tagged: 'ثبت مدرک مشتری از گفتگوی بله',
   catalog_document_bale_untagged: 'برداشتن مدرک مشتری ثبت‌شده از گفتگوی بله',
+  bale_doc_from_other_chat: 'ثبت مدرک این مشتری از گفتگوی بله‌ی مشتری دیگر (مثلاً بستگان)',
+  bale_doc_sent_for_other: 'ثبت مدرکِ گفتگوی بله‌ی این مشتری برای مشتری دیگر',
   identity_document_checklist_uploaded: 'بارگذاری مدرک هویتی از فهرست مدارک طرح',
   catalog_document_checklist_uploaded: 'بارگذاری مدرک مشتری از فهرست مدارک طرح',
   catalog_value_set: 'ثبت مقدار مدرک مشتری',
