@@ -97,6 +97,9 @@ try {
   await tid("bdo-tab-other").click(); await tid("bdo-search").fill("ستایش"); await tid("bdo-results").waitFor({ timeout: 10000 }); await shot("10-r2-results-id-badges");
   await page.locator('[data-testid^="bdo-res-"]').filter({ hasText: "امیرعلی" }).first().click(); await tid("bdo-picked").waitFor(); await tid("bdt-opt-national_card_front").waitFor({ timeout: 10000 }); await shot("11-r2-step2-states");
   await tid("bdt-opt-national_card_front").click(); await tid("bdt-replace-note").waitFor(); await shot("12-r2-step2-filed-warning");
+  // r3: «سایر» (t1166) inside the «دیگران» tab, scrolled into view
+  await page.locator('[data-testid="bdt-other-grp"]').first().scrollIntoViewIfNeeded().catch(() => {}); await shot("14-r3-other-tab-sayer");
+  await page.locator('[data-testid="bdt-opt-other"]').first().click().catch(() => {}); await page.waitForTimeout(300); await page.locator('[data-testid="bdt-other-title-box"]').first().scrollIntoViewIfNeeded().catch(() => {}); await shot("15-r3-other-tab-sayer-title");
   const ownerRows = queryRow("SELECT COUNT(*) n FROM customers WHERE salesperson_id=3 AND name LIKE '%ستایش‌فر%'"); console.log("owner rows (unchanged, 3):", JSON.stringify(ownerRows));
 } catch (e) { console.log("SHOTS FAILED", e?.stack || e); process.exitCode = 1; await page?.screenshot({ path: path.join(shotsDir, "zz-debug.png") }).catch(() => {}); }
 finally { await browser?.close(); server?.close(); fs.rmSync(dir, { recursive: true, force: true }); }
