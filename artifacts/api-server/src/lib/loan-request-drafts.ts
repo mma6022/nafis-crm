@@ -3,6 +3,7 @@
 // Money rules: a draft only *points* at an existing loan_filing_fee_charges row. Nothing here moves,
 // refunds or re-prices money; pricing and reuse stay in routes/loan-applications.ts.
 // Notifications are in-CRM rows in site_notification_events only (no SMS / outbound message).
+import { creditIsFresh } from "./credit-validity";
 import { crmDb, execute, executeChanges, queryRow, queryRows, runImmediateTransaction, type SqlValue } from "./crm-db";
 import type { AuthUser } from "./auth";
 import { customerSearchSql } from "./customer-id-search";
@@ -173,7 +174,7 @@ export function shapeDraft(r: any, u: AuthUser | null, nowMs = Date.now()) {
   const paidMs = r.fee_paid_at ? Date.parse(r.fee_paid_at) : null;
   const waitFrom = updatedMs; // HANDOFF §6: waiting time (and its colour) counts from the last save
   const autoDeleteAt = r.fee_charge_id == null && autoDeleteEnabled() ? new Date(updatedMs + UNPAID_TTL_DAYS * DAY_MS).toISOString() : null;
-  const creditFresh = !!r.credit_completed_at && Date.parse(r.credit_completed_at) >= nowMs - DAY_MS;
+  const creditFresh = creditIsFresh(r.credit_completed_at, nowMs); // t1158: admin validity setting
   return {
     id: Number(r.id), customerId: Number(r.customer_id), customerName: r.customer_name, customerPhone: r.customer_phone,
     status: r.deleted_at ? r.status : "pending_registration", source: r.source,

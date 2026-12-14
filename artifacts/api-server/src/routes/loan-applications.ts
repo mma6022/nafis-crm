@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import multer from "multer";
+import { creditFreshCutoffIso } from "../lib/credit-validity";
 import { crmDb, databasePath, execute, executeChanges, queryRow, queryRows, runImmediateTransaction, runTransaction } from "../lib/crm-db";
 import { documentStoreDir, isAllowedStoredFile, migrateStoredFileToDataDir, resolveCrmDataDir } from "../lib/crm-data-dir";
 import { bdtSourceByDocument } from "../lib/bale-doc-tagging";
@@ -304,7 +305,7 @@ function primaryTemplateReady(templateId: number | null): boolean {
   return mappings.filter((mapping: any) => mappingSource(mapping) === "loanPlan" && mapping?.loanPlanField === "loanPlan.principalAmount").length === 1;
 }
 export function freshSuccessfulCredit(customerId: number) {
-  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const cutoff = creditFreshCutoffIso(); // t1158: admin setting «اعتبار اعتبارسنجی», not a hardcoded 24 h
   return queryRow<any>(
     `SELECT checks.status,checks.completed_at,checks.score,checks.score_label
      FROM customer_credit_checks checks
