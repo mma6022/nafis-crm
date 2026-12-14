@@ -22,6 +22,7 @@ import {
   mtFlagOn, resolveTeam, resolveTeamSalesConfig, nextP1Owner, peekP1Owner, type ResolveHint,
 } from "./multi-team";
 import { chooseCloserFor, type CloserChoice } from "./closer-return";
+import { aaCustomerFacts, aaDecide, aaFlagOn, aaLog, type AaContext } from "./auto-assign-rules";
 import { cqTransferGate } from "./call-queue-r3";
 import { csCheckView, csLegacyTolerate, csMarked, csMetaOf, csOn, csPrepare, csRecordForm, csRulesView, csValuesOfAnswers, type CsKey, type CsMeta } from "./call-summary-fields-core";
 import { consultProfile, dataFromAnswers, latestConsultApplicantProfile, officialGrade, recordFirstCallVersion, recordFirstCallEditVersion } from "./consult-profile";
@@ -236,8 +237,9 @@ function ensureReminderSmsTable() {
 export type PromoteResult = {
   customerId: number; closerSalespersonId: number; closerName: string; dueAt: string; dueLabel: string;
   reminderId: number | null; callLogId: number; notificationId: number | null; message: string;
-  /** crm-kz-return: how the closer was chosen — back to the previous expert, or the fair split (round-robin). */
-  assignment: CloserChoice["kind"]; assignmentLabel: string;
+  /** crm-kz-return: how the closer was chosen — back to the previous expert, or the fair split (round-robin).
+   *  t1172 (flag.auto_assign_rules_v1): «auto_rule» = an admin rule chose the expert; «kept» = nobody moved (switch OFF / no rule). */
+  assignment: CloserChoice["kind"] | "auto_rule" | "kept"; assignmentLabel: string;
 };
 
 /**
@@ -247,8 +249,20 @@ export type PromoteResult = {
  */
 function promoteInTx(c: CustomerState, actor: Actor, cfg: TeamSalesConfig, source: PriorityChange["source"],
   reason: string | null, now: Date, note: string | null = null): PromoteResult {
-  const choice = chooseCloserFor(c.id, c.salesperson_id, cfg);
-  const closer = choice.kind === "previous_expert" ? choice.salespersonId : nextCloserSalespersonId(cfg, { customerId: c.id, salespersonId: c.salesperson_id });
+  // t1172 «ارسال خودکار مشتری» (flag.auto_assign_rules_v1 ON): an enabled matching rule (switch ON) decides instead of the closer hand-off.
+  // «legacy» (switch OFF, no rule, target unavailable) → the closer hand-off below runs exactly as today.
+  // Only a «پیش کارشناس فعلی بماند» rule (or a rule whose target is the current owner) keeps the customer (keepP1InTx).
+  let aaTo: number | null = null; let aaLabel = "";
+  if (aaFlagOn()) {
+    const ctx: AaContext = { event: "priority_1", customerId: c.id, priority: 1, ownerSalespersonId: c.salesperson_id, ...aaCustomerFacts(c.id) };
+    const d = aaDecide(ctx, { commit: true });
+    if (d.kind !== "legacy") aaLog({ ctx, decision: d, via: String(source), actorUserId: actor.id, now });
+    if (d.kind === "keep") return keepP1InTx(c, actor, source, reason, now, note, d.reasonFa);
+    if (d.kind === "assign") { aaTo = d.toSalespersonId; aaLabel = `ارسال خودکار: ${d.rule.name}`; }
+  }
+  const choice: { kind: PromoteResult["assignment"]; label: string } = aaTo != null ? { kind: "auto_rule", label: aaLabel } : chooseCloserFor(c.id, c.salesperson_id, cfg);
+  const closer = aaTo != null ? aaTo : choice.kind === "previous_expert" ? (choice as Extract<CloserChoice, { kind: "previous_expert" }>).salespersonId
+    : nextCloserSalespersonId(cfg, { customerId: c.id, salespersonId: c.salesperson_id });
   // crm-call-queue R3 «بررسی سپردن» (flag.transfer_check, OFF = no-op): may throw before any write of this hand-off → whole transaction (cursor too) rolls back.
   const tcOverride = cqTransferGate({ customerId: c.id, customerName: c.name, fromSp: c.salesperson_id, toSp: closer, actor, source, now });
   const nowIso = now.toISOString();
@@ -328,6 +342,33 @@ function promoteInTx(c: CustomerState, actor: Actor, cfg: TeamSalesConfig, sourc
     newSalespersonId: closer, actorUserId: actor.id, source, reason: [choice.label, reason, note].filter(Boolean).join(" — "), at: nowIso });
   return { customerId: c.id, closerSalespersonId: closer, closerName, dueAt, dueLabel, reminderId, callLogId, notificationId,
     message: `به ${closerName} واگذار شد`, assignment: choice.kind, assignmentLabel: choice.label };
+}
+
+/**
+ * t1172: P1 without a hand-off (a «پیش کارشناس فعلی بماند» rule, or a rule whose target is the current owner; switch ON). Same shape as closerSelfUpgrade:
+ * priority=1 only, one timeline row, no bell / reminder / SMS, one history row (source expert_upgrade, owner unchanged — so the
+ * qualifier P1 commission event, which reads source qualifier_form / promote, is not created for a customer nobody was handed).
+ */
+function keepP1InTx(c: CustomerState, actor: Actor, source: PriorityChange["source"], reason: string | null, now: Date, note: string | null, why: string): PromoteResult {
+  const nowIso = now.toISOString();
+  const preMax = Number(queryRow<{ m: number | null }>("SELECT MAX(id) AS m FROM site_notification_events")?.m ?? 0);
+  const changed = executeChanges("UPDATE customers SET priority=1 WHERE id=? AND salesperson_id IS ? AND status='in_progress'", [c.id, c.salesperson_id]);
+  if (changed !== 1) throw new TeamSalesError(409, "پرونده همزمان تغییر کرد؛ دوباره تلاش کنید.");
+  const nameOf = (id: number | null) => id == null ? null : queryRow<{ name: string }>("SELECT name FROM salespersons WHERE id=?", [id])?.name ?? null;
+  const ownerName = nameOf(c.salesperson_id) ?? "کارشناس فعلی";
+  const actorName = (actor.salespersonId != null ? nameOf(actor.salespersonId) : null) ?? actor.fullName ?? "کارشناس";
+  const prev = c.priority == null ? "بدون اولویت" : `اولویت ${fa(c.priority)}`;
+  const callLogId = execute(
+    `INSERT INTO call_logs (customer_id, salesperson_id, subject, customer_request, expert_notes, created_at, salesperson_name_snapshot)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [c.id, actor.salespersonId ?? null, `ارتقا به اولویت ۱ توسط ${shortName(actorName)}`, null,
+      [`پرونده نزد ${ownerName} ماند — قبلاً ${prev}${source === "qualifier_form" ? " — از فرم تماس اول" : ""}`, why, note ? `یادداشت: ${note}` : null].filter(Boolean).join("\n"),
+      nowIso, actorName]);
+  executeChanges("DELETE FROM site_notification_events WHERE id>? AND customer_id=?", [preMax, c.id]);
+  logPriorityChange({ customerId: c.id, oldPriority: c.priority, newPriority: 1, oldSalespersonId: c.salesperson_id, newSalespersonId: c.salesperson_id,
+    actorUserId: actor.id, source: "expert_upgrade", reason: [why, reason, note].filter(Boolean).join(" — "), at: nowIso, always: true });
+  return { customerId: c.id, closerSalespersonId: Number(c.salesperson_id ?? 0), closerName: ownerName, dueAt: "", dueLabel: "", reminderId: null, callLogId,
+    notificationId: null, message: `اولویت ۱ شد و نزد ${ownerName} ماند`, assignment: "kept", assignmentLabel: why };
 }
 
 /** crm-kz-return: who a hand-off of THIS customer would go to (previous expert or fair-split turn), without reserving it. */
