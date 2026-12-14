@@ -87,9 +87,16 @@ try {
   await tid("bdt-opt-national_card_front").click(); await shot("06-other-step2-selected");
   await tid("bdt-save").click(); await page.waitForTimeout(1200);
   await page.evaluate((id) => document.getElementById("bbm-" + id)?.scrollIntoView({ block: "center" }), m1); await shot("07-after-save-chip-in-chat");
+  { const bell = page.locator('.ss-i', { hasText: 'یادآورها' }).first(); if (await bell.count()) await bell.hover({ force: true }).catch(() => {}); await shot("13-r2-toast-vs-reminders-tooltip"); }
   const bundle = await page.evaluate(async (c) => (await (await fetch("/api/bale-bot/chats/" + c + "/doc-tags")).json()).tags, chat); console.log("tags", JSON.stringify(bundle));
   await tid("bdt-change").click(); await tid("bdt-sheet").waitFor(); await shot("08-reopen-other-prefilled");
   await tid("bdo-tab-self").click(); await shot("09-self-tab-on-tagged-for-other");
+  // r2: the second photo, filed for the same target: step 2 shows the target's states («ثبت شده») and the replacement warning
+  await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+  await tid("bdt-btn-" + m2).click(); await tid("bdt-sheet").waitFor();
+  await tid("bdo-tab-other").click(); await tid("bdo-search").fill("ستایش"); await tid("bdo-results").waitFor({ timeout: 10000 }); await shot("10-r2-results-id-badges");
+  await page.locator('[data-testid^="bdo-res-"]').filter({ hasText: "امیرعلی" }).first().click(); await tid("bdo-picked").waitFor(); await tid("bdt-opt-national_card_front").waitFor({ timeout: 10000 }); await shot("11-r2-step2-states");
+  await tid("bdt-opt-national_card_front").click(); await tid("bdt-replace-note").waitFor(); await shot("12-r2-step2-filed-warning");
   const ownerRows = queryRow("SELECT COUNT(*) n FROM customers WHERE salesperson_id=3 AND name LIKE '%ستایش‌فر%'"); console.log("owner rows (unchanged, 3):", JSON.stringify(ownerRows));
 } catch (e) { console.log("SHOTS FAILED", e?.stack || e); process.exitCode = 1; await page?.screenshot({ path: path.join(shotsDir, "zz-debug.png") }).catch(() => {}); }
 finally { await browser?.close(); server?.close(); fs.rmSync(dir, { recursive: true, force: true }); }

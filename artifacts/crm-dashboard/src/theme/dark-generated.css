@@ -3999,7 +3999,7 @@ html[data-theme="dark"] .smc-root .smc-nex{border:1px solid #525462;background:#
 @container smc (max-width:640px){html[data-theme="dark"] .smc-root .smc-date{background:none}}
 @container smc (max-width:640px){html[data-theme="dark"] .smc-root .smc-tbl tr{border-bottom:1px solid var(--line)}}
 @container smc (max-width:640px){html[data-theme="dark"] .smc-root .smc-tbl td{border:0}}
-html[data-theme="dark"] .smc-root.smc-page{--top-h:0px}
+html[data-theme="dark"] .smc-root.smc-page{--top-h:var(--nf-topbar-stuck-h,0px)}
 html[data-theme="dark"] .smc-root .smc-ttl h1{color:var(--ink)}
 html[data-theme="dark"] .smc-root select.smc-sel{background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%)}
 html[data-theme="dark"] .smc-root .smc-tok.smc-on{background:var(--ink);color:#ffffff;border-color:var(--ink)}
@@ -8055,3 +8055,5 @@ html[data-theme="dark"] [style^="color: var(--nf-gold-300)"]{color:var(--nfd-nf-
 html[data-theme="dark"] [style^="color: var(--nf-gold-700)"]{color:var(--nfd-nf-gold-700-fg) !important}
 html[data-theme="dark"] [style^="color: var(--nf-ink-muted)"]{color:var(--nfd-nf-ink-muted-fg) !important}
 html[data-theme="dark"] [style^="color: var(--nf-ink-soft)"]{color:var(--nfd-nf-ink-soft-fg) !important}
+html[data-theme="dark"] .bbt .bdo-cid{border:0}
+html[data-theme="dark"] .bbt .bdo-cid:focus-visible{outline:none;box-shadow:var(--nfd-nf-ring-shadow)}

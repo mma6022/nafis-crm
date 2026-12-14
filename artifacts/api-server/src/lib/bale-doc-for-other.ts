@@ -12,7 +12,8 @@
  */
 import { execute, queryRow, queryRows } from "./crm-db";
 import { bdtCanTag, bdtTag, bdtUntag, ensureBdtSchema, type BdtActor, type BdtResult } from "./bale-doc-tagging";
-import { smcAssignedOwnerClause } from "./smc-access-scope";
+import { smcAssignedOwnerClause, smcCanViewCustomer } from "./smc-access-scope";
+import { bvaSalespersonIds } from "./bale-view-as";
 
 let schemaDone = false;
 export function ensureBdtOtherSchema(): void {
@@ -38,7 +39,8 @@ const FA = "۰۱۲۳۴۵۶۷۸۹", AR = "٠١٢٣٤٥٦٧٨٩";
 export const latinDigits = (s: string) => s.replace(/[۰-۹]/g, (d) => String(FA.indexOf(d))).replace(/[٠-٩]/g, (d) => String(AR.indexOf(d)));
 const persianLetters = (s: string) => s.replace(/ي/g, "ی").replace(/ك/g, "ک");
 
-export type BdtTarget = { id: number; name: string; phoneMasked: string; nationalTail: string | null; status: string | null; expert: string | null };
+/** Armita r2: the CRM shows phone numbers in full to staff who may open the customer; the masked form is only for a file the actor cannot open. */
+export type BdtTarget = { id: number; name: string; phone: string; phoneMasked: boolean; nationalTail: string | null; status: string | null; expert: string | null };
 const maskPhone = (p: string | null) => { const d = String(p ?? ""); return d.length >= 8 ? `${d.slice(0, 4)}•••${d.slice(-4)}` : d ? "•••" : ""; };
 
 /**
@@ -78,10 +80,22 @@ export function bdtSearchTargets(actor: BdtActor & { customerScope?: "all" | "as
   for (const r of rows) {
     if (!bdtCanTag(actor, Number(r.id))) continue;
     const nc = latinDigits(String(r.national_code ?? "")).replace(/\D/g, "");
-    out.push({ id: Number(r.id), name: String(r.name ?? ""), phoneMasked: maskPhone(r.phone), nationalTail: nc.length >= 4 ? nc.slice(-4) : null, status: r.status ?? null, expert: r.spn ?? null });
+    const canOpen = bdtCanOpenCustomer(actor, Number(r.id));
+    out.push({ id: Number(r.id), name: String(r.name ?? ""), phone: canOpen ? String(r.phone ?? "") : maskPhone(r.phone), phoneMasked: !canOpen, nationalTail: nc.length >= 4 ? nc.slice(-4) : null, status: r.status ?? null, expert: r.spn ?? null });
     if (out.length >= limit) break;
   }
   return out;
+}
+
+/** May the actor open this customer's file (read)? Admin / sales manager / scope all, own customer, delegated bot views, or a manager's view grant (team | all). */
+export function bdtCanOpenCustomer(actor: BdtActor & { customerScope?: "all" | "assigned"; salesManager?: boolean; baseRole?: string }, customerId: number): boolean {
+  if (actor.role === "admin" || actor.role === "sales_manager" || actor.salesManager === true || actor.baseRole === "sales_manager" || actor.customerScope === "all") return true;
+  const c = queryRow<{ salesperson_id: number | null }>("SELECT salesperson_id FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [customerId]);
+  if (!c) return false;
+  if (actor.salespersonId != null && c.salesperson_id != null && Number(c.salesperson_id) === Number(actor.salespersonId)) return true;
+  try { if (c.salesperson_id != null && bvaSalespersonIds(actor as any).map(Number).includes(Number(c.salesperson_id))) return true; } catch { /* no delegated views */ }
+  try { if (smcCanViewCustomer(actor as any, customerId, "customers")) return true; } catch { /* console off */ }
+  return false;
 }
 
 /** The customer an active tag on this message belongs to (null when untagged). */
