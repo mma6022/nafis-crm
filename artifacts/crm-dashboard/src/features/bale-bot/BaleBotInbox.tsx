@@ -2,6 +2,8 @@
    Design: nafis-design/screens/bale (45 scenes). Nothing here ever sends without an explicit expert action:
    desktop Enter or a click on «ارسال»/«ثبت» sends (t992); Shift+Enter and touch Enter insert a newline;
    canned replies only fill the composer; «درخواست شماره» is an explicit expert action. */
+import { PlatformDot } from '@/features/social-bots/api';
+import '@/features/social-bots/social-bots.css';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'wouter';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -117,7 +119,8 @@ function Inbox({ me }: { me: BbMe }) {
   const ctxQ = useChatCtx(sel, ws);
   useEffect(() => { setBwsDockHint(ws); return () => setBwsDockHint(false); }, [ws]); // «فضای کار بله»: 390 dock marks «ربات بله»
   const tq = tagQuery(tagFilter);
-  const qs = new URLSearchParams({ filter, ...(q.trim() ? { q: q.trim() } : {}), ...(expert ? { expert: String(expert) } : {}), ...(ws && star ? { star } : {}), ...tq }).toString();
+  const [platform, setPlatform] = useState(''); // t1154 (flag.social_bots_v1): messenger filter, only while me.social is set
+  const qs = new URLSearchParams({ filter, ...(platform && me.social ? { platform } : {}), ...(q.trim() ? { q: q.trim() } : {}), ...(expert ? { expert: String(expert) } : {}), ...(ws && star ? { star } : {}), ...tq }).toString();
   const listQ = useQuery<BbChats>({ queryKey: ['bb-chats', qs], queryFn: () => bbFetch(`/bale-bot/chats?${qs}`), refetchInterval: 5000, staleTime: 4_000 });
   const chatQ = useQuery<{ chat: BbChat; messages: BbMessage[]; hasMore?: boolean }>({
     queryKey: ['bb-chat', sel],
@@ -212,7 +215,7 @@ function Inbox({ me }: { me: BbMe }) {
     <style>{'@media (max-width:1023px){body:has(.bbt .pg.chv) .diag-floating{display:none!important}}'}</style>
     <main className={`pg bbpg${mob === 'chat' ? ' chv' : ''}`}>
       <div className={`bx${allEmpty || !sel ? ' np' : ''}`} data-m={mob}>
-        <ListPane me={me} data={listData} loading={listQ.isLoading} sel={sel} filter={filter} setFilter={setFilter} tagFilter={tagFilter} setTagFilter={setTagFilter} q={q} setQ={setQ} expert={expert} setExpert={setExpert} toast={toast} onMark={markUnread} />
+        <ListPane platform={platform} setPlatform={setPlatform} me={me} data={listData} loading={listQ.isLoading} sel={sel} filter={filter} setFilter={setFilter} tagFilter={tagFilter} setTagFilter={setTagFilter} q={q} setQ={setQ} expert={expert} setExpert={setExpert} toast={toast} onMark={markUnread} />
         {sel != null && chat ? <>
           <ChatPane me={me} chat={chat} messages={chatQ.data!.messages} hasMore={chatQ.data!.hasMore} toast={toast} err={err} refresh={refresh} onAsk={askContact}
             onSearch={() => setModal({ k: 'search' })} onLead={() => setModal({ k: 'lead' })} onDelete={(m) => setModal({ k: 'del', m })} back={() => nav(inboxPath(null, prefs))}
@@ -240,7 +243,7 @@ function Inbox({ me }: { me: BbMe }) {
   </div></BwInboxCtx.Provider>;
 }
 
-function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTagFilter, q, setQ, expert, setExpert, toast, onMark }: { me: BbMe; data?: BbChats; loading: boolean; sel: number | null; filter: string; setFilter: (f: 'all' | 'unread' | 'unlinked' | 'pending') => void; tagFilter: TagFilterState; setTagFilter: (v: TagFilterState) => void; q: string; setQ: (s: string) => void; expert: number | ''; setExpert: (n: number | '') => void; toast: (t: string) => void; onMark: (id: number, on: boolean) => void }) {
+function ListPane({ platform = '', setPlatform, me, data, loading, sel, filter, setFilter, tagFilter, setTagFilter, q, setQ, expert, setExpert, toast, onMark }: { platform?: string; setPlatform?: (p: string) => void; me: BbMe; data?: BbChats; loading: boolean; sel: number | null; filter: string; setFilter: (f: 'all' | 'unread' | 'unlinked' | 'pending') => void; tagFilter: TagFilterState; setTagFilter: (v: TagFilterState) => void; q: string; setQ: (s: string) => void; expert: number | ''; setExpert: (n: number | '') => void; toast: (t: string) => void; onMark: (id: number, on: boolean) => void }) {
   const [, nav] = useLocation();
   // t1068: row menu («علامت خوانده‌نشده» / «برداشتن علامت») on right-click / long-press and on the row's ⋮ button.
   const [rowMenu, setRowMenu] = useState<number | null>(null);
@@ -294,6 +297,9 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
         {(data?.experts ?? []).map((e) => <button key={e.id} className="fb" type="button" role="radio" aria-checked={expert === e.id} onClick={() => setExpert(e.id)}>{e.name}</button>)}</div>
         : null}
       {!fh && me.view === 'own' && u ? <div className="botl"><span className="lg-b"><I n="bale" /></span><span className="bk">ربات من</span><span className="u">@{u}</span><button className="btn lk sm" type="button" aria-label={`کپی لینک ربات من، ble.ir/${u}`} onClick={() => copyText(`https://ble.ir/${u}`, toast)}><I n="copy" />لینک ربات من</button></div> : null}
+      {me.social && setPlatform ? <div className="flt sb-pfl" role="radiogroup" aria-label="پیام‌رسان" data-testid="bb-platforms">
+        <button className="fb" type="button" role="radio" aria-checked={platform === ''} onClick={() => setPlatform('')}>همهٔ پیام‌رسان‌ها</button>
+        {me.social.platforms.map((p) => <button key={p.key} className="fb" type="button" role="radio" aria-checked={platform === p.key} onClick={() => setPlatform(p.key)} data-testid={'bb-pf-' + p.key}><PlatformDot p={p.key} size={16} />{p.label}{data?.counts.platforms?.[p.key] ? <span className="n">{fa(data.counts.platforms[p.key])}</span> : null}</button>)}</div> : null}
       <label className="srch"><I n="search" /><input type="search" placeholder="جستجوی نام، نام کاربری، شناسه یا شماره" aria-label="جستجوی گفتگو" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       {fh ? <ChipRow label="فیلتر وضعیت و ستاره">
         <span role="radiogroup" aria-label="فیلتر گفتگوها" className="bfh-grp">
@@ -330,6 +336,7 @@ function ListPane({ me, data, loading, sel, filter, setFilter, tagFilter, setTag
           if (!linked(c)) tags.push(<span key="nl" className="chip r"><I n="user-x" />وصل‌نشده به مشتری</span>);
           if (otherFile(c)) tags.push(<span key="ot" className="exc">پرونده‌ی {c.customer?.expert}</span>);
         }
+        if (me.social && c.source) tags.unshift(<span key="pl" className="sb-chip" data-testid={'bb-src-' + c.id}><PlatformDot p={c.platform ?? 'bale'} size={18} />{c.source}</span>); // t1154: source, shown like the expert name
         const expertName = ((me.view === 'all' || !c.mine) && c.expert.name) ? c.expert.name : null;
         if (!fh && expertName) tags.push(<span key="ex" className="exc">{expertName}</span>);
         if (c.notices.some((n) => n.kind === 'mgr_wrote')) tags.push(<span key="mg" className="chip g"><I n="bell" />پیام مدیر</span>);
@@ -757,7 +764,7 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
     <input ref={pick} type="file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { const k = kindRef.current === 'document' && /^video\//.test(f.type) ? 'video' : kindRef.current === 'document' && /^image\//.test(f.type) ? 'photo' : kindRef.current; setFile({ f, kind: k }); setPop(null); } }} />
     {rec ? <p className="recm"><b>{fd((recB / 1048576).toFixed(1)).replace('.', '٫')} از {fa(L.voiceBytes / 1048576)} مگابایت</b>؛ اگر بیشتر شود، به‌صورت فایل صوتی فرستاده می‌شود.</p>
       : n >= warn ? <p className="cnt" role="status">{fd(n)} از {fd(L.textMax)} نویسه</p>
-      : me.view === 'all' ? <p className="czh"><I n="lock" />مشتری پیام را از {chat.bots?.find((b) => b.id === chat.id)?.label ?? `ربات ${chat.expert.name}`} می‌بیند<span className="czh-x">؛ برچسب نام شما فقط در CRM است.</span></p> : null}
+      : me.view === 'all' ? <p className="czh"><I n="lock" />مشتری پیام را از {(chat.platform && chat.platform !== 'bale' ? chat.source : null) ?? chat.bots?.find((b) => b.id === chat.id)?.label ?? `ربات ${chat.expert.name}`} می‌بیند<span className="czh-x">؛ برچسب نام شما فقط در CRM است.</span></p> : null}
       {emojiOn ? <EmojiPanel open={em.open} mobile={em.mobile} recent={em.recent} onPick={em.pick} onClose={em.close} btnRef={emojiBtnRef} /> : null}
   </div>;
 }

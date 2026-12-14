@@ -267,7 +267,7 @@ function chatView(c: ChatRow & { owner_id: number }, u: BbUser, tagMap?: Consult
     canWrite: onPlatform ? bbCanSendAs(u, c) && sbChatWritable(c.bot_id) : bbCanSendAs(u, c) && botLive(bot) && botSends(bot), sendBlocked: !bbCanSendAs(u, c) ? "view_only" : onPlatform ? (sbChatWritable(c.bot_id) ? null : "bot_off") : !botSends(bot) ? "no_send" : !botLive(bot) ? "bot_off" : null,
     mine: c.owner_id === u.id || sharedBotAssignedTo(u, c),
     sharedCustomerBot: shared,
-    sourceChip: shared ? "ربات نفیس وام" : null,
+    sourceChip: shared && !(sbOn() && onPlatform) ? "ربات نفیس وام" : null, // t1154: platform chats carry their own source chip
     waitingAssignment,
     assignedExpertName: assignedName,
     routedExisting: !!(shared && c.customer_id && !c.lead_from_bale),

@@ -6,6 +6,8 @@ import { fa, faDate, messageError, shApi, type ShConnectView } from './api';
 import { AfterConnect, Radio, Switch, Wizard } from './ui';
 import { RedirectWizard } from './RedirectWizard';
 import { ContactSyncWizard } from './ContactSyncWizard';
+import { PlatformBots } from '@/features/social-bots/PlatformBots';
+import { useSbMe } from '@/features/social-bots/api';
 
 type Bot = { id: number; network: string; networkLabel: string; name: string; handle: string | null; unified: boolean; status: 'draft' | 'connected' | 'off' | 'pending_test'; managers: string[]; lastMessageAt: string | null };
 type Legacy = { id: number; name: string; liveStatus: string; customers: number; moved: number; percent: number; redirectAuto: boolean; migratedAt: string | null; offAt: string | null; state: 'redirecting' | 'readonly' | 'off' };
@@ -21,6 +23,7 @@ const BotAt = ({ name }: { name: string | null | undefined }) => {
 function onceReady(d: Data) { return Boolean(d.isSuperAdmin && d.connect?.tokenSaved && d.connect?.tested && d.redirectEnabled && !d.redirectDisabledReason && !d.redirectDone); }
 export function BotsTab({ toast }: { toast: (t: string) => void }) {
   const q = useQuery<Data>({ queryKey: ['sh-bots'], queryFn: () => shApi('/bots'), retry: false });
+  const sb = !!useSbMe().data?.bots; // t1154: messenger bots are connected from «ربات‌های پیام‌رسان‌ها» below; the old «به‌زودی» add wizard is hidden
   const [add, setAdd] = useState(false); const [redir, setRedir] = useState(false); const [err, setErr] = useState('');
   const [conn, setConn] = useState(false); const [campaign, setCampaign] = useState(false); const [paid, setPaid] = useState(false); const [cs, setCs] = useState(false);
   const [mig, setMig] = useState<Legacy | null>(null);
@@ -28,10 +31,10 @@ export function BotsTab({ toast }: { toast: (t: string) => void }) {
   const act = async (fn: () => Promise<unknown>, ok: string) => { setErr(''); try { await fn(); await q.refetch(); toast(ok); } catch (e) { setErr(messageError(e)); } };
   if (q.isLoading) return <p className="sh-sub">در حال دریافت…</p>;
   if (!q.data) return <p className="sh-err" role="alert">دریافت ربات‌ها انجام نشد.</p>;
-  const d = q.data; const free = d.networks.filter((n) => !d.bots.some((b) => b.network === n.key));
+  const d = q.data; const free = sb ? [] : d.networks.filter((n) => !d.bots.some((b) => b.network === n.key));
   return <>
     <div className="sh-sech"><span className="sh-chip tint">یک مشتری در همهٔ شبکه‌ها</span><span className="sh-sp" />
-      <button type="button" className="sh-btn pri sm" onClick={() => setAdd(true)} disabled={!free.length} data-testid="sh-bot-add"><Plus aria-hidden="true" />افزودن ربات</button></div>
+      {sb ? null : <button type="button" className="sh-btn pri sm" onClick={() => setAdd(true)} disabled={!free.length} data-testid="sh-bot-add"><Plus aria-hidden="true" />افزودن ربات</button>}</div>
     <div className="sh-grid sh-g2">
       {d.bots.map((b) => { const [st, cls] = STATUS[b.status]; return <article className="sh-card sh-botc" key={b.id} data-testid={`sh-bot-${b.network}`}>
         <div className="hd"><span className="sh-ava" aria-hidden="true">{NET_LETTER[b.network] ?? 'ر'}</span><div className="sh-sp"><h3 className="sh-h3">{b.name.includes(b.networkLabel) ? b.name : `${b.name}، ${b.networkLabel}`}</h3><div className="sh-sub" dir="auto" style={{ textAlign: 'right' }}>{b.handle ? <BotAt name={b.handle} /> : 'هنوز نشانی ندارد'}</div></div><span className={`sh-chip ${cls}`}>{st}</span></div>
@@ -48,6 +51,7 @@ export function BotsTab({ toast }: { toast: (t: string) => void }) {
       </article>; })}
       {free.length ? <button type="button" className="sh-addc" onClick={() => setAdd(true)} data-testid="sh-bot-add-card"><Plus aria-hidden="true" /><b>افزودن ربات یک شبکهٔ دیگر</b><span className="sh-sub">{free.map((n) => n.label).join('، ')}</span></button> : null}
     </div>
+    {sb ? <PlatformBots toast={toast} /> : null}
     <div className="sh-sech" style={{ marginTop: 28 }}><div><h2 className="sh-h2">ربات‌های قدیمی</h2><div className="sh-sub">مشتری شناخته‌شده در ربات جدید دوباره احراز نمی‌شود</div></div>
       <span className="sh-row sh-wrap" style={{ justifyContent: 'flex-end' }}>
         {d.isSuperAdmin ? (d.redirectDone ? <button type="button" className="sh-btn pri sm" disabled data-testid="sh-redir-done">انجام شد {d.redirectDoneAt ? faDate(d.redirectDoneAt) : ''}</button>
