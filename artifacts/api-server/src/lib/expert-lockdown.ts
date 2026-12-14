@@ -18,6 +18,7 @@
  */
 import type { AuthUser } from "./auth";
 import { cpOn } from "./credit-panel";
+import { crOn } from "./credit-report";
 import { paOn } from "./plan-advisor";
 import { vcFlagOn } from "./voip-call";
 import { s132FlagOn } from "./simotel132";
@@ -267,7 +268,7 @@ export function expertLockdownGuard(req: Request, res: Response, next: NextFunct
   const isRead = req.method === "GET" || req.method === "HEAD";
   const mcCaseIds = mcLockdownIds(req, path);
   const isMcCaseRead = Boolean(mcCaseIds && /^\/multi-case\/cases\/\d+$/.test(path));
-  const ctIds = ctLockdownIds(req, path, Number(u!.id)) ?? vcLockdownIds(req, path, Number(u!.id)) ?? csLockdownIds(req, path, Number(u!.id)) ?? rvLockdownIds(req.method, path, Number(u!.id)) ?? mcCaseIds ?? dciLockdownIds(req, path) ?? shLockdownIds(req, path);
+  const ctIds = ctLockdownIds(req, path, Number(u!.id)) ?? vcLockdownIds(req, path, Number(u!.id)) ?? csLockdownIds(req, path, Number(u!.id)) ?? rvLockdownIds(req.method, path, Number(u!.id)) ?? mcCaseIds ?? dciLockdownIds(req, path) ?? shLockdownIds(req, path) ?? crLockdownIds(req, path);
   if (ctIds) {
     for (const id of ctIds) {
       const smcView = isRead && (smcCanViewCustomer(u!, id, "customers") || (isMcCaseRead && smcCanViewCustomer(u!, id, "loan_files")));
@@ -383,6 +384,18 @@ function mcLockdownIds(req: Request, path: string): number[] | null {
 // whatever the customer's current list; other experts' calls keep the customer rule here and the handlers' own-call check (403/404).
 function ctOwnEvent(where: string, arg: string | number, userId: number): boolean {
   return !!queryRow(`SELECT 1 x FROM voip_after_call_events WHERE ${where} AND is_live=0 AND expert_user_id=? LIMIT 1`, [arg, userId]);
+}
+/** t1145 «دانلود فایل اعتبارسنجی» (flag ON only): the report routes carry the customer in the check id / query — map it to the single-customer rule. */
+function crLockdownIds(req: Request, path: string): number[] | null {
+  if (req.method !== "GET") return null;
+  const m = /^\/credit-checks\/(report-info|latest\/report|(\d+)\/report)$/.exec(path);
+  if (!m || !crOn()) return null;
+  if (m[2]) {
+    const r = queryRow<{ customer_id: number }>("SELECT customer_id FROM customer_credit_checks WHERE id=?", [Number(m[2])]);
+    return r ? [Number(r.customer_id)] : [];
+  }
+  const id = Number((req.query as Record<string, unknown>)?.customerId);
+  return Number.isSafeInteger(id) && id > 0 ? [id] : [];
 }
 function ctLockdownIds(req: Request, path: string, userId: number): number[] | null {
   const audio = /^\/voip\/recordings\/([A-Za-z0-9_.-]{1,128})\/(audio|download)$/.exec(path);

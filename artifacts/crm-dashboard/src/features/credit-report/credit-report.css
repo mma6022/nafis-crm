@@ -1,0 +1,24 @@
+/* «دانلود فایل اعتبارسنجی» (t1145, flag.credit_report_download_v1). 44px touch target, RTL, light + dark. */
+.crd{display:inline-flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:100%;direction:rtl}
+.crd-tip{display:inline-flex}
+.crd-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;min-width:44px;padding:0 16px;border-radius:12px;
+  border:1px solid #C9CEDF;background:#fff;color:#0B1450;font:inherit;font-size:15px;font-weight:800;line-height:1.2;cursor:pointer;white-space:nowrap;max-width:100%}
+.crd-btn:hover:not(:disabled){background:#EEF0FA;border-color:#BCC3EC}
+.crd-btn:focus-visible{outline:3px solid #BCC3EC;outline-offset:2px}
+.crd-btn:disabled{opacity:.55;cursor:not-allowed;pointer-events:none}
+.crd-btn svg{flex:none}
+.crd-spin{animation:crd-rot 1s linear infinite}
+@keyframes crd-rot{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.crd-spin{animation:none}}
+.crd-msg{font-size:13px;font-weight:700;line-height:1.6}
+.crd-msg.err{color:#B42318}
+.crd-msg.tip{color:#5F6B85}
+.crd-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+html[data-theme="dark"] .crd-btn{background:#1c2232;color:#aec4ff;border-color:#515560}
+html[data-theme="dark"] .crd-btn:hover:not(:disabled){background:#242c42;border-color:#626f9b}
+html[data-theme="dark"] .crd-btn:focus-visible{outline-color:#636f9b}
+html[data-theme="dark"] .crd-msg.err{color:#ff9a8f}
+html[data-theme="dark"] .crd-msg.tip{color:#959daf}
+/* inside a result card the button sits on its own line under the text */
+.lwz-result .crd,.cvres .crd{display:flex;margin-top:10px}
+@media (max-width:480px){.crd{max-width:100%}}

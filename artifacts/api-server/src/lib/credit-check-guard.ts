@@ -45,7 +45,7 @@ export function ensureCreditAuditSchema(): void {
   ready = true;
 }
 
-export type CreditAuditAction = "initiate" | "validate" | "renew";
+export type CreditAuditAction = "initiate" | "validate" | "renew" | "report_download";
 /** Replace every occurrence of the OTP (and any 4-8 digit run when an OTP was in play) before anything is stored or sent back. */
 export function scrubOtp(text: string, otp?: string | null): string {
   let out = text;
