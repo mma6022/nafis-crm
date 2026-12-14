@@ -45,6 +45,7 @@ import { useTicksMe, useChatTicks } from '@/features/bale-broadcast/api'; // t11
 import { Tick, tickOf, I as BI } from '@/features/bale-broadcast/ui';
 import './inbox-t1106-dark.css'; // t1106: dark-theme row states for «گفتگوها» (after t1068 so it wins; inert in light)
 import './inbox-t1106-layout.css'; // t1106 r2: desktop glass shell — columns fill to the bottom (both themes)
+import './inbox-t1170.css'; // t1170 r3: expert-dock clearance on desktop; informational view-only bar
 
 function faChatPreview(text: string | null | undefined) {
   if (!text) return text ?? null;
@@ -695,7 +696,9 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
     return () => window.removeEventListener('resize', onResize);
   }, [bw.on]);
   // bot off/err: the design's disabled state. Read-only bot (server-enforced no_send): the design has no wording → disabled silently.
-  if (!chat.canWrite && chat.sendBlocked === 'view_only') return <div className="cz"><p className="czoff"><I n="lock" />فقط مشاهده — پاسخ از ربات این کارشناس را خود او می‌فرستد.</p></div>;
+  // t1170 r3: name the bot owner (real display name); informational grey/navy bar, never the red of «ربات قطع است».
+  if (!chat.canWrite && chat.sendBlocked === 'view_only') { const owner = chat.expert?.name?.trim();
+    return <div className="cz"><p className="czoff czvo" data-testid="bb-view-only"><I n="lock" /><span>{owner ? `فقط مشاهده؛ این گفتگو روی ربات ${owner} است و پاسخ را خود او می‌فرستد.` : 'فقط مشاهده؛ این گفتگو روی ربات کارشناس دیگری است و پاسخ را خود او می‌فرستد.'}</span></p></div>; }
   if (!chat.canWrite && chat.sendBlocked !== 'no_send') return <div className="cz"><p className="czoff"><I n="alert" />ربات قطع است؛ تا وصل شدن دوباره پیامی فرستاده نمی‌شود.</p></div>;
   if (!chat.canWrite) return bw.on
     ? <div className="cz"><textarea ref={taRef} className="ta3" rows={1} aria-label={`پیام به ${chat.name}`} placeholder="پیام بنویسید" disabled data-testid="bws-composer" />

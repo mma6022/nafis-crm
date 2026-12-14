@@ -76,7 +76,10 @@ export function FaPhones({ text }: { text: string }) {
   while ((m = re.exec(text))) {
     if (inLatinWord(text, m.index, m.index + m[0].length)) continue; // r4: stays inside its Latin word, plain text
     if (m.index > last) parts.push(text.slice(last, m.index));
-    parts.push(<bdi key={i++} className="bc-iso" dir="ltr">{fd(m[0])}</bdi>);
+    // t1170 r4: a mobile number inside a bubble shows grouped «۰۹۱۲ ۶۰۸ ۲۸۰۷» (display only; stored text untouched). Only a standalone 11-digit mobile is grouped, never part of a longer digit run (card / id numbers).
+    const isDig = (ch: string | undefined) => !!ch && /[0-9۰-۹٠-٩]/.test(ch);
+    const grouped = m[0][0] !== '#' && !isDig(text[m.index - 1]) && !isDig(text[m.index + m[0].length]) ? formatMobileGrouped(m[0]) : null;
+    parts.push(<bdi key={i++} className="bc-iso" dir="ltr">{grouped && grouped.length === 13 ? grouped : fd(m[0])}</bdi>);
     last = m.index + m[0].length;
   }
   if (!parts.length) return <>{text}</>;

@@ -16,7 +16,7 @@ import { insertCustomerRecord } from "../lib/customer-create";
 import { baleBotAad, baleBotHasKey, sealBotToken } from "../lib/bale-bot-crypto";
 import { setShSendKick } from "../lib/social-hub-send";
 import {
-  ASK_CONTACT_TEXT, sharedRouteAvailable, paidRouteAvailable, BaleBotWorker, BB_LIMITS, baleCall, bbCanManage, bbLog, bbMasterOn, bbNoSendSp, bbUser, bbUserOn, bbView, botById, botLive, botOfUser, botSends,
+  ASK_CONTACT_TEXT, sharedRouteAvailable, paidRouteAvailable, BaleBotWorker, BB_LIMITS, baleCall, BB_EXCLUDED_USER_IDS, bbCanManage, bbLog, bbMasterOn, bbNoSendSp, bbUser, bbUserOn, bbView, botById, botLive, botOfUser, botSends,
   bbNotice, chatName, messageView, redactPhonesInText, ensureBaleBotSchema, fileOwnerUsers, normPhone, filesDir, isBotExpert, BB_EXTRA_EXPERT_USER_IDS, BB_SHARED_BOT_USER_ID, isSharedCustomerBot, nameOf, redact, tokenShapeOk, type BbUser,
 } from "../lib/bale-bot";
 import {
@@ -27,6 +27,7 @@ import { bvaCanAccessSalesperson, bvaCanSeeBotOwner, bvaOwnerUserIds } from "../
 import { bdtTagForOther, bdtTagOwnerMismatch, bdtSearchTargets, bdtOtherInfoByChat, ensureBdtOtherSchema } from "../lib/bale-doc-for-other";
 import { bdtCanTag, bdtChatTags as bdtChatTagsRaw, bdtOn, bdtSlots, bdtTag, bdtTaggable, bdtUntag, ensureBdtSchema } from "../lib/bale-doc-tagging";
 import { dcGet, dcTypesForMedia, mediaClass, returnCustomerDoc } from "../lib/document-catalog";
+import { t1170CustomerAccess, t1170CanReadCustomerChat } from "../lib/bale-chat-history";
 import { ensureBbMarksSchema, bbAllKeyRows, bbBotLabel, bbGroupRows, bbMark, bbMarksOf, bbMergeKeys, bbSiblingCandidates, bbUnmark } from "../lib/bale-inbox-merge";
 import { listOtherDocs, OTHER_DOC_KEY } from "../lib/other-docs";
 
@@ -79,13 +80,33 @@ function chatFor(u: BbUser, id: number): (ChatRow & { owner_id: number }) | unde
   if (!c) return undefined;
   return bbView(u) === "all" || c.owner_id === u.id || sharedBotAssignedTo(u, c) || bvaCanSeeBotOwner(u, c.owner_id) ? c : undefined;
 }
+/** t1170: may this viewer READ this chat? chatFor scope, or the chat is linked to a customer the viewer can access (read-only history). */
+const t1170Access = (res: Response, u: BbUser) => t1170CustomerAccess(u, res.locals.authUser as AuthUser | undefined);
+function chatRowById(id: number) { return queryRow<ChatRow & { owner_id: number }>("SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.id=?", [id]); }
+function chatForRead(res: Response, u: BbUser, id: number): { c: ChatRow & { owner_id: number }; history: boolean } | undefined {
+  const own = chatFor(u, id); if (own) return { c: own, history: false };
+  const c = chatRowById(id); if (!c) return undefined;
+  return t1170CanReadCustomerChat(u, c, t1170Access(res, u)) ? { c, history: true } : undefined;
+}
+/** t1170: rows of the same person (merge key) whose messages join this thread as read-only history. */
+function t1170HistoryParts(res: Response, u: BbUser, c: ChatRow & { owner_id: number }) {
+  const custIds = new Set<number>();
+  const cand = bbSiblingCandidates(c); const keys = bbMergeKeys(cand); const k = keys.get(c.id);
+  const same = cand.filter(r => keys.get(r.id) === k);
+  if (c.customer_id != null) custIds.add(Number(c.customer_id));
+  for (const r of same) if (r.customer_id != null) custIds.add(Number(r.customer_id));
+  const can = t1170Access(res, u);
+  if (![...custIds].some(cid => can(cid))) return [] as Array<ChatRow & { owner_id: number }>;
+  return same.filter(r => r.id !== c.id && !chatFor(u, r.id)).map(r => chatRowById(r.id))
+    .filter((r): r is ChatRow & { owner_id: number } => !!r && !BB_EXCLUDED_USER_IDS.includes(Number(r.owner_id)) && (r.customer_id == null || custIds.has(Number(r.customer_id))));
+}
 /** Write (send / link / lead) on a chat: managers and the bot owner (or the assigned shared-bot expert). A view-as grant is read-only. */
 function bbCanSendAs(u: BbUser, c: { owner_id: number; customer_id?: number | null }): boolean {
   return bbView(u) === "all" || c.owner_id === u.id || sharedBotAssignedTo(u, c);
 }
 /** t1068: the viewer's inbox entries (one per person across bots, newest first) in the viewer's scope; `ex` = optional expert filter.
  * The list counters AND the menu badge both come from here, so they can never disagree. */
-function bbEntries(u: BbUser, ex: number) {
+function bbEntries(u: BbUser, ex: number, auth?: AuthUser) {
   const v = bbView(u)!; const extra = bvaOwnerUserIds(u);
   const w: string[] = []; const p: any[] = [];
   if (v === "own") {
@@ -98,6 +119,24 @@ function bbEntries(u: BbUser, ex: number) {
   } else if (ex) { w.push("b.user_id=?"); p.push(ex); }
   const base = w.length ? `WHERE ${w.join(" AND ")}` : "";
   const rowsAll = queryRows<ChatRow & { owner_id: number }>(`SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id ${base} ORDER BY COALESCE(c.last_at,c.created_at) DESC LIMIT 500`, p);
+  // t1170: an expert who can access a customer also gets that customer's chats on OTHER experts' bots in the list, but only when
+  // none of the person's chats is already in their own scope (otherwise the existing entry carries the merged thread).
+  if (v === "own" && auth) {
+    const can = t1170CustomerAccess(u, auth);
+    const seen = new Set(rowsAll.map(r => r.id));
+    const keysAll = bbMergeKeys(bbAllKeyRows());
+    const ownKeys = new Set(rowsAll.map(r => keysAll.get(r.id)));
+    const linked = queryRows<ChatRow & { owner_id: number }>("SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.customer_id IS NOT NULL ORDER BY COALESCE(c.last_at,c.created_at) DESC");
+    const add: typeof rowsAll = [];
+    for (const r of linked) {
+      if (seen.has(r.id) || BB_EXCLUDED_USER_IDS.includes(Number(r.owner_id))) continue;
+      if (ex && Number(r.owner_id) !== ex) continue;
+      if (!can(r.customer_id)) continue;
+      add.push(r);
+    }
+    for (const r of add) { const k = keysAll.get(r.id) ?? `r:${r.id}`; if (!ownKeys.has(k)) rowsAll.push(r); }
+    rowsAll.sort((a, b) => String(b.last_at ?? b.created_at).localeCompare(String(a.last_at ?? a.created_at)));
+  }
   // t1068: one entry per person across bots (lib/bale-inbox-merge.ts); only rows already in this viewer's scope are joined.
   const marks = bbMarksOf(rowsAll.map(c => c.id));
   const groups = bbGroupRows(rowsAll, bbMergeKeys(bbAllKeyRows())).map(g => {
@@ -111,7 +150,7 @@ function bbEntries(u: BbUser, ex: number) {
   return { v, extra, rowsAll, groups };
 }
 /** Number of entries that are unread for this viewer (shared unread or the viewer's own mark). */
-function bbUnreadEntries(u: BbUser): number { return bbEntries(u, 0).groups.filter(g => g.unread > 0 || g.marked).length; }
+function bbUnreadEntries(u: BbUser, auth?: AuthUser): number { return bbEntries(u, 0, auth).groups.filter(g => g.unread > 0 || g.marked).length; }
 function customerBrief(cid: number | null) {
   if (!cid) return null;
   const c = queryRow<any>("SELECT c.id,c.name,c.phone,c.status,c.salesperson_id,s.name spn FROM customers c LEFT JOIN salespersons s ON s.id=c.salesperson_id WHERE c.id=?", [cid]);
@@ -335,14 +374,14 @@ export function createBaleBotRouter(): IRouter {
     res.json(perfCacheGetOrSet(`bale-bot-me:${u.id}`, 3_000, () => {
       const v = bbView(u)!;
       const extra = bvaOwnerUserIds(u);
-      const unread = bbUnreadEntries(u); // t1068: same source as the list counter (entries, marks included)
+      const unread = bbUnreadEntries(u, res.locals.authUser as AuthUser | undefined); // t1068: same source as the list counter (entries, marks included)
       return { enabled: true, view: v, canManage: bbCanManage(u), name: nameOf(u), bot: botView(botOfUser(u.id)), unread, limits: BB_LIMITS, contactFeature: bcFlagOn(), customerBot: customerBotFlagsPayload(), signReminder: srFlagOn(), ...(bwsOn() ? { workspace: true } : {}), ...(bdtOn() ? { docTagging: true } : {}), ...(qrOn() ? { quickReplies: true } : {}), ...(baleChatEmojiOn() ? { chatEmoji: true } : {}), ...(extra.length ? { viewAs: extra } : {}), ...(sbOn() ? { social: { title: "ربات شبکه‌های اجتماعی", platforms: sbPlatformsView(u as any).filter(p => p.inbox).map(p => ({ key: p.key, label: p.label, botLabel: p.botLabel, connected: p.connected })) } } : {}) };
     }));
   });
 
   r.get("/bale-bot/chats", (req, res) => {
     const u = U(res); const v = bbView(u)!; const f = String(req.query.filter ?? "all"); const q = String(req.query.q ?? "").trim().slice(0, 60); const ex = num(req.query.expert);
-    const { extra, rowsAll, groups } = bbEntries(u, ex);
+    const { extra, rowsAll, groups } = bbEntries(u, ex, res.locals.authUser as AuthUser | undefined);
     type G = (typeof groups)[number];
     // `all` keeps its old meaning for counters/tags: one row per entry, carrying the entry's unread (marks count as unread for this viewer).
     const all = groups.map(g => ({ ...g.head, unread: g.unread > 0 || g.marked ? Math.max(1, g.unread) : 0 }));
@@ -422,7 +461,8 @@ export function createBaleBotRouter(): IRouter {
   });
 
   r.get("/bale-bot/chats/:id", async (req, res) => {
-    const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
+    const u = U(res); const rd = chatForRead(res, u, num(req.params.id)); if (!rd) return fail(res, 404, "not_found");
+    const c = rd.c; const historyOnly = rd.history; // t1170: opened read-only through the linked customer
     const after = num(req.query.after);
     const before = num(req.query.before);
     const limit = Math.min(300, Math.max(1, num(req.query.limit) || 80)); // perf t1021: 80 latest; older via before=, new via after=
@@ -430,7 +470,9 @@ export function createBaleBotRouter(): IRouter {
     let parts: Array<ChatRow & { owner_id: number }> = [c];
     if (String(req.query.merged ?? "") === "1") {
       const cand = bbSiblingCandidates(c); const keys = bbMergeKeys(cand); const k = keys.get(c.id);
-      parts = cand.filter(r => keys.get(r.id) === k).map(r => (r.id === c.id ? c : chatFor(u, r.id))).filter((r): r is ChatRow & { owner_id: number } => !!r)
+      // t1170: sibling rows on other experts' bots join the thread (read-only) when the viewer can access the linked customer.
+      const hist = new Map(t1170HistoryParts(res, u, c).map(r => [r.id, r]));
+      parts = cand.filter(r => keys.get(r.id) === k).map(r => (r.id === c.id ? c : chatFor(u, r.id) ?? hist.get(r.id))).filter((r): r is ChatRow & { owner_id: number } => !!r)
         .sort((a, b) => String(b.last_at ?? b.created_at).localeCompare(String(a.last_at ?? a.created_at)));
       if (!parts.some(r => r.id === c.id)) parts = [c, ...parts];
     }
@@ -445,16 +487,26 @@ export function createBaleBotRouter(): IRouter {
       : queryRow<{ n: number }>(`SELECT COUNT(*) n FROM bale_bot_messages WHERE chat_row IN (${inIds})`, ids)!.n > msgs.length);
     // t1029: anyone who can open the chat (chatFor already scoped the viewer) marks it read for everyone.
     // Shared unread on the chat row, not per-user. A later inbound increments unread again.
-    const unreadIds = parts.filter(r => r.unread).map(r => r.id);
+    // t1170: history-only parts (other experts' bots) keep their unread state; only rows in the viewer's own scope are marked read.
+    const unreadIds = parts.filter(r => r.unread && !historyOnly && !!chatFor(u, r.id)).map(r => r.id);
     if (unreadIds.length) executeChanges(`UPDATE bale_bot_chats SET unread=0 WHERE id IN (${unreadIds.map(() => "?").join(",")})`, unreadIds);
     if (unreadIds.length) perfCacheInvalidate("bale-bot-me:");
     // t1068: opening the conversation again (a full load, not the after=/before= polls) clears this viewer's own «خوانده‌نشده» mark.
-    if (!after && !before) bbUnmark(personRows(c));
-    const view = chatView({ ...c, unread: 0 }, u);
+    if (!after && !before && !historyOnly) bbUnmark(personRows(c));
+    const view0 = chatView({ ...c, unread: historyOnly ? c.unread : 0 }, u);
+    const view = historyOnly ? { ...view0, canWrite: false, sendBlocked: "view_only" as const, historyOnly: true } : view0;
+    const t1170Hist = historyOnly || parts.some(r => r.id !== c.id && !chatFor(u, r.id));
     const signReminder = srFlagOn() ? await srChatView(c.id, u) : null;
     const multi = parts.length > 1;
     const label = new Map<number, string>(); const owner = new Map<number, number>();
-    for (const r of parts) { owner.set(r.id, r.owner_id); if (multi) { const shared = isSharedCustomerBot({ user_id: r.owner_id }); label.set(r.id, bbBotLabel(shared, shared ? null : nameOf(bbUser(r.owner_id)), botById(r.bot_id)?.bot_name)); } }
+    for (const r of parts) { owner.set(r.id, r.owner_id); if (multi) { const shared = isSharedCustomerBot({ user_id: r.owner_id }); label.set(r.id, isPlatformOwner(r.owner_id) ? sbBotLabel(r.owner_id) : bbBotLabel(shared, shared ? null : nameOf(bbUser(r.owner_id)), botById(r.bot_id)?.bot_name)); } } // t1170: platform bots keep their t1154 label
+    // t1170: an outgoing message written in another expert's own bot (author_user_id NULL = the bot owner) is labelled with that expert.
+    const t1170Sender = (m: any, mv: ReturnType<typeof messageView>) => {
+      const ow = owner.get(Number(m.chat_row)) ?? c.owner_id;
+      if (!t1170Hist || m.dir !== "out" || mv.author || (m.author_user_id && Number(m.author_user_id) !== Number(ow)) || Number(ow) === Number(u.id)) return mv;
+      if (!ow || isSharedCustomerBot({ user_id: ow }) || Number(ow) < 0) return mv;
+      const nm = nameOf(bbUser(ow)); return nm ? { ...mv, author: nm, historyBot: true } : mv;
+    };
     const hidePhone = !!view.customer?.restricted && !view.customer?.phone;
     // t1167: an edit / delete of an OLDER message (expert edit, customer edit in Bale) does not get a new id, so the after= poll
     // never saw it and other viewers kept the old text until a page reload. With since=<now of the previous answer> the poll also
@@ -462,10 +514,11 @@ export function createBaleBotRouter(): IRouter {
     const since = after ? String(req.query.since ?? "") : "";
     const changed = since && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(since)
       ? queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row IN (${inIds}) AND id<=? AND (edited_at>=? OR deleted_at>=?) ORDER BY id ASC LIMIT 300`, [...ids, after, since, since])
-          .map(m => ({ ...messageView(m, owner.get(Number(m.chat_row)) ?? c.owner_id, { hidePhone }), ...(multi ? { chatRow: Number(m.chat_row), src: label.get(Number(m.chat_row)) } : {}) }))
+          .map(m => ({ ...t1170Sender(m, messageView(m, owner.get(Number(m.chat_row)) ?? c.owner_id, { hidePhone })), ...(multi ? { chatRow: Number(m.chat_row), src: label.get(Number(m.chat_row)) } : {}) }))
       : null;
     res.json({ now: pollNow, ...(changed ? { changed } : {}), chat: { ...view, signReminder, ...(multi ? { bots: parts.map(r => ({ id: r.id, label: label.get(r.id)!, unread: 0, lastAt: r.last_at })) } : {}) },
-      messages: msgs.map(m => ({ ...messageView(m, owner.get(Number(m.chat_row)) ?? c.owner_id, { hidePhone }), ...(multi ? { chatRow: Number(m.chat_row), src: label.get(Number(m.chat_row)) } : {}) })), hasMore });
+      messages: msgs.map(m => ({ ...t1170Sender(m, messageView(m, owner.get(Number(m.chat_row)) ?? c.owner_id, { hidePhone })), ...(multi ? { chatRow: Number(m.chat_row), src: label.get(Number(m.chat_row)) } : {}) })), hasMore,
+      ...(historyOnly ? { historyOnly: true } : {}) });
   });
 
   /* t1068 «علامت خوانده‌نشده»: a SHARED mark on the conversation (all viewers see it, with who set it). Opening it (by anyone) or «علامت خوانده‌شده» clears it on every bot row of that person. */
@@ -744,7 +797,7 @@ export function createBaleBotRouter(): IRouter {
 
   r.get("/bale-bot/files/:id", (req, res) => {
     const u = U(res); const m = queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=? AND file_state='stored'", [num(req.params.id)]);
-    if (!m || !chatForAny(u, m.chat_row)) return fail(res, 404, "not_found");
+    if (!m || !chatForAny(u, m.chat_row, res)) return fail(res, 404, "not_found");
     const full = path.resolve(filesDir(), m.file_path); if (!full.startsWith(path.resolve(filesDir()) + path.sep) || !fs.existsSync(full)) return fail(res, 404, "not_found");
     res.setHeader("Content-Type", bbServeType(full, m.mime));
     res.setHeader("Content-Disposition", `${req.query.dl ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(m.file_name ?? "file")}`);
@@ -752,10 +805,11 @@ export function createBaleBotRouter(): IRouter {
     fs.createReadStream(full).pipe(res);
   });
   /** Chat visible through its chat scope or through the linked customer's file (own customer of the expert). */
-  const chatForAny = (u: BbUser, chatRow: number) => {
+  const chatForAny = (u: BbUser, chatRow: number, res: Response) => {
     const c = chatFor(u, chatRow); if (c) return c;
     const x = queryRow<any>("SELECT c.customer_id, cu.salesperson_id FROM bale_bot_chats c LEFT JOIN customers cu ON cu.id=c.customer_id WHERE c.id=?", [chatRow]);
-    return x?.customer_id && u.salesperson_id && x.salesperson_id === u.salesperson_id ? x : null;
+    if (x?.customer_id && u.salesperson_id && x.salesperson_id === u.salesperson_id) return x;
+    return x?.customer_id && t1170Access(res, u)(x.customer_id) ? x : null; // t1170
   };
 
   r.get("/bale-bot/notices", (_req, res) => {
@@ -841,11 +895,11 @@ export function createBaleBotRouter(): IRouter {
     const u = U(res); const cid = num(req.params.cid); const v = bbView(u);
     const cust = queryRow<any>("SELECT id,salesperson_id FROM customers WHERE id=?", [cid]); if (!cust) return fail(res, 404, "not_found");
     const chats = queryRows<ChatRow & { owner_id: number }>("SELECT c.*, b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.customer_id=? ORDER BY c.last_at DESC", [cid])
-      .filter(c => v === "all" || c.owner_id === u.id || (u.salesperson_id != null && cust.salesperson_id === u.salesperson_id) || bvaCanSeeBotOwner(u, c.owner_id) || bvaCanAccessSalesperson(u, cust.salesperson_id));
+      .filter(c => v === "all" || c.owner_id === u.id || (u.salesperson_id != null && cust.salesperson_id === u.salesperson_id) || bvaCanSeeBotOwner(u, c.owner_id) || bvaCanAccessSalesperson(u, cust.salesperson_id) || t1170Access(res, u)(cid)); // t1170: team-view grant
     const ctMap = consultTagsOn() ? (ensureConsultTagsSchema(), tagsForCustomers([cid])) : null;
     res.json({ chats: chats.map(c => {
       const view = chatView(c, u, ctMap);
-      return { ...view, canOpen: v === "all" || c.owner_id === u.id || bvaCanSeeBotOwner(u, c.owner_id) || bvaCanAccessSalesperson(u, cust.salesperson_id),
+      return { ...view, canOpen: v === "all" || c.owner_id === u.id || bvaCanSeeBotOwner(u, c.owner_id) || bvaCanAccessSalesperson(u, cust.salesperson_id) || t1170Access(res, u)(cid), // t1170: opens read-only (chatForRead)
         timeline: queryRows<any>("SELECT * FROM bale_bot_messages WHERE chat_row=? ORDER BY id DESC LIMIT 30", [c.id]).map(m => messageView(m, c.owner_id, { hidePhone: !!view.customer?.restricted && !view.customer?.phone })) };
     }) });
   });
