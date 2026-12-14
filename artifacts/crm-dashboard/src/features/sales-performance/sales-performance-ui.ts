@@ -20,6 +20,8 @@ export type SpUiState = {
   rankMetric?: 'calls' | 'avgDuration' | 'duration' | 'score';
   expertId?: number | null;
   errorMessage?: string;
+  /** t1160: «بازهٔ دلخواه» chosen but from/to not applied yet — show the pickers, no report. */
+  awaitingCustom?: boolean;
 };
 
 const FD = '۰۱۲۳۴۵۶۷۸۹';
@@ -111,7 +113,7 @@ function filters(st: SpUiState, opts: { range: string; view: string; picker?: bo
     [['overview', 'کارشناسان', 'overview'], ['team', 'تیم‌ها', 'team'], ['ranks', 'رتبه‌بندی', 'ranks']].map(([sc, lb]) =>
       `<a class="sp-chip" href="${hrefOf(st, { view: sc as SpView, period: st.period })}" aria-pressed="${opts.view === sc || (opts.view === 'score' && sc === 'ranks') || (opts.view === 'compare' && sc === 'team') ? 'true' : 'false'}">${lb}</a>`).join('')
   }</div>`;
-  const custom = range === 'custom';
+  const custom = range === 'custom' || Boolean(st.awaitingCustom);
   const fromDay = st.customFrom || st.report?.range.from || '';
   const toDay = st.customTo || st.report?.range.to || '';
   const customBox = custom ? `<div class="sp-custom">
@@ -324,9 +326,16 @@ function viewTrainee(st: SpUiState): string {
     ${metricsGrid(p)}`;
 }
 function viewEmpty(st: SpUiState): string {
+  if (st.awaitingCustom) return viewAwaitingCustom(st);
   return `${head('گزارش عملکرد فروش', 'بازهٔ دلخواه')}
     ${filters(st, { range: 'custom', view: 'overview' })}
     <section class="card sp-empty"><h2>در این بازه داده‌ای نیست</h2><p>برای بازهٔ انتخاب‌شده گزارشی نیامد.</p></section>`;
+}
+function viewAwaitingCustom(st: SpUiState): string {
+  const isSelf = st.view === 'self' || st.view === 'trainee' || st.me.access !== 'manager';
+  return `${head(isSelf ? 'گزارش عملکرد شما' : 'گزارش عملکرد فروش', 'بازهٔ دلخواه')}
+    ${filters(st, { range: 'custom', view: isSelf ? st.view : 'overview' })}
+    <section class="card sp-empty" data-sp-awaiting-custom><h2>بازهٔ دلخواه را انتخاب کنید</h2><p>تاریخ «از» و «تا» را انتخاب کنید و «اعمال بازه» را بزنید.</p></section>`;
 }
 function viewLoading(st: SpUiState): string {
   return `${head('گزارش عملکرد فروش', st.report?.range.label || '')}
@@ -334,7 +343,10 @@ function viewLoading(st: SpUiState): string {
     <div class="sp-skel" role="status" aria-live="polite"><span class="sr">در حال بارگذاری</span><i></i><i></i><i></i></div>`;
 }
 function viewError(st: SpUiState): string {
+  // t1160: keep the range filters (and the custom pickers) so an invalid custom range can be corrected.
+  const keepFilters = (st.period ?? '') === 'custom';
   return `${head('گزارش عملکرد فروش', '')}
+    ${keepFilters ? filters(st, { range: 'custom', view: 'overview' }) : ''}
     <section class="card sp-state" role="alert"><h2>گزارش عملکرد الآن نیامد</h2><p>چیزی عوض نشد.</p><a class="btn pri" href="${hrefOf(st, { view: 'overview' })}" data-sp-retry>تلاش دوباره</a></section>`;
 }
 
@@ -349,6 +361,7 @@ export function renderSalesPerformance(st: SpUiState): string {
   const view = st.view;
   if (view === 'loading') return viewLoading(st);
   if (view === 'error') return viewError(st);
+  if (st.awaitingCustom) return viewAwaitingCustom(st);
   if (view === 'empty' || (st.report && isEmptyReport(st.report) && view !== 'self' && view !== 'trainee')) return viewEmpty(st);
   if (view === 'range-custom') return viewRange(st);
   if (view === 'expert') return viewExpert(st);

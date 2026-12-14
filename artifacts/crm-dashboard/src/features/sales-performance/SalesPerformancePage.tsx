@@ -1,9 +1,10 @@
 /** گزارش عملکرد فروش (flag.sales_performance_v1). Admin + sales_manager see everyone; experts see only themselves. */
 import { useEffect, useMemo, useRef } from 'react';
-import { useLocation, useParams } from 'wouter';
+import { useLocation, useParams, useSearch } from 'wouter';
 import NotFound from '@/pages/not-found';
 import { useSalesPerformanceMe, useSalesPerformanceReport } from './api';
 import { mountSalesPerformance, type SpUiState, type SpView } from './sales-performance-ui';
+import { toApiDay } from './sales-performance-dates';
 import './sales-performance.css';
 
 function paramsFrom(search: string, pathExpert?: string): {
@@ -41,14 +42,23 @@ function paramsFrom(search: string, pathExpert?: string): {
 export default function SalesPerformancePage() {
   const [location, setLocation] = useLocation();
   const params = useParams() as { id?: string };
-  const search = typeof window !== 'undefined' ? window.location.search : '';
+  // t1160: wouter's location is the pathname only, so a query-only change (apply range ->
+  // ?period=custom&from=...&to=...) never re-rendered the page and the range was never requested.
+  // useSearch() subscribes to search-string changes.
+  const search = useSearch();
   const parsed = useMemo(() => paramsFrom(search, params.id), [search, params.id, location]);
   const me = useSalesPerformanceMe(true);
   const ready = Boolean(me.data?.canView);
-  const report = useSalesPerformanceReport(ready, {
+  // t1160: «بازهٔ دلخواه» opens with ?period=custom and no from/to yet. The API answers 400
+  // («شروع و پایان بازه را انتخاب کنید.») for that, which turned the page into the error state and
+  // removed the date pickers. Wait for both dates before asking the API; Jalali values are converted.
+  const customFrom = parsed.period === 'custom' ? toApiDay(parsed.from) : undefined;
+  const customTo = parsed.period === 'custom' ? toApiDay(parsed.to) : undefined;
+  const awaitingCustom = parsed.period === 'custom' && !(customFrom && customTo);
+  const report = useSalesPerformanceReport(ready && !awaitingCustom, {
     period: parsed.period,
-    from: parsed.period === 'custom' ? parsed.from : undefined,
-    to: parsed.period === 'custom' ? parsed.to : undefined,
+    from: customFrom,
+    to: customTo,
     expertId: parsed.expertId ?? null,
   });
   const root = useRef<HTMLDivElement>(null);
@@ -63,15 +73,16 @@ export default function SalesPerformancePage() {
     if (access === 'expert') view = 'self';
     if (access === 'trainee') view = 'trainee';
     let scene: SpView = view;
-    if (me.isLoading || (ready && report.isLoading && !report.data)) scene = 'loading';
+    if (!awaitingCustom && (me.isLoading || (ready && report.isLoading && !report.data))) scene = 'loading';
     else if (report.isError || (me.isError && (me.failureReason as { status?: number }).status !== 404)) scene = 'error';
     const st: SpUiState = {
       view: scene,
       me: me.data ?? { enabled: false, access: 'none', canView: false, canViewAll: false, self: null },
       report: report.data ?? null,
       period: parsed.period,
-      customFrom: parsed.from,
-      customTo: parsed.to,
+      customFrom: parsed.period === 'custom' ? customFrom : parsed.from,
+      customTo: parsed.period === 'custom' ? customTo : parsed.to,
+      awaitingCustom,
       rankMetric: parsed.rankMetric,
       expertId: parsed.expertId ?? null,
     };
