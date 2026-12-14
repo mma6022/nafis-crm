@@ -14,7 +14,21 @@ export type Level = 'locked' | 'own' | 'team' | 'all';
 export type WriteLevel = 'none' | 'own' | 'team' | 'all';
 /** t1068: what the expert may do on cases they do not own once the write reach is team|all: read | write (add entries) | edit. Missing = legacy → edit on team|all. */
 export type AccessLevel = 'read' | 'write' | 'edit';
-export type AccessPolicy = { customers: Level; loan_files: Level; customers_write?: WriteLevel; loan_files_write?: WriteLevel; customers_level?: AccessLevel; loan_files_level?: AccessLevel };
+export type AccessPolicy = { customers: Level; loan_files: Level; customers_write?: WriteLevel; loan_files_write?: WriteLevel; customers_level?: AccessLevel; loan_files_level?: AccessLevel; actions?: Partial<Record<TeammateAction, boolean>> };
+/** t1163: separate ticks for acting on customers the expert sees but does not own (server: lib/smc-access-scope.ts SMC_ACTIONS). */
+export type TeammateAction = 'stars' | 'priority' | 'edit_info' | 'contract' | 'notes_calls' | 'reminders' | 'messages' | 'loan_file';
+export const TEAMMATE_ACTIONS: [TeammateAction, string, string][] = [
+  ['stars', 'ستاره دادن', 'ستاره‌ی مشتری را در گفتگو بدهد یا عوض کند.'],
+  ['priority', 'تعیین اولویت', 'اولویت مشتری را تعیین کند یا به اولویت ۱ ارتقا دهد؛ مشتری نزد کارشناس خودش می‌ماند.'],
+  ['edit_info', 'ویرایش اطلاعات مشتری', 'مشخصات، شماره‌ها و برچسب‌های مشتری را ویرایش کند.'],
+  ['contract', 'ارسال قرارداد', 'قرارداد صادر کند و برای امضا بفرستد.'],
+  ['notes_calls', 'یادداشت و ثبت تماس', 'یادداشت بگذارد و تماس ثبت کند.'],
+  ['reminders', 'یادآور و پیگیری', 'یادآور و پیگیری بسازد یا جابه‌جا کند.'],
+  ['messages', 'پیام به مشتری', 'از صفحه‌ی مشتری پیام بفرستد.'],
+  ['loan_file', 'پرونده‌ی تسهیلات', 'پرونده ثبت کند، مرحله را جلو ببرد و مدارک را بگذارد.'],
+];
+export const seesOthers = (p: Pick<AccessPolicy, 'customers' | 'loan_files'>): boolean =>
+  p.customers === 'team' || p.customers === 'all' || p.loan_files === 'team' || p.loan_files === 'all';
 export const ACCESS_LEVELS: AccessLevel[] = ['read', 'write', 'edit'];
 export const reachCoversOthers = (reach: WriteLevel): boolean => reach === 'team' || reach === 'all';
 export const effectiveAccessLevel = (reach: WriteLevel, raw: unknown): AccessLevel =>

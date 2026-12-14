@@ -16,8 +16,8 @@ import { nonP1QualifierDisplayName, setNonP1TransferredHeader } from "../lib/non
 import { addWorkingHours, type QualifierAnswers } from "../lib/team-sales-rules";
 import { ConsultProfileError, canActOnCustomerProfile, consultProfile, editConsultProfile } from "../lib/consult-profile";
 import { isAdminRole } from "../lib/customer-integrity";
-import { smcCanViewCustomer } from "../lib/smc-access-scope";
-import { HX_REASON_MAX, callHistory, fileCard, saveFileOnly, expertUpgrade, expertUpgradesReport, historySummary, hxCanSee, hxExpert, selfNextCloser, upgradeReasonOf } from "../lib/history-a";
+import { smcCanViewCustomer, smcTickAllows } from "../lib/smc-access-scope";
+import { HX_REASON_MAX, callHistory, closerSelfUpgrade, fileCard, saveFileOnly, expertUpgrade, expertUpgradesReport, historySummary, hxCanSee, hxExpert, selfNextCloser, upgradeReasonOf } from "../lib/history-a";
 import { saveDossier } from "../lib/customer-dossier";
 import { siteAnswersForCustomer } from "../lib/site-apply";
 import { TransferCheckError, cqLogRefusedTransfer, cqTransferPreview, withTransferOverride } from "../lib/call-queue-r3";
@@ -101,11 +101,15 @@ function upgrade(req: { params: { id?: string }; body?: { note?: unknown; reason
   if (!id) { res.status(400).json({ error: "Invalid customer id" }); return; }
   if (req.body?.level != null && Number(req.body.level) !== 1) { res.status(400).json({ error: "فقط ارتقا به اولویت ۱ پشتیبانی می‌شود." }); return; }
   const actor = actorOf(res);
-  if (!getCustomerOwnWrite(id, res.locals.authUser as AuthUser)) { res.status(404).json({ error: "Customer not found" }); return; }
+  const authU = res.locals.authUser as AuthUser;
+  // t1163: a teammate's customer opens only with the manager's «تعیین اولویت» tick; it is then upgraded in place (never handed off / moved).
+  const viaTick = !getCustomerOwnWrite(id, authU) && smcTickAllows(authU, id, "priority");
+  if (!viaTick && !getCustomerOwnWrite(id, authU)) { res.status(404).json({ error: "Customer not found" }); return; }
   // HISTORY-A: short reason (≤80) is mandatory for everybody but an admin; recorded in the timeline + customer_priority_history.
   const r = upgradeReasonOf(req.body, actor);
   if ("error" in r) { res.status(400).json({ error: r.error, reasonMax: HX_REASON_MAX }); return; }
   try {
+    if (viaTick) { res.json(closerSelfUpgrade(id, actor, r.reason!, r.note, new Date(), { keepOwner: true })); return; }
     res.json(withTransferOverride((req.body as { transferOverrideReason?: unknown } | undefined)?.transferOverrideReason, () => expertUpgrade(id, actor, r.reason, r.note)));
   } catch (e) {
     try { fail(res, e); } catch (err) {

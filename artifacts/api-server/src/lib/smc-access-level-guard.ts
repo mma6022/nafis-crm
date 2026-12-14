@@ -12,7 +12,7 @@ import type { AuthUser } from "./auth";
 import { queryRow } from "./crm-db";
 import { bvaSalespersonIds } from "./bale-view-as";
 import { elCustomerAccess, elLocked } from "./expert-lockdown";
-import { SMC_SCOPE_NEVER_USER, smcLevelShortfall, smcNeedFor, smcRunWithNeed, type SmcAccessLevel, type SmcResource } from "./smc-access-scope";
+import { SMC_SCOPE_NEVER_USER, smcActionsFor, smcLevelShortfall, smcNeedFor, smcRunWithActions, smcRunWithNeed, smcTicksCoverApplication, smcTicksCoverCustomer, type SmcAccessLevel, type SmcResource } from "./smc-access-scope";
 
 const LEVEL_FA: Record<SmcAccessLevel, string> = { read: "فقط خواندن", write: "نوشتن", edit: "ویرایش" };
 const CUSTOMER_PATH = /(?:^|\/)customers\/(\d+)(?=\/|$)/g;
@@ -47,6 +47,12 @@ function ownerSalespersonOf(t: Target): number | null {
 }
 
 export function smcAccessLevelGuard(req: Request, res: Response, next: NextFunction): void {
+  // t1163: which per-action tick(s) this request needs; handlers' smcCanEdit* helpers read it from the context.
+  const actions = (() => { try { return smcActionsFor(req.method, req.path, req.body); } catch { return []; } })();
+  smcActionsGuard(req, res, next, actions);
+}
+function smcActionsGuard(req: Request, res: Response, next0: NextFunction, actions: ReturnType<typeof smcActionsFor>): void {
+  const next: NextFunction = (...a: unknown[]) => smcRunWithActions(actions, () => (next0 as (...x: unknown[]) => void)(...a));
   const need = smcNeedFor(req.method, req.path);
   if (need == null) { smcRunWithNeed("write", next); return; } // reads: no write happens; display hints («می‌تواند یادداشت بگذارد؟») answer for «write»; the field-edit hint uses canEditFields
   const u = res.locals.authUser as AuthUser | undefined;
@@ -55,6 +61,7 @@ export function smcAccessLevelGuard(req: Request, res: Response, next: NextFunct
     for (const t of smcTargetsOf(req)) {
       const owner = ownerSalespersonOf(t);
       if (owner != null && u.salespersonId != null && Number(owner) === Number(u.salespersonId)) continue; // own case: levels do not apply
+      if (actions.length && (t.customerId != null ? smcTicksCoverCustomer(u, t.customerId, actions) : smcTicksCoverApplication(u, t.applicationId!, actions))) continue; // t1163: ticked
       const short = smcLevelShortfall(u, t.customerId != null ? { customerId: t.customerId } : { applicationId: t.applicationId! }, t.resource, need);
       if (!short) continue;
       if (owner != null && bvaSalespersonIds(u).map(Number).includes(Number(owner))) continue; // Bale view-as delegation keeps its own rule

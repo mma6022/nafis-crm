@@ -588,3 +588,10 @@ html.smc-fab.smc-fab .diag-floating{left:var(--smc-fab-x, 18px) !important;right
 
 .smc-root .smc-acc > .smc-cap{display:flex;align-items:center;gap:6px}
 .smc-root .smc-seg button.smc-optdis{opacity:.45;cursor:not-allowed;color:var(--muted, #6B7590)}
+/* t1163 «کار روی مشتری‌های دیگران»: one tick per action; colours come from .smc-pick (light + dark). */
+.smc-root .smc-acts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.smc-root .smc-act{cursor:pointer;user-select:none;font-size:13px;padding:0 12px}
+.smc-root .smc-act input{width:18px;height:18px;margin:0;accent-color:currentColor;flex:none}
+.smc-root .smc-act.smc-mx{border-style:dashed}
+.smc-root .smc-act.smc-off{opacity:.55;cursor:not-allowed}
+@media (max-width:640px){ .smc-root .smc-acts{gap:6px} .smc-root .smc-act{flex:1 1 calc(50% - 6px);white-space:normal;min-height:44px;line-height:1.3} }

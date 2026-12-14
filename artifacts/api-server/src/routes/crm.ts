@@ -1560,9 +1560,9 @@ export function getCustomerOwnWrite(id: number, user?: AuthUser, includeArchived
 }
 
 export function customerAccessFields(user: AuthUser | undefined, customerId: number) {
-  if (!user) return { canEdit: false, access: "view" as const, level: null, canEditFields: false };
+  if (!user) return { canEdit: false, access: "view" as const, level: null, canEditFields: false, teammateActions: [] as string[] };
   const a = customerFileAccess(user, customerId, "customers");
-  return { canEdit: a.canEdit, access: a.access ?? "view" as const, level: a.level, canEditFields: a.canEditFields };
+  return { canEdit: a.canEdit, access: a.access ?? "view" as const, level: a.level, canEditFields: a.canEditFields, teammateActions: a.ticks ?? [] };
 }
 
 type AllocationProgramItemRow = {

@@ -23,6 +23,7 @@ import { cpOn, cpView } from "../lib/credit-panel";
 import { buildDossier } from "../lib/customer-dossier";
 import { baleBotWorker } from "./bale-bot";
 import { bfhCanViewWallet, bfhOn, bfhWallet } from "../lib/bale-fullheight";
+import { smcTickAllows } from "../lib/smc-access-scope";
 
 const ERR_FA: Record<string, string> = {
   not_enabled: "فضای کار بله برای شما روشن نیست.", forbidden: "دسترسی ندارید.", not_found: "پیدا نشد.", not_linked: "این گفتگو هنوز به پرونده‌ی مشتری وصل نیست.",
@@ -123,7 +124,8 @@ export function createBaleWorkspaceRouter(opts: { kick?: () => void } = {}): IRo
   r.post("/bale-workspace/chats/:id/stars", express.json({ limit: "2kb" }), (req, res) => {
     const u = U(res); const c = bwsChatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
     if (!c.customer_id) return fail(res, 409, "not_linked");
-    if (!bwsSeesCustomer(u, c.customer_id)) return fail(res, 403, "forbidden");
+    // t1163: own customer / manager, or the manager ticked «ستاره دادن» for this expert on customers they may see.
+    if (!bwsSeesCustomer(u, c.customer_id) && !smcTickAllows({ id: u.id, role: u.role, salespersonId: u.salesperson_id, customerScope: "assigned", baseRole: u.base_role }, c.customer_id, "stars")) return fail(res, 403, "forbidden");
     const s = Number(req.body?.stars); if (!Number.isInteger(s) || s < 0 || s > 3) return fail(res, 400, "bad_stars");
     setStars(u, c.customer_id, s); res.json({ stars: starsOf(c.customer_id) });
   });
