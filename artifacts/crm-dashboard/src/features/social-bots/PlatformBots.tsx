@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { Radio, Wizard } from '@/features/social-hub/ui';
 import { errText, PlatformDot, sbApi, type SbPlatform, type SbPlatformKey } from './api';
+import { Ltr } from './ltr';
 import './social-bots.css';
 
 const GUIDE: Record<string, string[]> = {
@@ -28,7 +29,7 @@ export function PlatformBots({ toast }: { toast: (t: string) => void }) {
       {list.map((p) => { const [st, cls] = p.blocked ? ['فعلاً ممکن نیست', ''] : STATUS[p.status] ?? STATUS.off; return <article key={p.key} className={'sb-card' + (p.blocked ? ' blocked' : '')} data-testid={'sb-card-' + p.key}>
         <div className="hd"><PlatformDot p={p.key} size={34} /><div className="sh-sp"><h3>{p.botLabel}</h3><div className="sh-sub" dir="auto" style={{ textAlign: 'right' }}>{p.username ? <bdi dir="ltr">@{p.username.replace(/^@/, '')}</bdi> : 'هنوز وصل نشده'}</div></div><span className={'sh-chip ' + cls}>{st}</span></div>
         <div className="sh-row sh-wrap" style={{ gap: 6 }}>{p.inbox ? <span className="sh-chip tint">صندوق پیام</span> : <span className="sh-chip">بدون صندوق پیام</span>}{p.channel ? <span className="sh-chip tint">انتشار در کانال</span> : null}</div>
-        <p>{p.blocked ?? p.note}</p>
+        <p><Ltr text={p.blocked ?? p.note} /></p>
         {p.canConnect ? <div className="sh-row sh-wrap">
           <button type="button" className="sh-btn sec sm" onClick={() => setWiz(p.key)} data-testid={'sb-connect-' + p.key}>{p.connected ? 'عوض کردن کلید' : 'اتصال'}</button>
           {p.connected ? <button type="button" className="sh-btn sh-del sm" onClick={() => setOff(p)} data-testid={'sb-off-' + p.key}>قطع اتصال</button> : null}</div> : null}
@@ -36,7 +37,7 @@ export function PlatformBots({ toast }: { toast: (t: string) => void }) {
     </div>
     {wiz !== null ? <ConnectWizard platforms={list} initial={wiz || null} onClose={() => setWiz(null)} onDone={(l) => { setWiz(null); done(l + ' وصل شد.'); }} /> : null}
     {off ? <Wizard title={'قطع اتصال ' + off.botLabel} short onClose={() => setOff(null)} testId="sb-off"
-      foot={<><button type="button" className="sh-btn pri" onClick={async () => { const p = off; setOff(null); try { await sbApi('/platforms/' + p.key + '/disconnect', 'POST'); done(p.botLabel + ' قطع شد.'); } catch (e) { toast(errText(e)); } }}>قطع اتصال</button><button type="button" className="sh-btn ghost" onClick={() => setOff(null)}>بازگشت</button></>}>
+      foot={<><button type="button" className="sh-btn sh-delfill" onClick={async () => { const p = off; setOff(null); try { await sbApi('/platforms/' + p.key + '/disconnect', 'POST'); done(p.botLabel + ' قطع شد.'); } catch (e) { toast(errText(e)); } }}>قطع اتصال</button><button type="button" className="sh-btn ghost" onClick={() => setOff(null)}>بازگشت</button></>}>
       <p className="sh-sub" style={{ margin: 0 }}>کلید پاک می‌شود و پیام تازه از {off.label} نمی‌آید. گفتگوهای قبلی در صندوق می‌مانند.</p></Wizard> : null}
   </section>;
 }
@@ -49,16 +50,20 @@ function ConnectWizard({ platforms, initial, onClose, onDone }: { platforms: SbP
   const test = async () => { setBusy(true); setErr(''); setTested(null); try { const r = await sbApi<{ bot: { name: string | null; username: string | null } }>('/platforms/' + p + '/test', 'POST', { token }); setTested(r.bot); setStep(3); } catch (e) { setErr(errText(e)); } finally { setBusy(false); } };
   const save = async () => { setBusy(true); setErr(''); try { await sbApi('/platforms/' + p + '/connect', 'POST', { token }); setToken(''); onDone(cur?.botLabel ?? ''); } catch (e) { setErr(errText(e)); } finally { setBusy(false); } };
   const steps = ['پیام‌رسان', 'راهنما', 'کلید اتصال', 'تأیید'];
-  const foot = step === 0 ? <><button type="button" className="sh-btn pri" disabled={!p} onClick={() => setStep(1)} data-testid="sb-wz-next">ادامه</button><button type="button" className="sh-btn ghost" onClick={onClose}>انصراف</button></>
-    : step === 1 ? <><button type="button" className="sh-btn pri" onClick={() => setStep(2)} data-testid="sb-wz-next">کلید را دارم</button><button type="button" className="sh-btn ghost" onClick={() => (initial ? onClose() : setStep(0))}>قبلی</button></>
-    : step === 2 ? <><button type="button" className="sh-btn pri" disabled={busy || !token.trim()} onClick={() => void test()} data-testid="sb-wz-test">{busy ? 'در حال آزمایش…' : 'آزمایش اتصال'}</button><button type="button" className="sh-btn ghost" onClick={() => setStep(1)}>قبلی</button></>
-    : <><button type="button" className="sh-btn pri" disabled={busy} onClick={() => void save()} data-testid="sb-wz-save">ذخیره و روشن کردن</button><button type="button" className="sh-btn ghost" onClick={() => setStep(2)}>قبلی</button></>;
+  const prevBtn = (to: () => void, first: boolean) => <button type="button" className="sh-btn ghost" onClick={to}>{first ? 'انصراف' : '→ قبلی'}</button>;
+  const foot = step === 0 ? <>{prevBtn(onClose, true)}<span className="sh-sp" /><button type="button" className="sh-btn pri" disabled={!p} onClick={() => setStep(1)} data-testid="sb-wz-next">ادامه ←</button></>
+    : step === 1 ? <>{prevBtn(() => (initial ? onClose() : setStep(0)), !!initial)}<span className="sh-sp" /><button type="button" className="sh-btn pri" onClick={() => setStep(2)} data-testid="sb-wz-next">کلید را دارم ←</button></>
+    : step === 2 ? <>{prevBtn(() => setStep(1), false)}<span className="sh-sp" /><button type="button" className="sh-btn pri" disabled={busy || !token.trim()} onClick={() => void test()} data-testid="sb-wz-test">{busy ? 'در حال آزمایش…' : 'آزمایش اتصال ←'}</button></>
+    : <>{prevBtn(() => setStep(2), false)}<span className="sh-sp" /><button type="button" className="sh-btn pri" disabled={busy} onClick={() => void save()} data-testid="sb-wz-save">ذخیره و روشن کردن</button></>;
   return <Wizard title="اتصال پیام‌رسان" steps={steps} cur={step} onClose={onClose} testId="sb-wz" foot={foot}>
     {step === 0 ? <div className="sh-stack" role="radiogroup" aria-label="پیام‌رسان">
-      {platforms.filter((x) => x.key !== 'bale').map((x) => <Radio key={x.key} on={p === x.key} disabled={!x.canConnect} title={x.botLabel} sub={x.blocked ?? (x.inbox ? 'صندوق پیام + انتشار در کانال' : 'فقط انتشار در کانال')}
-        right={x.connected ? <span className="sh-chip ok">متصل</span> : x.blocked ? <span className="sh-chip">فعلاً ممکن نیست</span> : null} onClick={() => setP(x.key)} testId={'sb-wz-' + x.key} />)}
+      {platforms.filter((x) => x.key !== 'bale').map((x) => x.connected && x.canConnect
+        ? <div key={x.key} className="sh-rd sb-connected" data-testid={'sb-wz-connected-' + x.key}><span className="rb"><b>{x.botLabel}</b><span>وصل است{x.username ? <> · <bdi dir="ltr">@{x.username.replace(/^@/, '')}</bdi></> : null}</span></span><span className="sh-chip ok">متصل</span>
+          <button type="button" className="sh-btn sec sm" onClick={() => { setP(x.key); setStep(1); }} data-testid={'sb-wz-' + x.key}>عوض کردن کلید</button></div>
+        : <Radio key={x.key} on={p === x.key} disabled={!x.canConnect} title={x.botLabel} sub={x.blocked ?? (x.inbox ? 'صندوق پیام + انتشار در کانال' : 'فقط انتشار در کانال')}
+        right={x.blocked ? <span className="sh-chip">فعلاً ممکن نیست</span> : null} onClick={() => setP(x.key)} testId={'sb-wz-' + x.key} />)}
     </div>
-    : step === 1 ? <div className="sh-stack"><div className="sh-row" style={{ gap: 10 }}><PlatformDot p={p!} /><b>{cur?.botLabel}</b></div><ol className="sb-steps">{(GUIDE[p!] ?? []).map((s) => <li key={s}>{s}</li>)}</ol></div>
+    : step === 1 ? <div className="sh-stack"><div className="sh-row" style={{ gap: 10 }}><PlatformDot p={p!} /><b>{cur?.botLabel}</b></div><ol className="sb-steps">{(GUIDE[p!] ?? []).map((s) => <li key={s}><Ltr text={s} /></li>)}</ol></div>
     : step === 2 ? <div className="sh-stack">
       <label className="sh-frow"><span className="sh-lbl">کلید اتصال {cur?.label}</span><div className="sh-fld"><input type="password" autoComplete="off" spellCheck={false} dir="ltr" value={token} onChange={(e) => setToken(e.target.value)} placeholder="••••••••••" data-testid="sb-wz-token" /></div></label>
       <p className="sh-sub" style={{ margin: 0 }}>کلید فقط اینجا وارد می‌شود، رمزگذاری‌شده ذخیره می‌شود و دیگر نمایش داده نمی‌شود. آزمایش اتصال هیچ پیامی نمی‌فرستد.</p>

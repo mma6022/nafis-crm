@@ -10,8 +10,8 @@ export type SbVar = { key: string; label: string; value: string; updated_at: str
 export type SbFooter = { id: number; title: string; body: string; updated_at: string | null };
 export type SbTarget = { id: number; status: 'queued' | 'sent' | 'failed'; errorCode: string | null; sentAt: string | null; title: string; platform: SbPlatformKey; platformLabel: string; chatRef: string };
 export type SbPost = { id: number; body: string; status: 'sending' | 'done' | 'partial' | 'failed'; createdAt: string; finishedAt: string | null; by: string | null; targets: SbTarget[] };
-export type SbPreview = { text: string; chars: number; channels: SbChannel[]; problems: string[]; ok: boolean };
-export type SbGrantRow = { id: number; name: string; role: string; canPost: boolean; canVars: boolean };
+export type SbPreview = { text: string; display?: string; missing?: string[]; chars: number; channels: SbChannel[]; problems: string[]; ok: boolean };
+export type SbGrantRow = { id: number; name: string; role: string; canPost: boolean; canVars: boolean; alwaysPost?: boolean; alwaysVars?: boolean };
 
 export const sbApi = <T,>(path: string, method = 'GET', body?: unknown) => bbFetch<T>('/social-bots' + path, { method, ...(body !== undefined ? { body } : {}) });
 export function useSbMe(enabled = true) {

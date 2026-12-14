@@ -265,6 +265,38 @@ try {
     assert.equal(post.status, "partial"); assert.equal(post.targets.find((t) => t.platform === "telegram").errorCode, "forbidden"); failChat = null;
   });
 
+  await ok("r2: outgoing post wraps each variable value in LRM; preview display stays clean; empty used variable is reported", async () => {
+    const footerId = (await call("GET", "/social-bots/vars", ADMIN)).body.footers[0].id;
+    const pv = await call("POST", "/social-bots/posts/preview", ADMIN, { text: "اطلاعیه", footerId, channelIds: [ch.telegram.id] });
+    assert.ok(pv.body.text.includes("\u200E@nafisvam_tg_bot\u200E"), "LRM around the handle");
+    assert.ok(!pv.body.display.includes("\u200E"), "display text has no LRM");
+    const miss = await call("POST", "/social-bots/posts/preview", ADMIN, { text: "کانال روبیکا: {{rubika_channel_id}}", channelIds: [ch.telegram.id] });
+    assert.deepEqual(miss.body.missing, ["rubika_channel_id"]);
+  });
+
+  await ok("r2: «انتشار دوباره» re-posts only the failed channel, only on an explicit request; sent channels are not touched", async () => {
+    const part = (await call("GET", "/social-bots/posts", ADMIN)).body.posts.find((x) => x.status === "partial");
+    const failed = part.targets.find((t) => t.status === "failed"); const sentBefore = part.targets.filter((t) => t.status === "sent").length;
+    assert.equal((await call("POST", "/social-bots/posts/" + part.id + "/targets/" + failed.id + "/retry", KAZEMI)).status, 403);
+    const sentT = part.targets.find((t) => t.status === "sent");
+    assert.equal((await call("POST", "/social-bots/posts/" + part.id + "/targets/" + sentT.id + "/retry", ADMIN)).status, 409);
+    const n0 = calls.length;
+    const r = await call("POST", "/social-bots/posts/" + part.id + "/targets/" + failed.id + "/retry", ADMIN); assert.equal(r.status, 200, r.raw);
+    assert.equal(calls.length, n0, "request itself sends nothing");
+    await S.sbFlushPosts();
+    const after = (await call("GET", "/social-bots/posts", ADMIN)).body.posts.find((x) => x.id === part.id);
+    assert.equal(after.targets.find((t) => t.id === failed.id).status, "sent"); assert.equal(after.status, "done");
+    assert.equal(after.targets.filter((t) => t.status === "sent").length, sentBefore + 1);
+    assert.equal(calls.slice(n0).filter((c) => c.path.endsWith("/sendMessage")).length, 1, "only the failed channel is posted again");
+  });
+
+  await ok("r2: access table marks super admins and the sales manager as always allowed to post", async () => {
+    const g = (await call("GET", "/social-bots/grants", ADMIN)).body.users;
+    assert.equal(g.find((x) => x.id === 1).alwaysPost, true); assert.equal(g.find((x) => x.id === 1).alwaysVars, true);
+    assert.equal(g.find((x) => x.id === 5).alwaysPost, true); assert.equal(g.find((x) => x.id === 5).alwaysVars, false);
+    assert.equal(g.find((x) => x.id === 8).alwaysPost, false);
+  });
+
   await ok("no real network was used and no token appears in any sb_ / bale_bot_log row", async () => {
     for (const t of ["sb_log", "sb_posts", "sb_post_targets", "sb_channels", "sb_publishers", "sb_bot_state"]) noSecretIn(JSON.stringify(queryRows("SELECT * FROM " + t)));
     noSecretIn(JSON.stringify(queryRows("SELECT detail FROM bale_bot_log WHERE action LIKE 'sb.%' OR action='send'")));

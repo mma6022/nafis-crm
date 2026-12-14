@@ -30,7 +30,7 @@ try {
   BB.setBaleBotFetch(async () => { throw new Error("no Bale calls in shots"); });
   S.setSbFetch(async (url) => { const m = String(url).split("/").pop(); if (m === "getMe") return { ok: true, status: 200, json: async () => ({ ok: true, result: { id: 777, first_name: "نفیس وام", username: "nafisvam_tg_bot" } }) }; throw new Error("only getMe is mocked"); });
   const flag = (k, v) => execute("INSERT INTO call_queue_settings(key,value,updated_at) VALUES(?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [k, v]);
-  for (const k of ["flag.bale_bot", "flag.bale_bot.user.1", "flag.social_hub_v1", S.SB_FLAG, S.SC_FLAG]) flag(k, "1");
+  for (const k of ["flag.bale_bot", "flag.bale_bot.user.1", "flag.social_hub_v1", "flag.social_hub_bot_connect_v1", "flag.dark_theme_v1", S.SB_FLAG, S.SC_FLAG]) flag(k, "1");
   S.ensureSbSchema();
   const seal = (id, uid, tok) => sealBotToken({ BALE_BOT_KEY_FILE: keyFile }, tok, baleBotAad(id, uid));
   const shared = queryRow("SELECT id FROM bale_bots WHERE user_id=0"); const sv = seal(shared.id, 0, "987654321:" + "B".repeat(32));
@@ -51,6 +51,7 @@ try {
   execute("INSERT INTO bale_bot_messages(chat_row,dir,kind,text,status,author_user_id,sent_at,created_at) VALUES(?,'out','text',?,'sent',1,?,?)", [tgChat, "سلام مریم خانم، کارت ملی و سه ماه گردش حساب کافی است.", now, now]);
   const adm = { id: 1, role: "admin", baseRole: "admin", active: true };
   for (const [p, t, r] of [["bale", "کانال نفیس وام در بله", "@nafisvam"], ["telegram", "کانال نفیس وام در تلگرام", "@nafisvam"], ["rubika", "کانال نفیس وام در روبیکا", "c0NafisVam"], ["eitaa", "کانال نفیس وام در ایتا", "nafisvam"]]) S.sbAddChannel(adm, { platform: p, title: t, chatRef: r });
+  execute("UPDATE sb_channels SET status='err' WHERE platform='rubika'"); // r2: show «ربات مدیر کانال نیست» in compose step 2
   S.sbAutoFillVars(adm); S.sbSaveVars(adm, [{ key: "site_url", value: "nafisvam.com" }, { key: "support_phone", value: "۰۲۱-۹۱۰۰۰۰۰۰" }, { key: "bale_channel_id", value: "@nafisvam" }, { key: "telegram_channel_id", value: "@nafisvam" }, { key: "eitaa_channel_id", value: "@nafisvam" }]);
   S.sbSaveFooter(adm, null, { title: "پیام‌رسان‌های ما", body: "ما را در پیام‌رسان‌ها دنبال کنید:\nبله {{bale_bot_id}} · تلگرام {{telegram_bot_id}} · روبیکا {{rubika_bot_id}}\n{{site_url}} · {{support_phone}}" });
   S.sbSaveFooter(adm, null, { title: "فقط سایت", body: "اطلاعات بیشتر: {{site_url}}" });
@@ -72,7 +73,9 @@ try {
   server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
   const base = "http://127.0.0.1:" + server.address().port;
   browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", headless: true, args: ["--no-sandbox"] });
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "fa-IR", timezoneId: "Asia/Tehran" });
+  const VW = Number(process.env.T1154_W || 1280);
+  const ctx = await browser.newContext({ viewport: { width: VW, height: VW < 600 ? 844 : 900 }, deviceScaleFactor: 1, locale: "fa-IR", timezoneId: "Asia/Tehran", isMobile: VW < 600, hasTouch: VW < 600 });
+  if (process.env.T1154_DARK === "1") await ctx.addInitScript(() => { try { localStorage.setItem("nafis.theme.boot", "dark"); localStorage.setItem("nafis.theme.pref.1", "dark"); } catch {} });
   await ctx.addCookies([{ name: "crm_session", value: tok, url: base }]);
   page = await ctx.newPage(); page.on("pageerror", (e) => console.log("pageerror", String(e).slice(0, 300)));
   const go = async (p) => { await page.goto(base + p, { waitUntil: "domcontentloaded" }); };
@@ -90,7 +93,7 @@ try {
     await go("/social-hub?tab=bots"); await tid("sb-platforms").waitFor({ timeout: 30000 }); await tid("sb-platforms").scrollIntoViewIfNeeded(); await shot("05-hub-messenger-bots.png");
     await tid("sb-off-telegram").click(); await tid("sb-off").waitFor(); await shot("06-hub-disconnect-confirm.png"); await close("sb-off");
     await tid("sb-add").click(); await tid("sb-wz").waitFor(); await shot("07-connect-1-platform.png");
-    await tid("sb-wz-telegram").click(); await tid("sb-wz-next").click(); await shot("08-connect-2-guide.png");
+    await tid("sb-wz-telegram").click(); await page.waitForTimeout(400); await shot("08-connect-2-guide.png"); // r2: connected messenger → «عوض کردن کلید» opens the guide directly
     await tid("sb-wz-next").click(); await tid("sb-wz-token").fill("123456789:" + "x".repeat(35)); await shot("09-connect-3-masked-key.png");
     await tid("sb-wz-test").click(); await page.waitForTimeout(800); await shot("10-connect-4-confirm.png");
   }
@@ -106,10 +109,28 @@ try {
     await tid("sbc-tab-channels").click(); await page.waitForTimeout(600); await shot("17-channels.png");
     await tid("sbc-ch-add").click(); await tid("sbc-addch").waitFor(); await tid("sbc-addch-telegram").click(); await tid("sbc-addch-next").click(); await shot("18-add-channel.png");
     await close("sbc-addch");
-    await tid("sbc-tab-vars").click(); await page.waitForTimeout(600); await shot("19-variables-footers.png");
+    await tid("sbc-tab-vars").click(); await page.waitForTimeout(600); await page.evaluate(() => { window.scrollTo(0, 1e6); for (const e of document.querySelectorAll("*")) if (e.scrollHeight > e.clientHeight + 20 && /(auto|scroll)/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight; }); await shot("19-variables-footers.png");
     await page.getByRole("button", { name: "ویرایش" }).first().click(); await tid("sbc-footer").waitFor(); await shot("20-footer-editor.png");
     await close("sbc-footer");
-    await tid("sbc-tab-access").click(); await page.waitForTimeout(600); await shot("21-access.png");
+    await tid("sbc-tab-access").click(); await page.waitForTimeout(600); await page.evaluate(() => { window.scrollTo(0, 1e6); for (const e of document.querySelectorAll("*")) if (e.scrollHeight > e.clientHeight + 20 && /(auto|scroll)/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight; }); await shot("21-access.png");
+  }
+  if (part === "extra") {
+    if (process.env.T1154_DARK === "1") {
+      await go("/bale-bot"); await tid("bb-platforms").waitFor({ timeout: 30000 }); await page.waitForTimeout(1500);
+      console.log("theme", await page.evaluate(() => document.documentElement.dataset.theme || "light"));
+      await tid("bb-pf-rubika").click(); await page.waitForTimeout(900); await shot("rubika-filter-1280-dark.png");
+    } else if (VW < 600) {
+      await go("/bale-bot/" + tgChat); await page.waitForTimeout(2500); await shot("inbox-390-light-chat-open.png");
+    } else {
+      await go("/social-channels"); await tid("sbc-page").waitFor({ timeout: 30000 });
+      await tid("sbc-new").click(); await tid("sbc-wz").waitFor(); await tid("sbc-text").fill("📢 اطلاعیه: از شنبه ساعت کاری دفتر ۹ تا ۱۸ است.\n"); await tid("sbc-var-bale_bot_id").click(); await shot("12-compose-1-text-variables-1280.png");
+      await tid("sbc-next").click(); await page.getByRole("button", { name: "همهٔ کانال‌های آماده" }).click(); await shot("13-compose-2-channels-1280.png");
+      await tid("sbc-next").click(); await tid("sbc-footer-1").click();
+      await tid("sbc-next").click(); await tid("sbc-preview").waitFor(); await shot("15-compose-4-preview-1280.png");
+      await close("sbc-wz");
+      await tid("sbc-tab-access").click(); await page.waitForTimeout(800); await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await shot("21-access-1280.png");
+      const m = await page.evaluate(() => ({ w: innerWidth, dpr: devicePixelRatio })); console.log("metrics", JSON.stringify(m));
+    }
   }
 } catch (e) { console.log("SHOTS FAILED", e?.stack || e); process.exitCode = 1; await page?.screenshot({ path: path.join(shotsDir, "zz-debug.png") }).catch(() => {}); }
 finally { await browser?.close(); server?.close(); fs.rmSync(dir, { recursive: true, force: true }); }

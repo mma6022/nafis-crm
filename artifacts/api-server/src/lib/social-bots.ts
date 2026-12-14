@@ -21,6 +21,7 @@
  * Tokens: entered only by the super admin in a masked field; sealed with bale-bot-crypto (AAD = row); never returned, logged or put in errors.
  * Nothing is ever sent automatically: inbound messages get no auto reply; a broadcast needs an explicit confirm.
  */
+import { ltrNumber } from "./ltr-number";
 import { crmDb, execute, executeChanges, queryRow, queryRows } from "./crm-db";
 import { baleBotAad, openBotToken, sealBotToken, type BotKeyEnv } from "./bale-bot-crypto";
 import { baleCall, bbLog, bbUser, bbView, botById, botToken as baleBotToken, matchPhone, sharedSendBot, type BbUser } from "./bale-bot";
@@ -140,6 +141,7 @@ const grant = (uid: number) => { try { return queryRow<{ can_post: number; can_v
 /** Post to channels: super admin, admin / sales manager («همه» view in the inbox, e.g. s.hasani), or a granted expert. */
 export function sbCanPost(u: SbUser): boolean {
   if (sbIsSuper(u)) return true;
+  if (u.baseRole === "sales_manager" || u.role === "sales_manager" || u.salesManager) return true; // r2 (Armita): the sales manager always may post, shown locked in «دسترسی‌ها»
   const bu = bbUser(u.id); if (bu && bbView(bu) === "all") return true;
   return !!grant(u.id)?.can_post;
 }
@@ -335,9 +337,10 @@ export function sbAutoFillVars(u: SbUser) {
   for (const [k, v] of Object.entries(map)) if (v) executeChanges("UPDATE sb_vars SET value=?, updated_by=?, updated_at=? WHERE key=? AND value=''", [v, u.id, now(), k]);
   return sbVars();
 }
-export function sbRender(text: string, vars = sbVars()): { text: string; missing: string[]; unknown: string[] } {
+/** opts.ltr (t1154 r2, Armita): the outgoing channel post wraps every variable value in LRM on both sides, so @handles / ids keep their order inside Persian text. */
+export function sbRender(text: string, vars = sbVars(), opts: { ltr?: boolean } = {}): { text: string; missing: string[]; unknown: string[] } {
   const m = new Map(vars.map(v => [v.key, v.value])); const missing = new Set<string>(); const unknown = new Set<string>();
-  const out = String(text ?? "").replace(VAR_RE, (_s, k: string) => { if (!m.has(k)) { unknown.add(k); return _s; } const v = m.get(k)!; if (!v) missing.add(k); return v; });
+  const out = String(text ?? "").replace(VAR_RE, (_s, k: string) => { if (!m.has(k)) { unknown.add(k); return _s; } const v = m.get(k)!; if (!v) missing.add(k); return v && opts.ltr ? ltrNumber(v) : v; });
   return { text: out, missing: [...missing], unknown: [...unknown] };
 }
 export function sbFooters() { ensureSbSchema(); return queryRows<any>("SELECT id,title,body,updated_at FROM sb_footers WHERE archived_at IS NULL ORDER BY id"); }
@@ -409,7 +412,7 @@ function composeBody(text: string, footerId: number | null) {
   const footer = footerId ? queryRow<{ body: string }>("SELECT body FROM sb_footers WHERE id=? AND archived_at IS NULL", [footerId]) : undefined;
   if (footerId && !footer) throw new SbError(400, "bad_footer", "پانویس پیدا نشد.");
   const raw = String(text ?? "").trim() + (footer ? "\n\n" + footer.body : "");
-  return sbRender(raw);
+  return { ...sbRender(raw, sbVars(), { ltr: true }), display: sbRender(raw).text };
 }
 export function sbPreview(u: SbUser, body: any) {
   ensureSbSchema(); if (!sbCanPost(u)) throw new SbError(403, "forbidden", "اجازهٔ انتشار در کانال‌ها را ندارید.");
@@ -423,7 +426,7 @@ export function sbPreview(u: SbUser, body: any) {
   if ([...r.text].length > SB_TEXT_MAX) problems.push("متن نهایی بیش از ۴۰۰۰ نویسه است.");
   if (!chans.length) problems.push("دست‌کم یک کانال انتخاب کنید.");
   for (const c of chans) if (!c.ready) problems.push("ربات " + c.platformLabel + " وصل نیست؛ «" + c.title + "» فرستاده نمی‌شود.");
-  return { text: r.text, chars: [...r.text].length, channels: chans, problems, ok: problems.length === 0 };
+  return { text: r.text, display: r.display, chars: [...r.text].length, channels: chans, problems, ok: problems.length === 0, missing: r.missing };
 }
 export function sbCreatePost(u: SbUser, body: any) {
   const pv = sbPreview(u, body);
@@ -441,6 +444,20 @@ export function sbPost(id: number) {
   const targets = queryRows<any>("SELECT t.id, t.status, t.error_code errorCode, t.sent_at sentAt, c.title, c.platform, c.chat_ref chatRef FROM sb_post_targets t JOIN sb_channels c ON c.id=t.channel_id WHERE t.post_id=? ORDER BY c.platform, c.id", [id])
     .map(t => ({ ...t, platformLabel: platformInfo(t.platform)?.label ?? t.platform }));
   return { id: p.id, body: p.body, status: p.status, createdAt: p.created_at, finishedAt: p.finished_at, by: p.full_name || p.username || null, targets };
+}
+/** t1154 r2 (Armita, optional): an expert asks to post again ONLY to one channel whose target failed. Explicit action; nothing is retried automatically. */
+export function sbRetryTarget(u: SbUser, postId: number, targetId: number) {
+  ensureSbSchema(); if (!sbCanPost(u)) throw new SbError(403, "forbidden", "اجازهٔ انتشار در کانال‌ها را ندارید.");
+  const t = queryRow<any>("SELECT t.*, c.archived_at, c.platform FROM sb_post_targets t JOIN sb_channels c ON c.id=t.channel_id WHERE t.id=? AND t.post_id=?", [targetId, postId]);
+  if (!t) throw new SbError(404, "not_found", "این کانال در این انتشار پیدا نشد.");
+  if (t.status !== "failed") throw new SbError(409, "not_failed", "فقط کانالی که انتشار در آن ناموفق بوده دوباره فرستاده می‌شود.");
+  if (t.archived_at) throw new SbError(409, "channel_gone", "این کانال برداشته شده است.");
+  if (!channelPublisherReady(t.platform)) throw new SbError(409, "bot_off", "ربات این پیام‌رسان وصل نیست.");
+  executeChanges("UPDATE sb_post_targets SET status='queued', error_code=NULL, tries=0, retry_at=NULL WHERE id=? AND status='failed'", [targetId]);
+  executeChanges("UPDATE sb_posts SET status='sending', finished_at=NULL WHERE id=?", [postId]);
+  sbLog(u.id, "post.retry_target", "ok", { post: postId, target: targetId });
+  kickWorker();
+  return sbPost(postId);
 }
 export function sbPosts(limit = 30) { ensureSbSchema(); return queryRows<{ id: number }>("SELECT id FROM sb_posts ORDER BY id DESC LIMIT ?", [limit]).map(r => sbPost(r.id)!); }
 async function sendTarget(t: any): Promise<void> {
@@ -480,7 +497,11 @@ export function sbGrants() {
   ensureSbSchema();
   const users = queryRows<any>("SELECT id, full_name, username, role FROM users WHERE active=1 AND id<>29 ORDER BY id");
   const g = new Map(queryRows<any>("SELECT * FROM sb_grants").map(r => [Number(r.user_id), r]));
-  return users.map(x => ({ id: x.id, name: x.full_name || x.username, role: x.role, canPost: !!g.get(x.id)?.can_post, canVars: !!g.get(x.id)?.can_vars }));
+  return users.map(x => { const bu = bbUser(x.id);
+    const su: SbUser = { id: x.id, role: bu?.role ?? x.role, baseRole: bu?.base_role ?? x.role };
+    const alwaysPost = sbIsSuper(su) || su.baseRole === "sales_manager" || su.role === "sales_manager" || (!!bu && bbView(bu) === "all"); // r2 (Armita): admins + sales manager always, like the bulk-message table // super admin, sales manager, anyone with «همهٔ گفتگوها»
+    const alwaysVars = sbIsSuper(su);
+    return { id: x.id, name: x.full_name || x.username, role: x.role, canPost: alwaysPost || !!g.get(x.id)?.can_post, canVars: alwaysVars || !!g.get(x.id)?.can_vars, alwaysPost, alwaysVars }; });
 }
 export function sbSaveGrants(u: SbUser, rows: unknown) {
   ensureSbSchema(); if (!sbIsSuper(u)) throw new SbError(403, "forbidden", "فقط مدیر سیستم.");

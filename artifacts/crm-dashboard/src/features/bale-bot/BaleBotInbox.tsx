@@ -291,15 +291,13 @@ function ListPane({ platform = '', setPlatform, me, data, loading, sel, filter, 
   return <section className="pane lst" aria-label="گفتگوها" ref={secRef} onScrollCapture={onScrollCap}>
     {me.view === 'own' && me.bot?.status === 'err' ? <div className="offb" role="alert"><I n="alert" /><div><b>ربات شما قطع است</b><span>بله توکن ربات را قبول نکرد و پیام تازه نمی‌رسد. پیام‌های این مدت فقط ۲۴ ساعت روی بله می‌ماند؛ به مدیر سیستم بگویید توکن را عوض کند.</span></div></div> : null}
     <div className="lh"><div className="r1">{fh && me.view === 'own' && u ? <button className="btn lk sm" type="button" title={`ble.ir/${u}`} aria-label={`کپی لینک ربات من، ble.ir/${u}`} onClick={() => copyText(`https://ble.ir/${u}`, toast)}><I n="copy" />لینک ربات من</button> : null}{me.canManage ? <Link className="btn lk sm" href="/bale-bot/admin"><I n="shield" />ربات‌ها</Link> : null}</div>
-      {fh ? (showExperts ? <ExpertDropdown experts={data?.experts ?? []} value={expert} onChange={setExpert} /> : null)
+      {fh || me.social ? (showExperts ? <ExpertDropdown experts={data?.experts ?? []} value={expert as number | ''} onChange={setExpert} /> : null)
         : showExperts ? <div className="mgf" role="radiogroup" aria-label="کارشناس">
         <button className="fb" type="button" role="radio" aria-checked={expert === ''} onClick={() => setExpert('')}>همه‌ی کارشناس‌ها</button>
         {(data?.experts ?? []).map((e) => <button key={e.id} className="fb" type="button" role="radio" aria-checked={expert === e.id} onClick={() => setExpert(e.id)}>{e.name}</button>)}</div>
         : null}
       {!fh && me.view === 'own' && u ? <div className="botl"><span className="lg-b"><I n="bale" /></span><span className="bk">ربات من</span><span className="u">@{u}</span><button className="btn lk sm" type="button" aria-label={`کپی لینک ربات من، ble.ir/${u}`} onClick={() => copyText(`https://ble.ir/${u}`, toast)}><I n="copy" />لینک ربات من</button></div> : null}
-      {me.social && setPlatform ? <div className="flt sb-pfl" role="radiogroup" aria-label="پیام‌رسان" data-testid="bb-platforms">
-        <button className="fb" type="button" role="radio" aria-checked={platform === ''} onClick={() => setPlatform('')}>همهٔ پیام‌رسان‌ها</button>
-        {me.social.platforms.map((p) => <button key={p.key} className="fb" type="button" role="radio" aria-checked={platform === p.key} onClick={() => setPlatform(p.key)} data-testid={'bb-pf-' + p.key}><PlatformDot p={p.key} size={16} />{p.label}{data?.counts.platforms?.[p.key] ? <span className="n">{fa(data.counts.platforms[p.key])}</span> : null}</button>)}</div> : null}
+      {me.social && setPlatform ? <PlatformChipRow platform={platform} setPlatform={setPlatform} platforms={me.social.platforms} counts={data?.counts.platforms} all={data?.counts.all} /> : null}
       <label className="srch"><I n="search" /><input type="search" placeholder="جستجوی نام، نام کاربری، شناسه یا شماره" aria-label="جستجوی گفتگو" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       {fh ? <ChipRow label="فیلتر وضعیت و ستاره">
         <span role="radiogroup" aria-label="فیلتر گفتگوها" className="bfh-grp">
@@ -366,7 +364,7 @@ function ListPane({ platform = '', setPlatform, me, data, loading, sel, filter, 
           {me.contactFeature && otherFile(c) && (c.customer?.phone || c.customer?.canOpen) ? <div className="bc-row-more">{c.customer!.phone ? <Ph phone={c.customer!.phone} toast={toast} /> : null}{c.customer!.canOpen ? <Link className="btn gh sm" href={`/customers/${c.customer!.id}`} onClick={(e) => e.stopPropagation()}><I n="file" />مشاهده‌ی پرونده</Link> : null}{c.customer!.expert ? <span className="bc-own">مسئول: {c.customer!.expert}</span> : null}</div> : null}</li>; })}</ul>
       : <EmptyList data={data} q={q} filter={filter} expert={expert} tagFilter={tagFilter} star={bw.star} contactFeature={!!me.contactFeature}
           onAll={() => setFilter('all')} onClear={() => { setQ(''); setFilter('all'); setExpert(''); setTagFilter({ ids: [], none: false, mode: 'any' }); bw.setStar(''); }} />}
-    {data && data.counts.all ? <p className="lfoot"><I n="clock" />فقط گفتگوهای ربات‌های بله این‌جا هستند.</p> : null}
+    {data && data.counts.all ? <p className="lfoot"><I n="clock" />{me.social ? (platform ? 'فقط گفتگوهای ' + (me.social.platforms.find((x) => x.key === platform)?.label ?? 'این پیام‌رسان') + ' این‌جا هستند.' : 'گفتگوهای همهٔ پیام‌رسان‌ها این‌جا هستند.') : 'فقط گفتگوهای ربات‌های بله این‌جا هستند.'}</p> : null}
     </div>
   </section>;
 }
@@ -585,7 +583,7 @@ function ChatPane({ me, chat, messages, hasMore, toast, err, refresh, onAsk, onS
       if (hasCb || hasSr) return <CustomerBotBits chat={chat} toast={toast} refresh={refresh} err={err} where="meta" />;
       if (bw.on && chat.customer && !chat.customer.restricted && !chat.pendingTypedPhone) return null; // «فضای کار بله»: the context column / tabs carry this
       return chat.contactFeature
-        ? <ContactMeta chat={chat} toast={toast} err={err} refresh={refresh} onAsk={onAsk} onManual={() => setWiz(true)} wiz={wiz} />
+        ? (me.social && chat.platform && chat.platform !== 'bale' && chat.waitingNumber ? null : <ContactMeta chat={chat} toast={toast} err={err} refresh={refresh} onAsk={onAsk} onManual={() => setWiz(true)} wiz={wiz} />)
         : <CStrip chat={chat} toast={toast} onAsk={onAsk} onSearch={onSearch} onLead={onLead} />;
     })()}
     {chat.contactFeature && wiz && chat.canManualEnter ? <ManualWiz chat={chat} toast={toast} err={err} refresh={refresh} close={() => setWiz(false)} /> : null}
@@ -907,5 +905,21 @@ function QuickBar({ chatId, toast, err, refresh }: { chatId: number; toast: (t: 
   return <div className="qbar" role="group" aria-label="پیام‌های پیش‌فرض؛ یک ضربه همان لحظه می‌فرستد" data-testid="bb-quickbar">
     {items.map((it) => <button key={it.id} type="button" className="qb" disabled={busy != null} aria-busy={busy === it.id}
       onClick={async () => { setBusy(it.id); try { await bbFetch(`/bale-bot/chats/${chatId}/quick/${it.id}`, { body: {} }); toast(`«${it.title}» فرستاده شد`); refresh(); } catch (e) { err(e); } finally { setBusy(null); } }}>{it.title}</button>)}
+  </div>;
+}
+
+/* t1154 r2 (Armita): messengers in ONE chip row (icon + name + counter) that fits the list width; the active chip is always scrolled into view. */
+function PlatformChipRow({ platform, setPlatform, platforms, counts, all }: { platform: string; setPlatform: (p: string) => void; platforms: Array<{ key: string; label: string }>; counts?: Record<string, number>; all?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current; const on = el?.querySelector<HTMLElement>('[aria-checked="true"]'); if (!el || !on) return;
+    const er = el.getBoundingClientRect(); const cr = on.getBoundingClientRect();
+    if (cr.left < er.left) el.scrollLeft += cr.left - er.left - 4; else if (cr.right > er.right) el.scrollLeft += cr.right - er.right + 4;
+  }, [platform, counts]);
+  const chip = (key: string, label: string, n: number | undefined) => <button key={key || 'all'} className="fb" type="button" role="radio" aria-checked={platform === key} onClick={() => setPlatform(key)} data-testid={key ? 'bb-pf-' + key : 'bb-pf-all'}>
+    {key ? <PlatformDot p={key} size={16} /> : null}{label}{n ? <span className="n">{fa(n)}</span> : null}</button>;
+  return <div className="flt sb-pfl" role="radiogroup" aria-label="پیام‌رسان" data-testid="bb-platforms" ref={ref}>
+    {chip('', 'همه', all)}
+    {platforms.map((p) => chip(p.key, p.label, counts?.[p.key]))}
   </div>;
 }

@@ -64,6 +64,7 @@ router.delete("/social-bots/footers/:id", requireAuth, user, chOn, (req, res) =>
 router.get("/social-bots/posts", requireAuth, user, chOn, (_q, res) => run(res, () => { if (!S.sbCanPost(me(res))) throw new S.SbError(403, "forbidden", "اجازهٔ انتشار ندارید."); return { posts: S.sbPosts() }; }));
 router.post("/social-bots/posts/preview", requireAuth, user, chOn, json, (req, res) => run(res, () => S.sbPreview(me(res), req.body)));
 router.post("/social-bots/posts", requireAuth, user, chOn, json, (req, res) => run(res, () => ({ post: S.sbCreatePost(me(res), req.body) }), 201));
+router.post("/social-bots/posts/:id/targets/:tid/retry", requireAuth, user, chOn, (req, res) => run(res, () => ({ post: S.sbRetryTarget(me(res), Number(req.params.id), Number(req.params.tid)) }))); // t1154 r2: explicit re-post to one failed channel
 
 router.get("/social-bots/grants", requireAuth, user, chOn, superOnly, (_q, res) => run(res, () => ({ users: S.sbGrants() })));
 router.put("/social-bots/grants", requireAuth, user, chOn, superOnly, json, (req, res) => run(res, () => ({ users: S.sbSaveGrants(me(res), req.body?.users) })));
