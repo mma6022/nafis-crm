@@ -40,3 +40,24 @@ export function mergeBbChatAfter<M extends { id: number }>(
     hasMore: old.hasMore,
   };
 }
+
+/* t1167: rows edited / deleted after they were loaded come back as `changed` on the after= poll (no new id).
+   Replace them in place; a changed row that is not loaded (older than the window) is ignored, never appended. */
+export function mergeBbChatChanged<M extends { id: number }>(
+  old: BbChatAfterPage<M> | undefined,
+  changed: M[] | undefined,
+): BbChatAfterPage<M> | undefined {
+  if (!old || !changed?.length) return old;
+  const byId = new Map(changed.map((m) => [m.id, m]));
+  if (!old.messages.some((m) => byId.has(m.id))) return old;
+  return { ...old, messages: old.messages.map((m) => byId.get(m.id) ?? m) };
+}
+
+/** t1167: put the edited (or deleted) message the server returned into the cached thread right away. */
+export function replaceBbChatMessage<M extends { id: number }>(
+  old: BbChatAfterPage<M> | undefined,
+  m: M | undefined | null,
+): BbChatAfterPage<M> | undefined {
+  if (!old || !m) return old;
+  return { ...old, messages: old.messages.map((x) => (x.id === m.id ? { ...x, ...m } : x)) };
+}

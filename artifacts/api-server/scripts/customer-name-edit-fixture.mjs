@@ -214,13 +214,14 @@ try {
     assert.equal(g.body.canEdit, true);
   });
 
-  await ok("sales manager and filing registrar cannot edit (403)", async () => {
-    for (const who of ["salesmgr", "registrar"]) {
+  await ok("t1161: sales manager and filing registrar (both may edit the customer) can edit an unverified name", async () => {
+    const g = await call("GET", `/customers/${ownId}/name-edit`, "salesmgr");
+    assert.equal(g.status, 200);
+    assert.equal(g.body.canEdit, true, "salesmgr");
+    for (const who of ["registrar"]) {
       const g = await call("GET", `/customers/${ownId}/name-edit`, who);
       assert.equal(g.status, 200, who);
-      assert.equal(g.body.canEdit, false, who);
-      const p = await call("PATCH", `/customers/${ownId}/name`, who, { firstName: "سمیرا", lastName: "نادری" });
-      assert.equal(p.status, 403, who);
+      assert.equal(g.body.canEdit, true, who);
     }
   });
 
@@ -231,8 +232,8 @@ try {
     assert.equal(g.body.identityVerified, true);
     assert.equal(g.body.showVerifiedBadge, true);
     const p = await call("PATCH", `/customers/${verId}/name`, "hasani", { firstName: "بهرام", lastName: "کاظمی" });
-    assert.equal(p.status, 409);
-    assert.equal(p.body.message, "نام از احراز هویت آمده و قابل ویرایش نیست.");
+    assert.equal(p.status, 403);
+    assert.equal(p.body.message, "نام از استعلام ثبت احوال تأیید شده و قابل تغییر نیست.");
     const row = queryRow("SELECT name FROM customers WHERE id=?", [verId]);
     assert.equal(row.name, "بهرام صالحی");
   });
