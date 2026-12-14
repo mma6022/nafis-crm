@@ -70,6 +70,9 @@ export const setShSendHooks = (h: ShSendHooks | null) => { shSendHooks = h; };
 export type BroadcastHooks = { onInbound: (bot: BotRow, chatRow: number, text: string | null | undefined) => "stop" | null; messageExtra: (m: any) => { campaign?: boolean; noRetry?: boolean } | null };
 let broadcastHooks: BroadcastHooks | null = null;
 export const setBroadcastHooks = (h: BroadcastHooks | null) => { broadcastHooks = h; };
+/* t1154: platform-bot delivery (social-bots.ts). Injected to keep bale-bot.ts free of an import cycle. */
+let platformSendHook: ((m: any, bot: BotRow) => Promise<void>) | null = null;
+export const setPlatformSendHook = (h: typeof platformSendHook) => { platformSendHook = h; };
 
 
 /* ---------------- flags ---------------- */
@@ -224,6 +227,7 @@ export const botById = (id: number) => queryRow<BotRow>("SELECT * FROM bale_bots
 export const botOfUser = (userId: number) => queryRow<BotRow>("SELECT * FROM bale_bots WHERE user_id=?", [userId]);
 export function botToken(b: BotRow): string | null {
   if (!b.token_ct) return null;
+  if (Number(b.user_id) < 0) return null; // t1154: a Telegram / Rubika platform-bot token never reaches tapi.bale.ai (social-bots.ts opens its own)
   try {
     const o = openBotToken(envImpl(), b.token_ct, baleBotAad(b.id, b.user_id));
     if (o.rotated) executeChanges("UPDATE bale_bots SET token_ct=?, token_key_id=? WHERE id=?", [o.rotated.value, o.rotated.keyId, b.id]);
@@ -537,6 +541,9 @@ const ERR_CODE = (r: Extract<ApiResult, { ok: false }>) => r.network ? "network"
 export async function attemptSend(msgId: number): Promise<void> {
   const m = queryRow<any>("SELECT m.*, c.chat_id, c.bot_id, c.customer_id chat_customer_id FROM bale_bot_messages m JOIN bale_bot_chats c ON c.id=m.chat_row WHERE m.id=? AND m.dir='out' AND m.status='sending'", [msgId]);
   if (!m) return;
+  // t1154 (flag.social_bots_v1): a chat of a Telegram / Rubika platform bot (bale_bots.user_id<0) is delivered by social-bots.ts on its own platform.
+  // No such row exists while the flag is OFF, so this is a no-op for every Bale row.
+  if (platformSendHook) { const pb = botById(m.bot_id); if (pb && Number(pb.user_id) < 0) { await platformSendHook(m, pb); return; } }
   // t1024: a tel: placeholder must not stay on Safir when this customer already has a real chat.
   if (isPaidChatId(m.chat_id)) {
     const real = liveBaleChatForCustomer(m.chat_customer_id);

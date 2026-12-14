@@ -38,6 +38,7 @@ const LinksAdmin = lazy(() => import('@/features/link-page/LinksAdmin'));
 const SalesTeamsPage = lazy(() => import('@/features/sales-teams/SalesTeamsPage'));
 const SalesManagerConsolePage = lazy(() => import('@/features/sales-manager-console/SalesManagerConsolePage'));
 const BaleBotInbox = lazy(() => import('@/features/bale-bot/BaleBotInbox'));
+const SocialChannelsPage = lazy(() => import('@/features/social-bots/SocialChannelsPage')); // t1154 (flag.social_channels_v1)
 const BaleBotAdmin = lazy(() => import('@/features/bale-bot/BaleBotAdminPage'));
 const BwsAutomationPage = lazy(() => import('@/features/bale-workspace/Admin').then(m => ({ default: m.BwsAutomationPage })));
 const BwsTrainingPage = lazy(() => import('@/features/bale-workspace/Admin').then(m => ({ default: m.BwsTrainingPage })));
@@ -392,6 +393,7 @@ function AppWithRoutes() {
                     <Route path="/bale-workspace/training"><BwsTrainingPage /></Route>
                     <Route path="/bale-bot/admin"><MergedRedirect><BaleBotAdmin /></MergedRedirect></Route>{/* bale v1.1: pages render nothing (redirect) while flag.bale_bot is OFF */}
                     <Route path="/bale-bot/:id?"><BaleBotInbox /></Route>
+                    <Route path="/social-channels"><SocialChannelsPage /></Route>
                     <Route path="/settings/default-owner"><MergedRedirect><AdminOnlyRoute><DefaultOwnerSettings /></AdminOnlyRoute></MergedRedirect></Route>
                     {/* lead_annotator: the page itself checks /api/lead-annotator/me; the server enforces everything */}
                     <Route path="/lead-annotator"><LeadAnnotator /></Route>
