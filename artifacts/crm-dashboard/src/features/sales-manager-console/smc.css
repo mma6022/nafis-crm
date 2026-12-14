@@ -273,7 +273,10 @@
 }
 
 /* ---- production additions (not in the mockup): page frame inside CrmShell, native selects as tokens, ranges, states ---- */
-.smc-root.smc-page{display:block;min-height:100%;margin:0 auto;max-width:1440px;container:smc / inline-size;--top-h:0px}
+.smc-root.smc-page{display:block;min-height:100%;margin:0 auto;max-width:1440px;container:smc / inline-size;--top-h:var(--nf-topbar-stuck-h,0px)}
+/* t1155: --top-h is the REAL height of the shell's sticky top bar (CrmShell publishes --nf-topbar-stuck-h on <main>; 0 when the bar is not sticky).
+   It used to be a hardcoded 0px, so the white chip row (<=1023) stuck at top:0 OVER the top bar (title + icons hidden), the 1280 side index slid under it
+   and anchored sections (the daily-list and capacity section) scrolled in beneath it. */
 .smc-root .smc-ttl{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px 24px 0}
 .smc-root .smc-ttl h1{font-size:20px;font-weight:800;color:var(--ink)}
 .smc-root .smc-seg button{min-height:44px}
