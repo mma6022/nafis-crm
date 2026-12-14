@@ -12,7 +12,7 @@ import type { AuthUser } from "../lib/auth";
 import { queryRow, queryRows } from "../lib/crm-db";
 import { BB_LIMITS, bbUser, bbView, nameOf, type BbUser } from "../lib/bale-bot";
 import {
-  BWS_NEVER_USER_IDS, BWS_NO_BALE_TEXT, K, adminState, audienceChats, bwsBotSendable, bwsCanManage, bwsChatFor, bwsCustomerAccess, bwsInvite, bwsInviteRefresh,
+  type BwsChat, BWS_NEVER_USER_IDS, BWS_NO_BALE_TEXT, K, adminState, audienceChats, bwsBotSendable, bwsCanManage, bwsChatFor, bwsCustomerAccess, bwsInvite, bwsInviteRefresh,
   bwsMe, bwsOn, bwsQueue, bwsCanViewCustomer, bwsSeesCustomer, bwsStageFile, bwsTick, ensureBwsSchema, explainedOf, fill, inviteView, invitesOf, parseAudience, planTermsMessage, plans,
   recordExplained, scenarioById, scenarioConfirm, scenarioSave, scenarioSetStatus, setBwsKick, setSetting, setStars, setTerms, starsOf, termsOf, trainingAdd,
   trainingDir, trainingList, trainingView, inSendHours,
