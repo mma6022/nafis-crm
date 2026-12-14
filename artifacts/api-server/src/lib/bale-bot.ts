@@ -400,8 +400,26 @@ function parseMessage(m: any): Parsed {
 
 /** Matching rule (Mohammad): the phone must be the sender's own (contact.user_id == from.id). Then: own customer of the bot's
  * expert first; otherwise the one customer with that mobile even if another expert owns it (attached to that file). */
+/** t1168: stored phones are not all «09…» (live: 573 rows are «+989…»). Compare on the normalized mobile, and also
+ *  look at extra numbers (customer_phones), so an existing customer is found instead of a new-lead insert that the
+ *  ACTIVE_CUSTOMER_MOBILE_CONFLICT trigger then rejects (share/typed → lead_failed, chat stayed unlinked). */
+const mobileKey = (raw: unknown): string | null => {
+  let d = String(raw ?? "").replace(/[۰-۹]/g, x => String("۰۱۲۳۴۵۶۷۸۹".indexOf(x))).replace(/[٠-٩]/g, x => String("٠١٢٣٤٥٦٧٨٩".indexOf(x))).replace(/\D/g, "");
+  if (d.startsWith("0098")) d = d.slice(4); else if (d.startsWith("98") && d.length === 12) d = d.slice(2);
+  if (d.length === 10 && d.startsWith("9")) d = "0" + d;
+  return /^09\d{9}$/.test(d) ? d : null;
+};
 export function matchPhone(phone: string, ownerSp: number | null): { customerId: number; own: boolean } | { many: true } | null {
-  const rows = queryRows<{ id: number; salesperson_id: number | null }>("SELECT id,salesperson_id FROM customers WHERE phone=? AND merged_into_customer_id IS NULL ORDER BY id", [phone]);
+  const key = mobileKey(phone);
+  const all = queryRows<{ id: number; salesperson_id: number | null; phone: string | null; status: string | null }>("SELECT id,salesperson_id,phone,status FROM customers WHERE merged_into_customer_id IS NULL ORDER BY id");
+  let extraIds = new Set<number>();
+  if (key) {
+    try { extraIds = new Set(queryRows<{ customer_id: number; phone: string | null }>("SELECT customer_id, phone FROM customer_phones").filter(r => mobileKey(r.phone) === key).map(r => Number(r.customer_id))); } catch { /* table absent */ }
+  }
+  const hits = all.filter(r => r.phone === phone || (key != null && (mobileKey(r.phone) === key || extraIds.has(Number(r.id)))));
+  // Prefer active files; a cancelled-only match keeps today's behaviour.
+  const active = hits.filter(r => (r.status ?? "in_progress") !== "cancelled");
+  const rows = active.length ? active : hits;
   if (!rows.length) return null;
   const own = rows.filter(r => ownerSp != null && r.salesperson_id === ownerSp);
   if (own.length === 1) return { customerId: own[0].id, own: true };
