@@ -22,6 +22,8 @@ export type SpUiState = {
   errorMessage?: string;
   /** t1160: «بازهٔ دلخواه» chosen but from/to not applied yet — show the pickers, no report. */
   awaitingCustom?: boolean;
+  /** t1160 r2: the URL carries a custom range whose end is before its start — inline error, no request. */
+  invalidCustom?: boolean;
 };
 
 const FD = '۰۱۲۳۴۵۶۷۸۹';
@@ -118,8 +120,8 @@ function filters(st: SpUiState, opts: { range: string; view: string; picker?: bo
   const toDay = st.customTo || st.report?.range.to || '';
   const customBox = custom ? `<div class="sp-custom">
     <div class="sp-field"><label id="sp-from-label">از</label><div class="sp-date" data-sp-from-host></div><input type="hidden" data-sp-from value="${fromDay}"></div>
-    <div class="sp-field"><label id="sp-to-label">تا</label><div class="sp-date" data-sp-to-host></div><input type="hidden" data-sp-to value="${toDay}"></div>
-    <button class="btn pri" type="button" data-sp-apply>اعمال بازه</button>
+    <div class="sp-field"><label id="sp-to-label">تا</label><div class="sp-date" data-sp-to-host></div><input type="hidden" data-sp-to value="${toDay}"><p class="sp-err" data-sp-range-error role="alert" id="sp-range-error" hidden>${DATE_ORDER_MSG}</p></div>
+    <button class="btn pri" type="button" data-sp-apply disabled aria-describedby="sp-range-error">اعمال بازه</button>
   </div>` : '';
   const pickerBtn = isSelf ? '' : `<div class="sp-row"><span class="sp-lab">فهرست</span>
     <a class="sp-pick" href="${hrefOf(st, { view: 'range-custom', period: 'custom' })}" aria-pressed="${opts.picker ? 'true' : 'false'}">همهٔ کارشناسان</a>
@@ -162,7 +164,10 @@ function cardOf(st: SpUiState, p: SpExpert, isSelf: boolean): string {
 function mobCards(st: SpUiState, keys: SpExpert[], isSelf: boolean): string {
   return `<div class="sp-mob"><div class="sp-cards">${keys.map((p) => cardOf(st, p, isSelf)).join('')}</div></div>`;
 }
+/** t1160 r2 (Armita): the in-page «گزارش عملکرد فروش» title (and its «بازهٔ دلخواه» / range line under it)
+ *  repeats the top-bar title, so it is not rendered. Other headings (expert name, teams, ranks…) stay. */
 function head(title: string, sub?: string): string {
+  if (title === 'گزارش عملکرد فروش') return '';
   return `<div class="sp-head"><div><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div></div>`;
 }
 function breakdown(p: SpExpert, hideOthers: boolean): string {
@@ -390,6 +395,9 @@ function SpDateField({ initial, testId, ariaLabel, onValue }: {
   });
 }
 
+/** t1160 r2 (Armita): shown inline under «تا» when the end date is before the start date. */
+export const DATE_ORDER_MSG = 'تاریخ پایان باید بعد از تاریخ شروع باشد';
+
 export type MountHandles = { destroy: () => void };
 export function mountSalesPerformance(root: HTMLElement, st: SpUiState, on?: { applyRange?: (from: string, to: string) => void; retry?: () => void }): MountHandles {
   root.innerHTML = `<div class="sp-page">${renderSalesPerformance(st)}</div>`;
@@ -410,17 +418,36 @@ export function mountSalesPerformance(root: HTMLElement, st: SpUiState, on?: { a
       onValue(gregorian: string) {
         range[which] = gregorian;
         setHidden(which === 'from' ? fromInput : toInput, gregorian);
+        syncApply();
       },
     }));
   };
   mountPicker(root.querySelector('[data-sp-from-host]'), range.from, 'input-sp-from', 'از', 'from');
   mountPicker(root.querySelector('[data-sp-to-host]'), range.to, 'input-sp-to', 'تا', 'to');
-  const apply = root.querySelector('[data-sp-apply]');
+  const apply = root.querySelector('[data-sp-apply]') as HTMLButtonElement | null;
+  const errEl = root.querySelector('[data-sp-range-error]') as HTMLElement | null;
+  const current = () => ({
+    fr: toApiDay(range.from || fromInput?.value) || '',
+    to: toApiDay(range.to || toInput?.value) || '',
+  });
+  // t1160 r2: «اعمال بازه» stays disabled until both dates are set and «تا» is not before «از».
+  function syncApply() {
+    const { fr, to } = current();
+    const reversed = Boolean(fr && to && to < fr);
+    if (apply) apply.disabled = !(fr && to) || reversed;
+    if (errEl) errEl.hidden = !reversed;
+    const toTrigger = root.querySelector('[data-testid=input-sp-to]');
+    if (toTrigger) {
+      if (reversed) { toTrigger.setAttribute('aria-invalid', 'true'); toTrigger.setAttribute('aria-describedby', 'sp-range-error'); }
+      else { toTrigger.removeAttribute('aria-invalid'); toTrigger.removeAttribute('aria-describedby'); }
+    }
+  }
   const onApply = () => {
-    const fr = toApiDay(range.from || fromInput?.value);
-    const to = toApiDay(range.to || toInput?.value);
-    if (fr && to) on?.applyRange?.(fr, to);
+    const { fr, to } = current();
+    if (!fr || !to || to < fr) { syncApply(); return; }
+    on?.applyRange?.(fr, to);
   };
+  syncApply();
   apply?.addEventListener('click', onApply);
   const retry = root.querySelector('[data-sp-retry]');
   const onRetry = (e: Event) => { e.preventDefault(); on?.retry?.(); };

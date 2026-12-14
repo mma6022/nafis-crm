@@ -57,7 +57,8 @@ export function reportRange(input: ReportInput, now = new Date()) {
     if (!input.from || !input.to) throw new Error("شروع و پایان بازه را انتخاب کنید.");
     start = parseDay(input.from); end = parseDay(input.to);
   }
-  if (start > end || end - start > 365) throw new Error("بازه باید حداکثر ۳۶۶ روز و پایان پس از شروع باشد.");
+  if (start > end) throw new Error("تاریخ پایان باید بعد از تاریخ شروع باشد."); // t1160 r2 (Armita): clear message
+  if (end - start > 365) throw new Error("بازه باید حداکثر ۳۶۶ روز و پایان پس از شروع باشد.");
   const granularity = input.granularity ?? (end - start > 95 ? "week" : "day");
   if (!["day", "week", "month"].includes(granularity)) throw new Error("گام نمودار معتبر نیست.");
   return { period: period as ReportPeriod, start, end, anchor: period === "custom" ? end : anchor, granularity, from: isoDay(start), to: isoDay(end), timezone: "Asia/Tehran" };

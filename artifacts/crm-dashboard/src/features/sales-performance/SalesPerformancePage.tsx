@@ -55,7 +55,10 @@ export default function SalesPerformancePage() {
   const customFrom = parsed.period === 'custom' ? toApiDay(parsed.from) : undefined;
   const customTo = parsed.period === 'custom' ? toApiDay(parsed.to) : undefined;
   const awaitingCustom = parsed.period === 'custom' && !(customFrom && customTo);
-  const report = useSalesPerformanceReport(ready && !awaitingCustom, {
+  // t1160 r2: an end before the start (e.g. a pasted URL) is handled here with the inline message,
+  // so the page never sends it and never shows the general «گزارش عملکرد الآن نیامد» error.
+  const invalidCustom = parsed.period === 'custom' && Boolean(customFrom && customTo && customTo! < customFrom!);
+  const report = useSalesPerformanceReport(ready && !awaitingCustom && !invalidCustom, {
     period: parsed.period,
     from: customFrom,
     to: customTo,
@@ -73,8 +76,8 @@ export default function SalesPerformancePage() {
     if (access === 'expert') view = 'self';
     if (access === 'trainee') view = 'trainee';
     let scene: SpView = view;
-    if (!awaitingCustom && (me.isLoading || (ready && report.isLoading && !report.data))) scene = 'loading';
-    else if (report.isError || (me.isError && (me.failureReason as { status?: number }).status !== 404)) scene = 'error';
+    if (!awaitingCustom && !invalidCustom && (me.isLoading || (ready && report.isLoading && !report.data))) scene = 'loading';
+    else if (!invalidCustom && (report.isError || (me.isError && (me.failureReason as { status?: number }).status !== 404))) scene = 'error';
     const st: SpUiState = {
       view: scene,
       me: me.data ?? { enabled: false, access: 'none', canView: false, canViewAll: false, self: null },
@@ -82,7 +85,8 @@ export default function SalesPerformancePage() {
       period: parsed.period,
       customFrom: parsed.period === 'custom' ? customFrom : parsed.from,
       customTo: parsed.period === 'custom' ? customTo : parsed.to,
-      awaitingCustom,
+      awaitingCustom: awaitingCustom || invalidCustom,
+      invalidCustom,
       rankMetric: parsed.rankMetric,
       expertId: parsed.expertId ?? null,
     };

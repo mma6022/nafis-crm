@@ -174,7 +174,7 @@ ok("Jalali picker values (Persian or Latin digits) map to the same Gregorian ran
   assert.equal(calls(r, 6), calls(r9, 6));
   assert.equal(dates.toApiDay("۱۴۰۵/۰۸/۱۹"), "2026-11-10");
   // reversed range is rejected
-  assert.throws(() => sp.salesPerformanceReport(syn, admin, { period: "custom", from: "2026-11-10", to: "2026-11-09" }, NOW), /بازه/);
+  assert.throws(() => sp.salesPerformanceReport(syn, admin, { period: "custom", from: "2026-11-10", to: "2026-11-09" }, NOW), /تاریخ پایان باید بعد از تاریخ شروع باشد/);
 });
 
 ok("UI wiring: page re-reads the query string on «اعمال بازه» and does not request a custom range without dates", () => {
@@ -187,6 +187,30 @@ ok("UI wiring: page re-reads the query string on «اعمال بازه» and doe
   assert.match(page, /toApiDay\(parsed\.from\)/);
   assert.match(ui, /awaitingCustom/);
   assert.match(ui, /data-sp-awaiting-custom/);
+});
+
+
+ok("t1160 r2: reversed custom range gives the clear server message; >366 days keeps the old message", () => {
+  assert.throws(() => sp.performanceWindow({ period: "custom", from: "2026-11-11", to: "2026-10-27" }, NOW), (e) => e.message === "تاریخ پایان باید بعد از تاریخ شروع باشد.");
+  assert.throws(() => sp.performanceWindow({ period: "custom", from: "2024-01-01", to: "2026-01-01" }, NOW), /۳۶۶/);
+  const w = sp.performanceWindow({ period: "custom", from: "2026-11-09", to: "2026-11-09" }, NOW);
+  assert.equal(w.current.startDay, w.current.endDay);
+});
+
+ok("t1160 r2 (Armita): inline error under «تا», apply disabled until valid, duplicated in-page title removed, 390 title fits", () => {
+  const uiDir = path.join(here, "../../crm-dashboard/src/features/sales-performance");
+  const ui = fs.readFileSync(path.join(uiDir, "sales-performance-ui.ts"), "utf8");
+  const page = fs.readFileSync(path.join(uiDir, "SalesPerformancePage.tsx"), "utf8");
+  const css = fs.readFileSync(path.join(uiDir, "sales-performance.css"), "utf8");
+  assert.match(ui, /DATE_ORDER_MSG = 'تاریخ پایان باید بعد از تاریخ شروع باشد'/);
+  assert.match(ui, /data-sp-range-error role="alert"/);
+  assert.match(ui, /data-sp-apply disabled/);
+  assert.match(ui, /apply\.disabled = !\(fr && to\) \|\| reversed/);
+  assert.match(ui, /if \(!fr \|\| !to \|\| to < fr\)/);
+  assert.match(ui, /if \(title === 'گزارش عملکرد فروش'\) return '';/);
+  assert.match(page, /!awaitingCustom && !invalidCustom/);
+  assert.match(css, /body:has\(\.sp-page\) \.topbar h1/);
+  assert.doesNotMatch(css, /امروز، تمرکز/);
 });
 
 console.log(`t1160 perf date range fixture: ${passed} ok`);
