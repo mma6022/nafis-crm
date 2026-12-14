@@ -10,6 +10,7 @@ import { requirePermission } from "../lib/access-control";
 import type { AuthUser } from "../lib/auth";
 import { saveChatObject,readChatObject,deleteChatObject,validateChatFile } from "../lib/chat-storage";
 import "../lib/customer-chat-schema";
+import { baleChatEmojiOn } from "../lib/bale-chat-emoji"; // t1138
 export const customerChatRouter=Router(),staffChatRouter=Router();
 customerChatRouter.use(requireCustomerPortal);
 staffChatRouter.use(requirePermission("customers.view"));
@@ -77,6 +78,11 @@ staffChatRouter.get("/threads",(req,res)=>{
       lastMessage:last?.text||last?.file_name||null,lastMessageAt:last?.created_at??null,unreadCount:unread(c.id,res,false)};
   });
   res.setHeader("Cache-Control","no-store");res.json({items,nextCursor:list.length>50?`${list[49].last_message_id}:${list[49].id}`:null});
+});
+/* t1138 r2: «گفتگو با مشتریان» emoji picker flag (flag.bale_chat_emoji_v1, absent = OFF). Staff-only (router requires customers.view). */
+staffChatRouter.get("/emoji-flag",(req,res)=>{
+  res.setHeader("Cache-Control","no-store");
+  res.json(baleChatEmojiOn()?{chatEmoji:true}:{});
 });
 staffChatRouter.get("/unread-count",(req,res)=>{
   const user=res.locals.authUser as AuthUser,owner=scope(user);
