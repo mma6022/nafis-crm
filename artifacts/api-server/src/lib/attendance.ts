@@ -307,7 +307,7 @@ export function tehranParts(d = new Date()): { year: number; month: number; day:
 export function jalaliParts(d = new Date()): { year: number; month: number; day: number; label: string } {
   const p = new Intl.DateTimeFormat("en-US-u-ca-persian-nu-latn", { timeZone: "Asia/Tehran", year: "numeric", month: "numeric", day: "numeric" }).formatToParts(d);
   const g = (t: string) => Number(p.find((x) => x.type === t)?.value || 0);
-  const label = new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-latn", { timeZone: "Asia/Tehran", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(d);
+  const label = new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext", { timeZone: "Asia/Tehran", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(d);
   return { year: g("year"), month: g("month"), day: g("day"), label };
 }
 
@@ -486,7 +486,7 @@ export function todayBoard(now = new Date(), ymd?: string): {
   const noon = tehranWallToUtc(tp.year, tp.month, tp.day, 12, 0, 0);
   return {
     date: day,
-    jalaliLabel: formatJalali(noon),
+    jalaliLabel: formatJalali(noon).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]!), // t1152: Persian digits in the subtitle
     timezone: "Asia/Tehran",
     shiftStart: settings.shiftStart,
     shiftEnd: settings.shiftEnd,
@@ -508,6 +508,8 @@ export type MonthDay = {
   workMinutes: number | null;
   late: boolean;
   absent: boolean;
+  /** t1152: exactly one punch that day (no exit) - hours unknown, not 0. */
+  singlePunch: boolean;
 };
 
 export type MonthPerson = {
@@ -518,6 +520,8 @@ export type MonthPerson = {
   workHoursLabel: string;
   lateDays: number;
   absentDays: number;
+  /** t1152: days with a single punch (no exit); their hours are not counted. */
+  singlePunchDays: number;
   days: MonthDay[];
 };
 
@@ -598,19 +602,24 @@ export function monthlyReport(jy: number, jm: number, now = new Date()): {
         firstInClock: first ? formatTehranClock(first) : null,
         lastOutClock: last ? formatTehranClock(last) : null,
         workMinutes, late, absent,
+        singlePunch: ps.length === 1,
       };
     });
     const workMinutes = days.reduce((a, d) => a + (d.workMinutes || 0), 0);
+    const singlePunchDays = days.filter((d) => d.singlePunch).length;
+    const completeDays = days.filter((d) => d.workMinutes != null).length;
+    // t1152: a lone punch is not «۰ ساعت»; with no complete day the hours are unknown.
+    const workHoursLabel = completeDays === 0 && singlePunchDays > 0 ? "نامشخص (فقط یک ثبت)" : hoursLabel(workMinutes);
     return {
       crmUserId: s.id, name: s.name, deviceUserId: pin,
-      workMinutes, workHoursLabel: hoursLabel(workMinutes),
+      workMinutes, workHoursLabel, singlePunchDays,
       lateDays: days.filter((d) => d.late).length,
       absentDays: days.filter((d) => d.absent).length,
       days,
     };
   });
 
-  const monthLabel = new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-latn", { timeZone: "Asia/Tehran", month: "long", year: "numeric" }).format(range.start);
+  const monthLabel = new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext", { timeZone: "Asia/Tehran", month: "long", year: "numeric" }).format(range.start);
   return {
     jalaliYear: jy, jalaliMonth: jm, jalaliMonthLabel: monthLabel, timezone: "Asia/Tehran",
     shiftStart: settings.shiftStart, shiftEnd: settings.shiftEnd, graceMinutes: settings.graceMinutes,

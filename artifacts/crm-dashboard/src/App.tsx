@@ -19,6 +19,7 @@ import { VoipProvider } from '@/components/voip/VoipProvider';
 import { AfterCallPopup } from '@/components/voip/AfterCallPopup';
 import { NewsPopupHost } from '@/features/news-popup/NewsPopupHost'; // t1113 «خبر فوری» / «اعلام عمومی» popup queue (both flags OFF → renders nothing)
 import { S132bLayer } from '@/features/voip-call/S132bLayer'; // SIMOTEL-132 B: renders nothing unless flag.simotel132b is on
+import { AttendanceBoardPage, AttendanceReportPage, AttendanceSettingsPage } from '@/features/attendance/AttendancePages';
 import { VoipDock } from '@/components/voip/VoipDock';
 import { PageLoaderBridge, PageLoaderSuspense } from '@/lib/page-loader/PageLoaderBridge';
 import { LockdownRedirect } from '@/features/expert-lockdown/LockdownRedirect';
@@ -225,6 +226,19 @@ function AdminOnlyRoute({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** Plain سامانه admin only (excludes «مدیر فروش», whose session role is also admin). */
+function PlainAdminRoute({ children }: { children: ReactNode }) {
+  const { data: session, isLoading } = useGetAuthSession({
+    query: { queryKey: getGetAuthSessionQueryKey(), retry: false },
+  });
+  if (isLoading) return <LoadingSplash />;
+  if (!session?.user) return <Redirect to="/login" />;
+  const u = session.user as { role?: string; salesManager?: boolean; baseRole?: string };
+  const plain = u.role === 'admin' && !u.salesManager && u.baseRole !== 'sales_manager';
+  if (!plain) return <Redirect to={u.role === 'admin' ? '/attendance' : '/'} />;
+  return <>{children}</>;
+}
+
 function SmartFilingRoute({ children }: { children: ReactNode }) {
   const { data: session, isLoading } = useGetAuthSession({
     query: { queryKey: getGetAuthSessionQueryKey(), retry: false },
@@ -395,6 +409,9 @@ function AppWithRoutes() {
                     <Route path="/settings/releases">
                       <AdminOnlyRoute><Releases /></AdminOnlyRoute>
                     </Route>
+                    <Route path="/attendance/settings"><PlainAdminRoute><AttendanceSettingsPage /></PlainAdminRoute></Route>
+                    <Route path="/attendance/report"><AdminOnlyRoute><AttendanceReportPage /></AdminOnlyRoute></Route>
+                    <Route path="/attendance"><AdminOnlyRoute><AttendanceBoardPage /></AdminOnlyRoute></Route>
                     <Route component={NotFound} />
                   </Switch>
                 </CrmShell>

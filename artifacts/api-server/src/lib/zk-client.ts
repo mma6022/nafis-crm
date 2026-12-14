@@ -70,7 +70,7 @@ class TcpSession {
       this.sock.connect(port, host, () => { clearTimeout(t); this.sock.on("error", () => { /* drained in recv */ }); resolve(); });
       this.sock.on("data", (chunk) => {
         try {
-          for (const p of this.asm.push(chunk)) {
+          for (const p of this.asm.push(chunk as Buffer)) {
             const w = this.waiters.shift();
             if (w) w(p);
             else this.queue.push(p);

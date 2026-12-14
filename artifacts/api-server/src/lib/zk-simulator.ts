@@ -78,7 +78,7 @@ export async function startZkSimulator(cfg: SimDevice = {}, port = 0): Promise<Z
     const sess = { ...state, sessionId: state.sessionId };
     sock.on("data", (chunk) => {
       try {
-        for (const p of asm.push(chunk)) {
+        for (const p of asm.push(chunk as Buffer)) {
           const req = decodePayload(p);
           for (const out of handle(sess, req)) sock.write(wrapTcp(out));
         }
