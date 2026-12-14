@@ -49,9 +49,16 @@ export function Seg<T extends string>({ value, options, onChange, label, lockFir
     <>
       <div className={c('seg', disabled && 'dis')} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined}>
         {options.map(([v, l], i) => (
-          <button key={v} type="button" role="radio" aria-checked={v === value} disabled={disabled || disabledOptions?.includes(v)} title={disabledOptions?.includes(v) ? '«نوشتن روی» از «مشاهده» بیشتر نمی‌شود؛ اول «مشاهده» را بیشتر کنید.' : undefined} className={c(v === value && 'on', lockFirst && i === 0 && 'lockd', disabledOptions?.includes(v) && 'optdis')} onClick={() => onChange(v)}>
+          disabledOptions?.includes(v) ? (
+            // r2 (Armita): a disabled button shows no native tooltip in most browsers; the wrapper carries it.
+            <span key={v} className={c('segw')} title="«نوشتن روی» از «مشاهده» بیشتر نمی‌شود؛ اول «مشاهده» را بیشتر کنید." data-testid="seg-disabled-tip">
+              <button type="button" role="radio" aria-checked={v === value} disabled aria-label={`${l} — «نوشتن روی» از «مشاهده» بیشتر نمی‌شود؛ اول «مشاهده» را بیشتر کنید.`} className={c(v === value && 'on', 'optdis')} onClick={() => onChange(v)}>{l}</button>
+            </span>
+          ) : (
+          <button key={v} type="button" role="radio" aria-checked={v === value} disabled={disabled} className={c(v === value && 'on', lockFirst && i === 0 && 'lockd')} onClick={() => onChange(v)}>
             {lockFirst && i === 0 ? <I n="lock" /> : null}{l}
           </button>
+          )
         ))}
       </div>
     </>
