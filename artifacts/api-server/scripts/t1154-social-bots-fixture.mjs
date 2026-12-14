@@ -165,6 +165,43 @@ try {
     assert.equal(calls.filter((c) => c.host === "botapi.rubika.ir" && c.path.endsWith("/sendMessage")).at(-1).body.chat_id, "b0RUBIKA1");
   });
 
+  await ok("s.hasani with her «همهٔ گفتگوها» view (sab.bale_view.user.2=all) sees and answers unlinked Telegram/Rubika chats; without it: managers only", async () => {
+    tgUpdates = [{ update_id: 12, message: { message_id: 13, chat: { id: 4401, type: "private", first_name: "ناشناس" }, from: { id: 4401, first_name: "ناشناس" }, text: "سلام، شرایط وام؟" } }];
+    assert.equal(await S.sbPollOnce("telegram"), 1);
+    const tl = await call("GET", "/bale-bot/chats?platform=telegram", ADMIN); const tg2 = tl.body.chats.find((c) => !c.customerId && !c.customer_id) ?? tl.body.chats.find((c) => c.id !== tgChat);
+    assert.ok(tg2, "new unlinked telegram chat"); assert.equal(queryRow("SELECT customer_id FROM bale_bot_chats WHERE id=?", [tg2.id]).customer_id, null);
+    const rbId = queryRow("SELECT c.id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE b.user_id=-2").id;
+    assert.equal(queryRow("SELECT customer_id FROM bale_bot_chats WHERE id=?", [rbId]).customer_id, null);
+    const seen = async (tok, id) => (await call("GET", "/bale-bot/chats", tok)).body.chats?.some((c) => c.id === id || (c.members || c.chats || []).some?.((m) => m.id === id)) ?? false;
+    const saved = queryRows("SELECT key,value FROM call_queue_settings WHERE key IN ('flag.sales_manager_console_v1','flag.sales_admin_merge_v12','flag.sales_admin_bale_v13','sab.bale_view.user.2')");
+    const restore = () => { for (const k of ['flag.sales_manager_console_v1','flag.sales_admin_merge_v12','flag.sales_admin_bale_v13','sab.bale_view.user.2']) flag(k, null); for (const r of saved) flag(r.key, r.value); };
+    try {
+      // live today: s.hasani's per-person view is «all» under flag.sales_admin_bale_v13
+      for (const k of ['flag.sales_manager_console_v1','flag.sales_admin_merge_v12','flag.sales_admin_bale_v13']) flag(k, "1");
+      flag("sab.bale_view.user.2", "all");
+      await new Promise((r) => setTimeout(r, 3200));
+      const me = await call("GET", "/bale-bot/me", HASANI); assert.equal(me.body.view, "all", me.raw);
+      const list = await call("GET", "/bale-bot/chats", HASANI); assert.equal(list.status, 200, list.raw);
+      for (const [id, src] of [[tg2.id, "ربات تلگرام"], [rbId, "ربات روبیکا"]]) {
+        const row = list.body.chats.find((c) => c.id === id); assert.ok(row, "s.hasani sees unlinked " + src); assert.equal(row.source, src); assert.notEqual(row.canWrite, false);
+        assert.equal((await call("GET", "/bale-bot/chats/" + id, HASANI)).status, 200);
+        const kz = await call("GET", "/bale-bot/chats", KAZEMI); assert.ok(!kz.body.chats.some((c) => c.id === id), "another expert without the view does not see it");
+        assert.ok([403, 404].includes((await call("POST", "/bale-bot/chats/" + id + "/messages", KAZEMI, { text: "x" })).status));
+      }
+      const a = await call("POST", "/bale-bot/chats/" + tg2.id + "/messages", HASANI, { text: "سلام، پاسخ تلگرام" }); assert.equal(a.status, 200, a.raw); await BB.attemptSend(a.body.message.id);
+      assert.equal(queryRow("SELECT status FROM bale_bot_messages WHERE id=?", [a.body.message.id]).status, "sent");
+      let last = calls.filter((c) => c.host === "api.telegram.org" && c.path.endsWith("/sendMessage")).at(-1); assert.equal(String(last.body.chat_id), "4401");
+      const b = await call("POST", "/bale-bot/chats/" + rbId + "/messages", HASANI, { text: "سلام، پاسخ روبیکا" }); assert.equal(b.status, 200, b.raw); await BB.attemptSend(b.body.message.id);
+      assert.equal(queryRow("SELECT status FROM bale_bot_messages WHERE id=?", [b.body.message.id]).status, "sent");
+      last = calls.filter((c) => c.host === "botapi.rubika.ir" && c.path.endsWith("/sendMessage")).at(-1); assert.equal(last.body.chat_id, "b0RUBIKA1");
+      // grant removed → back to «own»: unlinked platform chats are hidden and not repliable
+      flag("sab.bale_view.user.2", null); await new Promise((r) => setTimeout(r, 3200));
+      assert.equal((await call("GET", "/bale-bot/me", HASANI)).body.view, "own");
+      const own = await call("GET", "/bale-bot/chats", HASANI);
+      for (const id of [tg2.id, rbId]) { assert.ok(!own.body.chats.some((c) => c.id === id)); assert.equal((await call("POST", "/bale-bot/chats/" + id + "/messages", HASANI, { text: "x" })).status, 404); }
+    } finally { restore(); await new Promise((r) => setTimeout(r, 3200)); }
+  });
+
   await ok("channels flag OFF: channel / vars / posts 404 even with the bots flag ON", async () => {
     for (const p of ["/social-bots/channels", "/social-bots/vars", "/social-bots/posts"]) assert.equal((await call("GET", p, ADMIN)).status, 404);
   });
