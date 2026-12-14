@@ -62,3 +62,18 @@ html[data-theme='dark'] .mm-chip-blue { color: #8EB8FF; background: rgba(142,184
 /* r2 optional: unselected role chips are faded outlined pills; selected ones stay solid. */
 .mm-role:not(.on) { opacity: .6; border-style: dashed; background: transparent; }
 .mm-role:not(.on):hover:not(:disabled), .mm-role:not(.on):focus-visible { opacity: 1; }
+
+/* t1105 «منوی پایین کارشناسان فروش» (flag.crm_glass_expert_dock_v1 only; the section is not rendered while it is OFF) */
+.mm-dock-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 10px; }
+.mm-dock-col { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 16px; background: var(--gl-l1, #F4F6FB); }
+.mm-dock-head { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.mm-dock-head b { flex: 1; font-size: 15px; }
+.mm-dock-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mm-dock-list .mm-irow { padding-inline-start: 6px; }
+.mm-dock-n { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; background: rgba(227,166,47,.18); color: var(--gl-gold-text, #8A5B00); font-size: 13px; font-weight: 800; }
+.mm-dock-add { display: flex; align-items: center; gap: 8px; color: var(--gl-text2, #3E4A70); }
+.mm-dock-add .mm-select { flex: 1; }
+.mm-dock-prev { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--gl-border, #D9DFEC); }
+.mm-dock-prev span { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--gl-card-solid, #fff); border: 1px solid var(--gl-border, #D9DFEC); color: var(--gl-text2, #3E4A70); }
+.mm-dock-prev span.more { border-style: dashed; color: var(--gl-muted, #5D6889); }
+@media (max-width: 900px) { .mm-dock-grid { grid-template-columns: 1fr; } }

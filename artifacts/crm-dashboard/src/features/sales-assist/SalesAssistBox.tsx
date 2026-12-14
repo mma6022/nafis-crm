@@ -11,6 +11,7 @@ import { Sheet } from '@/pages/customers-ui';
 import { SA_CALL_SAVED, faNum, fetchSuggestions, logCall, notNow, restore, saName, type SaChip, type SaItem, type SaReason } from './api';
 import './sales-assist.css';
 import { useCqConfig } from '@/features/call-queue/api';
+import { isTraineeUi } from '@/lib/trainees';
 
 type User = { id: number; role: string; salespersonId?: number | null } | undefined;
 const PRI: Record<number, string> = { 1: 'p1', 2: 'p2', 3: 'p3' };
@@ -88,7 +89,7 @@ export function SalesAssistBox({ user, onCall }: { user: User; onCall: (customer
   });
 
   if (!user || (data && !data.eligible && !(isAdmin && data.previewable.length))) return null;
-  if (!data && user.role !== 'admin' && (user.salespersonId == null || [19, 22].includes(user.salespersonId))) return null; // trainees: no skeleton flash (server decides)
+  if (!data && user.role !== 'admin' && (user.salespersonId == null || isTraineeUi(user as { role?: string | null; salespersonId?: number | null; isTrainee?: boolean | null }))) return null; // trainees (t1105: none — lib/trainees.ts; was [19, 22]): no skeleton flash (server decides)
   if (q.isError && !data) return null;
   const preview = !!data?.preview || (isAdmin && !data?.eligible);
   if (isAdmin && data && !data.eligible && previewSp == null && data.previewable.length) { queueMicrotask(() => setPreviewSp(data.previewable[0].id)); }

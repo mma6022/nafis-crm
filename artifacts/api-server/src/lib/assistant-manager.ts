@@ -13,9 +13,9 @@ import type { DatabaseSync } from "node:sqlite";
 import { expertCalls, expertCallStats } from "./expert-calls";
 import { realCallSql } from "./real-call";
 import { testCustomerSql } from "./test-customers";
-import { isTraineeSalespersonOn } from "./multi-team";
+import { isTraineeSalespersonOn, BASE_TRAINEE_SALESPERSON_IDS } from "./multi-team";
 
-export const MANAGER_TRAINEE_SALESPERSON_IDS = [5, 19, 20];
+export const MANAGER_TRAINEE_SALESPERSON_IDS: number[] = [...BASE_TRAINEE_SALESPERSON_IDS]; // t1105: empty; was [5, 19, 20]
 export const MANAGER_EXCLUDED_USER_IDS = [29];
 /** Task D (2026-10-26): + "yesterday" (the whole previous Tehran day) and "month" (the current Jalali month so far). */
 export const MANAGER_RANGES = ["today", "yesterday", "week", "month"] as const;

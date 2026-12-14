@@ -14,12 +14,12 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { smsFetch } from "./sms-proxy";
 import type { DatabaseSync } from "node:sqlite";
-import { isTraineeSalespersonOn } from "./multi-team";
+import { isTraineeSalespersonOn, BASE_TRAINEE_SALESPERSON_IDS } from "./multi-team";
 
 export const EXPERT_INTRO_ENABLED_KEY = "expert_intro_sms_enabled";
 export const EXPERT_INTRO_PATTERN_KEY = "expert_intro_sms_pattern_code";
 export const EXPERT_INTRO_BLOCKED_KEY = "expert_intro_sms_blocked_phones";
-export const EXPERT_INTRO_TRAINEE_SALESPERSON_IDS = [5, 19, 20] as const;
+export const EXPERT_INTRO_TRAINEE_SALESPERSON_IDS: readonly number[] = BASE_TRAINEE_SALESPERSON_IDS; // t1105: empty; was [5, 19, 20]
 export const EXPERT_INTRO_PARAM_CUSTOMER = "name";
 export const EXPERT_INTRO_PARAM_NAME = "sale_name";
 export const EXPERT_INTRO_PARAM_PHONE = "sale_mobile";

@@ -32,12 +32,12 @@ import * as contactSync from "./bale-contact-sync";
 import { cbMakeIdentityFn } from "./customer-bale-identity";
 import { cbMakeCreditFns } from "./customer-bale-credit";
 import * as signReminder from "./bale-sign-reminder";
-import { isTraineeSalesperson } from "./multi-team";
+import { isTraineeSalesperson, BASE_TRAINEE_SALESPERSON_IDS } from "./multi-team";
 
 export const BB_FLAG = "flag.bale_bot";
 export const bbUserFlag = (userId: number) => `${BB_FLAG}.user.${userId}`;
 export const BB_EXCLUDED_USER_IDS = [29];
-export const BB_TRAINEE_SALESPERSON_IDS = [5, 19, 20];
+export const BB_TRAINEE_SALESPERSON_IDS: number[] = [...BASE_TRAINEE_SALESPERSON_IDS]; // t1105: empty; was [5, 19, 20]
 /** Non-salesperson logins that get their own Bale bot inbox exactly like an expert (Bale inbox only; role/permissions untouched).
  * 7 = Sarina Tajik (registrar) — Mohammad, PM card t826s3343, 2026-11-04. */
 export const BB_EXTRA_EXPERT_USER_IDS = [7];

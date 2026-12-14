@@ -745,9 +745,23 @@ export function assignRegistrarTeamOwner(
 
 /* ---------------- trainees / EL map ---------------- */
 
-/** Legacy trainee list (flag OFF only). */
-export const BASE_TRAINEE_SALESPERSON_IDS: readonly number[] = [5, 19, 20];
-export const BASE_TRAINEE_USER_IDS: readonly number[] = [6, 27, 28];
+/**
+ * t1105 trainees unified (Mohammad 2026-12-09: «دیگه کارآموز نداریم همه کارآموز ها کارشناس فروشن»).
+ * SINGLE SOURCE OF TRUTH: the trainee set is EMPTY, with flag.multi_team_v1 ON or OFF. Every server copy
+ * (assistants, call-queue, cross-owner-search, nonp1-transfer, bale-bot, expert-intro, assistant-manager,
+ * gl-reports, smart-filing, page-access, …) now derives from these two lists, and the UI reads isTrainee from
+ * GET /api/auth/session (always false). The trainee restrictions themselves are kept as-is; they simply match
+ * nobody while NO_TRAINEES is true. Was: [5, 19, 20] / users [6, 27, 28] (flag OFF) and "not on an enabled
+ * team" (flag ON). To bring trainees back, set NO_TRAINEES=false and refill the lists.
+ */
+export const NO_TRAINEES: boolean = true;
+export const BASE_TRAINEE_SALESPERSON_IDS: readonly number[] = Object.freeze([] as number[]);
+export const BASE_TRAINEE_USER_IDS: readonly number[] = Object.freeze([] as number[]);
+/** SQL fragment excluding trainee salespersons (was a hard-coded "AND id NOT IN (5,19,20)"); empty set → "". */
+export function traineeNotInSql(col = "id"): string {
+  const ids = BASE_TRAINEE_SALESPERSON_IDS.filter((n) => Number.isInteger(n) && n > 0);
+  return ids.length ? ` AND ${col} NOT IN (${ids.join(",")})` : "";
+}
 
 function isEnabledTeamMember(salespersonId: number): boolean {
   try {
@@ -765,6 +779,7 @@ function isEnabledTeamMember(salespersonId: number): boolean {
  * Younesi (19) is not on a team, so he stays a trainee until he is added.
  */
 export function isTraineeSalesperson(salespersonId: number | null | undefined): boolean {
+  if (NO_TRAINEES) return false; // t1105: nobody is a trainee
   if (salespersonId == null) return false;
   const sp = Number(salespersonId);
   if (!Number.isInteger(sp) || sp <= 0) return false;
@@ -773,6 +788,7 @@ export function isTraineeSalesperson(salespersonId: number | null | undefined): 
 }
 
 export function isTraineeUser(userId: number | null | undefined, salespersonId?: number | null): boolean {
+  if (NO_TRAINEES) return false; // t1105: nobody is a trainee
   if (userId == null) return false;
   const uid = Number(userId);
   if (!Number.isInteger(uid) || uid <= 0) return false;
@@ -842,6 +858,7 @@ function isEnabledTeamMemberOn(db: TraineeQueryDb, salespersonId: number): boole
  * Flag OFF = the legacy list. Flag ON = not a member of an enabled team.
  */
 export function isTraineeSalespersonOn(db: TraineeQueryDb, salespersonId: number | null | undefined): boolean {
+  if (NO_TRAINEES) return false; // t1105: nobody is a trainee
   if (salespersonId == null) return false;
   const sp = Number(salespersonId);
   if (!Number.isInteger(sp) || sp <= 0) return false;
@@ -849,6 +866,7 @@ export function isTraineeSalespersonOn(db: TraineeQueryDb, salespersonId: number
   return BASE_TRAINEE_SALESPERSON_IDS.includes(sp);
 }
 export function isTraineeUserOn(db: TraineeQueryDb, userId: number | null | undefined, salespersonId?: number | null): boolean {
+  if (NO_TRAINEES) return false; // t1105: nobody is a trainee
   if (userId == null) return false;
   const uid = Number(userId);
   if (!Number.isInteger(uid) || uid <= 0) return false;
@@ -866,6 +884,7 @@ export function isTraineeUserOn(db: TraineeQueryDb, userId: number | null | unde
 }
 /** Flag OFF → [5,19,20]. Flag ON → every salesperson who is not on an enabled team. */
 export function traineeSalespersonIdsOn(db: TraineeQueryDb): number[] {
+  if (NO_TRAINEES) return []; // t1105: nobody is a trainee
   if (!mtFlagOnDb(db)) return BASE_TRAINEE_SALESPERSON_IDS.slice();
   try {
     const rows = (db.prepare(
@@ -887,6 +906,7 @@ export function traineeSalespersonIdsOn(db: TraineeQueryDb): number[] {
   }
 }
 export function traineeUserIdsOn(db: TraineeQueryDb): number[] {
+  if (NO_TRAINEES) return []; // t1105: nobody is a trainee
   if (!mtFlagOnDb(db)) return BASE_TRAINEE_USER_IDS.slice();
   try {
     const rows = (db.prepare(
@@ -912,7 +932,8 @@ export function traineeSalespersonIds(): number[] { return traineeSalespersonIds
 /** AR30 assistant-bell trigger. Flag ON uses membership-of-enabled-team, not a fixed list. */
 export function assistantBellGuardTriggerSql(db: TraineeQueryDb, excludedUserIds: readonly number[] = [29]): string {
   const ex = excludedUserIds.length ? excludedUserIds.join(",") : "NULL";
-  if (mtFlagOnDb(db) && tableExistsOn(db, "sales_team_members") && tableExistsOn(db, "sales_teams")) {
+  // t1105: NO_TRAINEES → the list branch below with an empty list (only user 29 and role='trainee' stay blocked).
+  if (!NO_TRAINEES && mtFlagOnDb(db) && tableExistsOn(db, "sales_team_members") && tableExistsOn(db, "sales_teams")) {
     return `CREATE TRIGGER IF NOT EXISTS trg_assistant_bell_recipient_guard BEFORE INSERT ON site_notification_events
   WHEN NEW.actor_key LIKE 'assistant:%' AND NEW.recipient_user_id IS NOT NULL AND (NEW.recipient_user_id IN (${ex})
     OR EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.recipient_user_id AND (u.role='trainee' OR (

@@ -30,7 +30,7 @@ import { rfTagHandoff } from "./reminder-follow";
 import { cqCloseCallsOfFormerOwner } from "./call-queue";
 import { executeChanges, queryRow } from "./crm-db";
 import { getTeamSalesConfig, logPriorityChange } from "./team-sales";
-import { isTraineeSalesperson, mtFlagOn, ownerForPriority, resolveTeam, resolveTeamSalesConfig } from "./multi-team";
+import { BASE_TRAINEE_SALESPERSON_IDS, isTraineeSalesperson, mtFlagOn, ownerForPriority, resolveTeam, resolveTeamSalesConfig } from "./multi-team";
 import { sf480ReactivateKeepOwner } from "./sales-fixes-480000";
 
 export const NONP1_TRANSFER_SOURCE = "nonp1_auto_transfer" as const;
@@ -115,7 +115,7 @@ export function nonP1ToastFor(ownerName: string | null | undefined): string {
   return n ? `مشتری به ${n} منتقل شد` : NONP1_TOAST;
 }
 /** Trainees (کارآموز): never touched. */
-export const NONP1_TRAINEE_SALESPERSON_IDS: readonly number[] = [5, 19, 20];
+export const NONP1_TRAINEE_SALESPERSON_IDS: readonly number[] = BASE_TRAINEE_SALESPERSON_IDS; // t1105: empty; was [5, 19, 20]
 /** Customers the PM explicitly excluded. */
 export const NONP1_PROTECTED_CUSTOMER_IDS: readonly number[] = [181, 649];
 /** A wallet payment intent younger than this is an in-progress payment; older 'created' intents are abandoned. */

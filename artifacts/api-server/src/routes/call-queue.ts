@@ -15,6 +15,7 @@ import { customerInScope, salesAssistScope, suggestionsFor } from "../lib/sales-
 import { CQ_DS_DEFAULTS, CQ_DS_RANGES, CQ_MANUAL_TYPES, cqDisciplineSettings, cqLockOn, saveDiscipline, validateDiscipline } from "../lib/call-queue";
 import { cqMyReceiveLine, cqTransfers } from "../lib/call-queue-r3";
 import { cqMarkReturned, cqMyDiscipline, cqPendingView, cqRestriction, cqSignals, cqStartCall, cqTeamDiscipline } from "../lib/call-queue-r2";
+import { traineeNotInSql } from "../lib/multi-team"; // t1105: trainee set unified (empty)
 
 const router: IRouter = Router();
 const me = (res: Response) => res.locals.authUser as AuthUser;
@@ -157,7 +158,7 @@ router.get("/call-queue/transfers", (req, res) => { if (!admin(res)) return; res
 router.get("/reports/discipline-signals", (req, res) => { if (!admin(res)) return; res.json(cqSignals(req.query.date)); });
 router.get("/call-queue/events", (req, res) => {
   if (!admin(res)) return;
-  const sps = queryRows<{ id: number; name: string }>("SELECT id,name FROM salespersons WHERE active=1 AND id NOT IN (5,19,20) ORDER BY id");
+  const sps = queryRows<{ id: number; name: string }>(`SELECT id,name FROM salespersons WHERE active=1${traineeNotInSql()} ORDER BY id`);
   res.json({ ...cqEvents({ kind: typeof req.query.kind === "string" ? req.query.kind : undefined, salespersonId: idOf(req.query.salespersonId),
     day: typeof req.query.day === "string" ? req.query.day : null }), salespersons: sps });
 });

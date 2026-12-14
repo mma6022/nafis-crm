@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 const base = () => (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
 export type MenuRole = 'expert' | 'sales_manager' | 'admin';
 export type UserMenu = { version: 1; groups: Array<{ id: string; label: string; icon: string; order: number; items: Array<{ href: string; label: string | null }> }>; hide: string[] };
-export type GlassMe = { enabled: boolean; flag: string; role?: MenuRole; menuAdmin?: boolean; menu?: UserMenu | null; revision?: number };
+export type GlassMe = { enabled: boolean; flag: string; role?: MenuRole; menuAdmin?: boolean; menu?: UserMenu | null; revision?: number; /** t1105: present (true) only while flag.crm_glass_expert_dock_v1 is ON too and the user is a salesperson */ expertDock?: boolean; /** t1105: plain admin + sub-flag ON → «منوی پایین کارشناسان فروش» section */ dockAdmin?: boolean; /** t1105: admin dock layout (null = code default) */ dock?: { version: 1; desktop: string[]; mobile: string[] } | null };
 export const GLASS_ME_KEY = ['glass-ui-me'];
 
 export function useGlassMe(enabled: boolean) {
@@ -38,4 +38,13 @@ export const menuAdminApi = {
   get: () => call<AdminMenuConfig>('GET', '/admin/menu-config'),
   save: (config: MenuConfig, revision: number) => call<{ revision: number }>('PUT', '/admin/menu-config', { config, revision }),
   reset: () => call<{ revision: number }>('POST', '/admin/menu-config/reset'),
+};
+
+/* t1105 «منوی پایین کارشناسان فروش» (flag.crm_glass_expert_dock_v1): GET 404 while the sub-flag is OFF → the section is not shown. */
+export type DockConfig = { version: 1; desktop: string[]; mobile: string[] };
+export type AdminDockConfig = { config: DockConfig | null; revision: number; updatedAt: string | null; updatedBy: number | null; defaults: { desktop: string[]; mobile: string[] }; candidates: string[]; max: { desktop: number; mobile: number } };
+export const dockAdminApi = {
+  get: async (): Promise<AdminDockConfig | null> => { try { return await call<AdminDockConfig>('GET', '/admin/expert-dock-config'); } catch (e) { if (e instanceof MenuApiError && e.status === 404) return null; throw e; } },
+  save: (config: DockConfig, revision: number) => call<{ revision: number }>('PUT', '/admin/expert-dock-config', { config, revision }),
+  reset: () => call<{ revision: number }>('POST', '/admin/expert-dock-config/reset'),
 };

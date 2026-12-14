@@ -1,0 +1,43 @@
+/* t1105 r3 (Armita): the top-bar page title is never cut off with «…», on every page and every shell.
+ * The compact phone top bar (flag.social_hub_v1 → .topbar.sh-compact) set `overflow:hidden; text-overflow:ellipsis` on the h1,
+ * which turned «عملکرد من» into «عملکرد ...» and «گفتگوهای بله» into «گفتگوها...» at 390.
+ * ≤420px, when the row runs out of room, the date chip moves under the title inside the same top bar, in smaller text. */
+.topbar h1,
+.topbar.sh-compact h1,
+.app-shell.ssv2 .topbar.ss-top .ss-ttl h1 {
+  flex: 0 0 auto;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+  max-width: none;
+  min-width: max-content;
+}
+.topbar > div:has(> h1),
+.topbar .ss-ttl { flex: 0 0 auto; }
+
+@media (max-width: 420px) {
+  /* glass / classic top bar: [title] [date] [actions] → grid, date on row 2 under the title */
+  .topbar:not(.ss-top):has(> .ss-date) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+    height: auto;
+    min-height: 68px;
+    max-height: none;
+    column-gap: 10px;
+    row-gap: 1px;
+    padding-block: 6px;
+  }
+  .topbar:not(.ss-top):has(> .ss-date) > div:has(> h1) { grid-column: 1; grid-row: 1; align-self: end; min-width: 0; }
+  .topbar:not(.ss-top):has(> .ss-date) > .ss-date {
+    grid-column: 1; grid-row: 2; justify-self: start; align-self: start;
+    min-height: 0; padding: 0; background: transparent; border-radius: 0;
+    font-size: 11px; font-weight: 600; line-height: 1.3;
+  }
+  .topbar:not(.ss-top):has(> .ss-date) > .top-actions { grid-column: 2; grid-row: 1 / span 2; }
+
+  /* sales-shell top bar (≤430 already stacks the date under the title): the title keeps its full width, no line clamp */
+  .app-shell.ssv2 .topbar.ss-top .ss-ttl h1 { display: block; -webkit-line-clamp: unset; overflow-wrap: normal; }
+  .app-shell.ssv2 .topbar.ss-top .ss-ttl { flex: 0 0 auto; }
+}

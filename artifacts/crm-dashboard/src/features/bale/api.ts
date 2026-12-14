@@ -1,6 +1,7 @@
 /** «حساب شخصی بله» staff client (api-server lib/bale.ts + lib/bale-outbox.ts). The server is the real gate for every rule. */
 export { asFetch as baleFetch, asWhen as baleWhen, faNum } from '@/features/assistant/api';
 import { faNum as faN } from '@/features/assistant/api';
+import { isTraineeUi, UI_TRAINEE_SALESPERSON_IDS } from '@/lib/trainees';
 
 export type BaleMode = 'off' | 'approve_first' | 'auto';
 export type BaleAccount = { id: number; status: 'connected' | 'disconnected' | 'banned' | 'error'; mode: BaleMode; phoneMasked: string | null; connectedAt: string | null; lastSeenAt: string | null; lastError: string | null; disconnectedAt: string | null; hasSession: boolean; unknownOpen?: number; session?: BaleSession | null };
@@ -56,10 +57,10 @@ export type BaleChat = {
   autoReply?: { label: string; on: boolean; owner: 'assistant' | 'expert'; reason: string | null; at: string | null; by: string | null } | null;
 };
 
-export const BALE_TRAINEES: readonly number[] = [5, 19, 20, 22]; // current trainees + t765u: 5/20 stay excluded from personal Bale connect
-type U = { id?: number; role?: string | null; salespersonId?: number | null } | null | undefined;
+export const BALE_TRAINEES: readonly number[] = UI_TRAINEE_SALESPERSON_IDS; // t1105: empty — no trainees, every salesperson may connect (was [5, 19, 20, 22])
+type U = { id?: number; role?: string | null; salespersonId?: number | null; isTrainee?: boolean | null } | null | undefined;
 /** May connect an own Bale account (mirrors server baleEligible). */
-export const baleCanConnect = (u: U) => Boolean(u && u.id !== 29 && u.role === 'salesperson' && u.salespersonId && !BALE_TRAINEES.includes(u.salespersonId));
+export const baleCanConnect = (u: U) => Boolean(u && u.id !== 29 && u.role === 'salesperson' && u.salespersonId && !isTraineeUi(u));
 /** May open «اتصال بله» page (experts) or manage it (admin, never 29). */
 export const baleNavVisible = (u: U) => Boolean(u && u.id !== 29 && (u.role === 'admin' || baleCanConnect(u)));
 /** May see the read-only «گفتگوی بله» section on a customer (customer scope is checked on the server). */

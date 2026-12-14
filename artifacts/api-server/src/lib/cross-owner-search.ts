@@ -18,7 +18,7 @@ import type { AuthUser } from "./auth";
 import { crmDb, execute, queryRow, queryRows } from "./crm-db";
 import { normalizeCustomerMobile, normalizePersianSearchText } from "./customer-integrity";
 import { parseCustomerIdQuery, toLatinDigits } from "./customer-id-search";
-import { isTraineeSalesperson } from "./multi-team";
+import { isTraineeSalesperson, BASE_TRAINEE_SALESPERSON_IDS } from "./multi-team";
 
 /** Task C (2026-10-26): name and mobile leave the server masked («سهیلا د***», «0912*****67»). */
 export type OtherOwnerMatch = { id: number; name: string; maskedPhone: string; ownerName: string };
@@ -164,7 +164,7 @@ export function findOtherOwnerMatches(
 export const TRANSFER_CALL_SEARCH_WINDOW_MS = 30 * 60_000;
 /** At most one «مشتری‌ات زنگ زده» bell per caller + customer in this window. */
 export const TRANSFER_CALL_NOTIFY_WINDOW_MS = 5 * 60_000;
-const TRAINEE_IDS = [5, 19, 20];
+const TRAINEE_IDS: readonly number[] = BASE_TRAINEE_SALESPERSON_IDS; // t1105: empty; was [5, 19, 20]
 
 export type TransferCallResult =
   | { ok: true; ownerName: string; extension: string | null; notified: boolean; notifyReason: string | null }

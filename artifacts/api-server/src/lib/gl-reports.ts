@@ -14,7 +14,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { financeSettingAsOf } from "./ledger";
 import { openingBaseDate, opening2101Check, openingApprovalReadiness, tehranDateOf, tomanToRial } from "./gl-posting";
 import { roleSql } from "./sales-manager";
-import { isTraineeSalespersonOn } from "./multi-team";
+import { isTraineeSalespersonOn, BASE_TRAINEE_SALESPERSON_IDS } from "./multi-team";
 
 export const GL_REPORTS_MIGRATION = "general-ledger-g5-reports";
 export const GL_REPORTS_DDL = `
@@ -258,7 +258,7 @@ export function ledgerStatus(db: DatabaseSync, today: string) {
 }
 
 /* ------------------------------------------------------------------ G6c: finance roles (two-person rule) */
-export const GL_FINANCE_TRAINEE_SALESPERSON_IDS = [5, 19, 20]; // same as MANAGER_TRAINEE_SALESPERSON_IDS: trainees never get a finance role
+export const GL_FINANCE_TRAINEE_SALESPERSON_IDS: number[] = [...BASE_TRAINEE_SALESPERSON_IDS]; // t1105: empty; was [5, 19, 20] // same as MANAGER_TRAINEE_SALESPERSON_IDS: trainees never get a finance role
 export const GL_FINANCE_EXCLUDED_USER_IDS = [29]; // never listed
 const ROLE_ACC = "gl_accountant", ROLE_APR = "gl_voucher_approver";
 type FinUser = { id: number; role: string };

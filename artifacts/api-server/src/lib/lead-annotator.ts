@@ -18,12 +18,12 @@
  * db-injected (no crm-db import).
  */
 import type { DatabaseSync } from "node:sqlite";
-import { isTraineeSalespersonOn } from "./multi-team";
+import { isTraineeSalespersonOn, BASE_TRAINEE_SALESPERSON_IDS } from "./multi-team";
 
 export const LEAD_ANNOTATOR = "lead_annotator";
 export const LEAD_ANNOTATOR_NOTE_LABEL = "اینستاگرام";
 export const LEAD_ANNOTATOR_BLOCKED_USERS = [29];
-export const LEAD_ANNOTATOR_BLOCKED_SALESPERSONS = [5, 19, 20];
+export const LEAD_ANNOTATOR_BLOCKED_SALESPERSONS: number[] = [...BASE_TRAINEE_SALESPERSON_IDS]; // t1105: empty; was [5, 19, 20]
 export const NOTE_MAX = null;
 
 /** Flag OFF: salespersons 5/19/20. Flag ON: only remaining trainees (Younesi, 19). */
