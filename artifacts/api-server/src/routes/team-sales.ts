@@ -17,6 +17,7 @@ import { addWorkingHours, type QualifierAnswers } from "../lib/team-sales-rules"
 import { ConsultProfileError, canActOnCustomerProfile, consultProfile, editConsultProfile } from "../lib/consult-profile";
 import { isAdminRole } from "../lib/customer-integrity";
 import { smcCanViewCustomer, smcTickAllows } from "../lib/smc-access-scope";
+import { aaCustomerFacts, aaDecide, aaFlagOn } from "../lib/auto-assign-rules";
 import { HX_REASON_MAX, callHistory, closerSelfUpgrade, fileCard, saveFileOnly, expertUpgrade, expertUpgradesReport, historySummary, hxCanSee, hxExpert, selfNextCloser, upgradeReasonOf } from "../lib/history-a";
 import { saveDossier } from "../lib/customer-dossier";
 import { siteAnswersForCustomer } from "../lib/site-apply";
@@ -82,6 +83,25 @@ router.get("/sales/next-closer", requirePermission("customers.view"), (_req, res
   }
   if (!cfg.enabled || (actor.role !== "admin" && actor.salespersonId !== cfg.qualifierSalespersonId)) {
     res.status(404).json({ error: "Not found" }); return;
+  }
+  // t1172 (flag.auto_assign_rules_v1 ON): the dialog shows what «ارسال خودکار مشتری» will do — pure read, no counter moves.
+  // «legacy» (switch OFF / no rule) → the existing answer below, exactly as today.
+  if (aaFlagOn() && selfCid) {
+    const own = queryRow<{ s: number | null }>("SELECT salesperson_id AS s FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [selfCid]);
+    if (!own) { res.status(404).json({ error: "Customer not found" }); return; }
+    const owner = own.s == null ? null : Number(own.s);
+    const d = aaDecide({ event: "priority_1", customerId: selfCid, priority: 1, ownerSalespersonId: owner, ...aaCustomerFacts(selfCid) }, { commit: false });
+    if (d.kind !== "legacy") {
+    const nm = (sp: number | null) => sp == null ? "" : queryRow<{ name: string }>("SELECT name FROM salespersons WHERE id=?", [sp])?.name ?? "";
+    if (d.kind === "keep") {
+      res.json({ salespersonId: owner, name: nm(owner), assignment: "kept", assignmentLabel: d.reasonFa, self: owner != null && owner === Number(actor.salespersonId), dueAt: null, dueLabel: null, workingHours: 0 });
+      return;
+    }
+    const now = new Date(); const due = addWorkingHours(now, cfg.closerFirstCallWorkingHours, cfg);
+    res.json({ salespersonId: d.toSalespersonId, name: nm(d.toSalespersonId), assignment: "auto_rule", assignmentLabel: `ارسال خودکار: ${d.rule.name}`,
+      dueAt: due.toISOString(), dueLabel: formatDue(due, now), workingHours: cfg.closerFirstCallWorkingHours });
+    return;
+    }
   }
   // crm-kz-return: with ?customerId the answer is per customer (previous expert or fair-split turn). Same scope as promote:
   // the qualifier only for own customers, admin for any; otherwise the plain fair-split turn.

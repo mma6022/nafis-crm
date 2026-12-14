@@ -88,7 +88,7 @@ export async function smcApi<T>(path: string, init?: { method?: string; body?: u
 }
 
 /** Nav gate: 404 (flag OFF) and 403 (not a manager) both mean «no item». Never retried. `merged` only while flag.sales_admin_merge_v12 is ON. */
-export type SmcMe = { enabled: boolean; canManage: boolean; roleLabel: string; merged?: boolean; path?: string; accessRoles?: string[]; bale?: boolean; botEdit?: boolean };
+export type SmcMe = { enabled: boolean; canManage: boolean; roleLabel: string; merged?: boolean; path?: string; accessRoles?: string[]; bale?: boolean; botEdit?: boolean; autoAssign?: boolean };
 export function useSmcMe(enabled: boolean) {
   return useQuery({ queryKey: ['smc-me'], enabled, retry: false, staleTime: 60_000, queryFn: () => smcApi<SmcMe>('/me') });
 }
