@@ -25,6 +25,7 @@ import { advanceWizard, filingFeeIsZero, WIZARD_STEP_PARTS, zeroFeeOnHydrate } f
 import { ConfirmDialog, useMinWidth } from "@/pages/customers-ui";
 import "@/pages/customers.css";
 import "@/pages/loan-requests.css";
+import { ContractManualField } from "@/features/contract-manual-fields/ContractManualField";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   useListCustomers,
@@ -1191,9 +1192,9 @@ function StepFilingFee({ customer, selectedPlan, feeChargeId, setFeeChargeId, on
       </>
     )}
     <div className="form-footer">
-      <button type="button" className="btn btn-ghost" onClick={onPrev}><ChevronRight size={18} /> قبلی</button>
+      <button type="button" className="btn btn-ghost" onClick={onPrev}><span className="lwz-prev-arrow" aria-hidden="true">→</span> قبلی</button>
       {!feeChargeId && !feeIsZero && <button type="button" className="btn btn-primary" disabled={!plan || (!affordable && !hasPendingKey) || pending} onClick={pay} data-testid="btn-pay-filing-fee">{pending ? 'در حال ثبت...' : hasPendingKey ? 'بازیابی نتیجه پرداخت و ادامه' : 'کسر هزینه و ادامه'}</button>}
-      {(feeChargeId || feeIsZero) && <button type="button" className="btn btn-primary" onClick={() => { if (feeIsZero) onZeroFee?.(); onNext(); }} data-testid="btn-next-fee">ادامه <ChevronLeft size={18} /></button>}
+      {(feeChargeId || feeIsZero) && <button type="button" className="btn btn-primary" onClick={() => { if (feeIsZero) onZeroFee?.(); onNext(); }} data-testid="btn-next-fee">ادامه <span className="lwz-next-arrow" aria-hidden="true">←</span></button>}
     </div>
   </div>;
 }
@@ -1209,7 +1210,7 @@ function Step1Customer({ search, setSearch, customers, otherOwnerPage, loading, 
       <div className="form-footer">
         <span />
         <button type="button" className="btn btn-primary" onClick={() => { setAttempted(true); if (selectedCustomer) onNext(); }} data-testid="btn-next-1">
-          ادامه <ChevronLeft size={18} />
+          ادامه <span className="lwz-next-arrow" aria-hidden="true">←</span>
         </button>
       </div>
     </div>
@@ -1261,7 +1262,7 @@ function Step1Customer({ search, setSearch, customers, otherOwnerPage, loading, 
       <div className="form-footer">
         <span />
         <button type="button" className="btn btn-primary" onClick={() => { setAttempted(true); if (selectedCustomer) onNext(); }} data-testid="btn-next-1">
-          ادامه <ChevronLeft size={18} />
+          ادامه <span className="lwz-next-arrow" aria-hidden="true">←</span>
         </button>
       </div>
     </div>
@@ -1566,7 +1567,7 @@ function Step2ProfileAndCredit({ customer, onNext, onPrev, onCustomerUpdate, can
   };
   const prevButton = part === 0 && onExitToCustomer
     ? <button type="button" className="btn btn-ghost" onClick={onExitToCustomer} data-testid="btn-back-to-customer"><ChevronRight size={18} /> پرونده مشتری</button>
-    : <button type="button" className="btn btn-ghost" onClick={onPrev} data-testid="btn-prev-2"><ChevronRight size={18} /> قبلی</button>;
+    : <button type="button" className="btn btn-ghost" onClick={onPrev} data-testid="btn-prev-2"><span className="lwz-prev-arrow" aria-hidden="true">→</span> قبلی</button>;
   const fieldError = (key: string) => profileErrors[key] ? <small className="lwz-err" role="alert" id={`err-profile-${key}`}>{profileErrors[key]}</small> : null;
 
   return (
@@ -1718,8 +1719,8 @@ function Step2ProfileAndCredit({ customer, onNext, onPrev, onCustomerUpdate, can
       <div className="form-footer">
         {prevButton}
         {part === 0 && editMode
-          ? <button type="submit" form={profileFormId} className="btn btn-primary" disabled={updateCustomer.isPending} data-testid="btn-save-profile">{updateCustomer.isPending ? 'در حال ذخیره...' : 'ذخیره و ادامه'} <ChevronLeft size={18} /></button>
-          : <button type="button" className="btn btn-primary" onClick={continuePart} data-testid={part === 2 ? 'btn-next-2' : `btn-next-2-${part}`}>ادامه <ChevronLeft size={18} /></button>}
+          ? <button type="submit" form={profileFormId} className="btn btn-primary" disabled={updateCustomer.isPending} data-testid="btn-save-profile">{updateCustomer.isPending ? 'در حال ذخیره...' : 'ذخیره و ادامه'} <span className="lwz-next-arrow" aria-hidden="true">←</span></button>
+          : <button type="button" className="btn btn-primary" onClick={continuePart} data-testid={part === 2 ? 'btn-next-2' : `btn-next-2-${part}`}>ادامه <span className="lwz-next-arrow" aria-hidden="true">←</span></button>}
       </div>
     </div>
   );
@@ -2063,14 +2064,14 @@ function Step3PlanAndTerms({ customer, selectedPlanId, selectedPlan, onSelectPla
 
       </div>
       <div className="form-footer">
-        {multiCase && part === 0 ? null : <button type="button" className="btn btn-ghost" onClick={onPrev} data-testid={part === 1 ? 'btn-prev-3' : 'btn-prev-3-0'}><ChevronRight size={18} /> قبلی</button>}
+        {multiCase && part === 0 ? null : <button type="button" className="btn btn-ghost" onClick={onPrev} data-testid={part === 1 ? 'btn-prev-3' : 'btn-prev-3-0'}><span className="lwz-prev-arrow" aria-hidden="true">→</span> قبلی</button>}
         {part === 0
           ? blockedCaseId
             ? <button type="button" className="btn pri" aria-disabled="true" tabIndex={-1} data-testid="btn-next-3-0" onClick={(event) => event.preventDefault()}>ادامه</button>
-            : <button type="button" className="btn btn-primary" onClick={continuePlan} disabled={isLoading} data-testid="btn-next-3-0">ادامه <ChevronLeft size={18} /></button>
+            : <button type="button" className="btn btn-primary" onClick={continuePlan} disabled={isLoading} data-testid="btn-next-3-0">ادامه <span className="lwz-next-arrow" aria-hidden="true">←</span></button>
           : blockedCaseId
             ? <button type="button" className="btn pri" aria-disabled="true" tabIndex={-1} data-testid="btn-next-3" onClick={(event) => event.preventDefault()}>ادامه</button>
-            : <button type="button" className="btn btn-primary" onClick={continueTerms} disabled={!eligibleResponse || (!ignoreCreditRank && !eligibleResponse.credit.fresh) || isLoading || isError} data-testid="btn-next-3">ادامه <ChevronLeft size={18} /></button>}
+            : <button type="button" className="btn btn-primary" onClick={continueTerms} disabled={!eligibleResponse || (!ignoreCreditRank && !eligibleResponse.credit.fresh) || isLoading || isError} data-testid="btn-next-3">ادامه <span className="lwz-next-arrow" aria-hidden="true">←</span></button>}
       </div>
     </div>
   );
@@ -2182,8 +2183,8 @@ function Step4IdentityDocs({ customer, onNext, onPrev }: any) {
        </ul>
 
        <div className="form-footer">
-        <button type="button" className="btn btn-ghost" onClick={onPrev} data-testid="btn-prev-4"><ChevronRight size={18} /> قبلی</button>
-         <button type="button" className="btn btn-primary" onClick={continueToReview} disabled={Boolean(uploadingType)} data-testid="btn-next-4">ادامه <ChevronLeft size={18} /></button>
+        <button type="button" className="btn btn-ghost" onClick={onPrev} data-testid="btn-prev-4"><span className="lwz-prev-arrow" aria-hidden="true">→</span> قبلی</button>
+         <button type="button" className="btn btn-primary" onClick={continueToReview} disabled={Boolean(uploadingType)} data-testid="btn-next-4">ادامه <span className="lwz-next-arrow" aria-hidden="true">←</span></button>
       </div>
     </div>
   );
@@ -2209,23 +2210,18 @@ function Step5Review({ customer, plan, amount, duration, onNext, onPrev, isPendi
     <div className="lwz-step" data-testid="wizard-step-5" data-part={part}>
       <div className="lwz-step-scroll">
       {part === 0 && (manualVariables.length > 0 ? (
-        <div className="lwz-form" data-testid="wizard-contract-fields">
-          {manualVariables.map((item: any) => {
-            const missing = attempted && !String(manualValues[item.variable] ?? '').trim();
-            return (
-            <label key={item.variable} className="field">
-              <span>{item.label}</span>
-              <input
-                value={manualValues[item.variable] ?? ""}
-                onChange={(event) => setManualValues((current) => ({ ...current, [item.variable]: event.target.value }))}
-                disabled={isPending}
-                aria-invalid={Boolean(missing || serverErrors[item.variable])}
-                data-testid={`contract-variable-${item.variable}`}
-              />
-              {missing && <small role="alert" className="lwz-err" data-testid={`error-contract-variable-${item.variable}`}>تکمیل این فیلد برای تولید قرارداد الزامی است.</small>}
-              {serverErrors[item.variable] && <small role="alert" className="lwz-err" data-testid={`error-contract-variable-server-${item.variable}`}>{serverErrors[item.variable]}</small>}
-            </label>
-          ); })}
+        <div className="lwz-form lwz-contract-fields" data-testid="wizard-contract-fields">
+          {manualVariables.map((item: any) => (
+            <ContractManualField
+              key={item.variable}
+              item={item}
+              value={manualValues[item.variable] ?? ""}
+              onChange={(raw) => setManualValues((current) => ({ ...current, [item.variable]: raw }))}
+              disabled={isPending}
+              missing={attempted && !String(manualValues[item.variable] ?? '').trim()}
+              serverError={serverErrors[item.variable]}
+            />
+          ))}
         </div>
       ) : <p className="lwz-note" role="note" data-testid="wizard-no-contract-fields"><Info size={18} aria-hidden="true" /> قالب قرارداد این طرح فیلد دستی ندارد؛ ادامه دهید.</p>)}
 
@@ -2277,13 +2273,13 @@ function Step5Review({ customer, plan, amount, duration, onNext, onPrev, isPendi
       </div>
       <div className="form-footer">
           {part === 0
-            ? <button type="button" className="btn btn-primary" onClick={continueManual} data-testid="btn-next-5-0">ادامه <ChevronLeft size={18} /></button>
+            ? <button type="button" className="btn btn-primary" onClick={continueManual} data-testid="btn-next-5-0">ادامه <span className="lwz-next-arrow" aria-hidden="true">←</span></button>
             : <button type="button" className={`btn ${multiCase ? "pri" : "btn-primary"}`} onClick={submitReview} disabled={isPending} data-testid="btn-submit-wizard">
                 {isPending ? <><RefreshCw size={18} className="spin" /> در حال ثبت پرونده...</> : (multiCase ? "ثبت پرونده‌ی جدید" : "ثبت پرونده و مشاهده جزئیات")}
               </button>}
           {multiCase && part === 1
             ? <button type="button" className="btn gh" onClick={() => onEdit?.(5)} disabled={isPending} data-testid="btn-edit-plan">ویرایش طرح</button>
-            : <button type="button" className="btn btn-ghost" onClick={onPrev} disabled={isPending} data-testid={part === 1 ? 'btn-prev-5' : 'btn-prev-5-0'}><ChevronRight size={18} /> قبلی</button>}
+            : <button type="button" className="btn btn-ghost" onClick={onPrev} disabled={isPending} data-testid={part === 1 ? 'btn-prev-5' : 'btn-prev-5-0'}><span className="lwz-prev-arrow" aria-hidden="true">→</span> قبلی</button>}
       </div>
     </div>
   );
