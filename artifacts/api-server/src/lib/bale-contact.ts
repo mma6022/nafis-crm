@@ -55,10 +55,15 @@ export const BC_ASK_EXIST =
   "سلام، برای وصل شدن این گفتگو به پرونده‌تان، لطفاً شماره‌تان را با دکمه‌ی زیر بفرستید.\n" + BC_PRIV;
 export const BC_OK_KNOWN = "ممنون، شماره‌تان ثبت شد. کارشناس شما به‌زودی پاسخ می‌دهد.";
 export const BC_OK_NEW = "ممنون، شماره‌تان ثبت شد. درخواست‌تان ثبت شد و به‌زودی کارشناس مربوط پاسخ می‌دهد.";
+/** t1168: no «اشتراک شماره» keyboard after a typed number — the number is already received. */
 export const BC_TYPED_OK =
-  "شماره‌تان دریافت شد. پس از تأیید کارشناس، گفتگو وصل می‌شود. اگر می‌خواهید همین حالا وصل شود، از دکمه‌ی «اشتراک شماره» استفاده کنید.";
+  "شماره‌تان دریافت شد. کارشناس آن را بررسی و تأیید می‌کند و گفتگو وصل می‌شود.";
 export const BC_TYPED_BAD =
   "این پیام شماره‌ی موبایل کامل نیست. لطفاً یک شماره‌ی ۱۱ رقمی با ۰۹ بنویسید، یا از دکمه‌ی «اشتراک شماره» استفاده کنید تا گفتگو همین حالا وصل شود.";
+/** t1168: customer tapped «اشتراک شماره» but the Bale client sent the button label as text (request_contact not delivered). */
+export const BC_BUTTON_AS_TEXT =
+  "شماره‌تان با دکمه ارسال نشد. لطفاً شماره‌ی موبایل خودتان را به‌صورت ۱۱ رقمی با ۰۹ همین‌جا بنویسید تا کارشناس آن را تأیید کند.";
+const BC_BUTTON_TEXT_RE = /^[\s\u200c]*اشتراک[\s\u200c]*شماره[\s\u200c]*$/;
 export const BC_OTHER_REPLY =
   "فقط شماره‌ی همین حساب بله پذیرفته می‌شود. لطفاً با دکمه‌ی «اشتراک شماره»، شماره‌ی خودتان را بفرستید.";
 export const BC_REJECT_TEXT =
@@ -167,6 +172,20 @@ export function looksLikePhoneAttempt(raw: string): boolean {
   return false;
 }
 
+/** t1168: a typed mobile anywhere in a short message («شماره‌ام ۰۹۹۰…», «۰۹۹۰… این شماره منه»), Persian/Arabic digits,
+ *  +98 / 0098 / 98 prefixes, spaces, dashes. Returns the normalized 09… mobile or null. Never picks when two different mobiles appear. */
+export function bcExtractTypedPhone(raw: string): string | null {
+  const direct = normPhone(raw);
+  if (direct) return direct;
+  const latin = latinDigits(String(raw ?? "")).replace(/[\u200c\u200e\u200f]/g, "");
+  const found = new Set<string>();
+  for (const m of latin.matchAll(/(?<!\d)(?:\+|00)?(?:98|0)?[\s-]*9(?:[\s-]*\d){9}(?!\d)/g)) {
+    const n = normPhone(m[0].replace(/[\s-]/g, ""));
+    if (n) found.add(n);
+  }
+  return found.size === 1 ? [...found][0] : null;
+}
+
 const displayName = (c: ChatRow) => [c.first_name, c.last_name].filter(Boolean).join(" ").trim() || "مشتری بله";
 
 type LinkResult =
@@ -251,6 +270,11 @@ export function bcAfterInbound(bot: BotRow, chatId: number, p: {
       return;
     }
     const r = bcLinkOrCreateLead(chat, bot, p.contact.phone, "share", null, at);
+    if (!r.ok && r.reason === "no_phone" && !chat.customer_id) {
+      // t1168: linking failed for another reason; keep the shared number as a typed-pending fallback for one-click expert confirm.
+      const ph = normPhone(p.contact.phone);
+      if (ph && !chat.pending_typed_phone) executeChanges("UPDATE bale_bot_chats SET pending_typed_phone=?, pending_typed_at=? WHERE id=? AND customer_id IS NULL", [ph, at, chat.id]);
+    }
     // Shared bot: skip generic OK so cbWelcomeAfterLink can send the designed wait / assign sequence.
     if (r.ok && !(r.kind === "known" && r.own === false) && !isSharedCustomerBot(bot)) {
       bcQueueText(chat, bot, r.kind === "new" ? BC_OK_NEW : BC_OK_KNOWN, null, at);
@@ -259,11 +283,16 @@ export function bcAfterInbound(bot: BotRow, chatId: number, p: {
   }
 
   if (p.kind === "text" && p.text && !chat.customer_id && !chat.pending_typed_phone) {
-    const phone = normPhone(p.text);
+    const phone = bcExtractTypedPhone(p.text);
     if (phone) {
       executeChanges("UPDATE bale_bot_chats SET pending_typed_phone=?, pending_typed_at=? WHERE id=?", [phone, at, chat.id]);
       bcAudit({ chatRow: chat.id, botId: bot.id, baleUserId: chat.bale_user_id, source: "typed", outcome: "pending", detail: { phoneLen: phone.length } });
-      bcQueueText(chat, bot, BC_TYPED_OK, "contact", at);
+      bcQueueText(chat, bot, BC_TYPED_OK, null, at);
+      return;
+    }
+    if (BC_BUTTON_TEXT_RE.test(p.text)) {
+      bcAudit({ chatRow: chat.id, botId: bot.id, baleUserId: chat.bale_user_id, source: "typed", outcome: "button_as_text" });
+      bcQueueText(chat, bot, BC_BUTTON_AS_TEXT, null, at);
       return;
     }
     if (looksLikePhoneAttempt(p.text)) {
@@ -271,6 +300,11 @@ export function bcAfterInbound(bot: BotRow, chatId: number, p: {
       bcQueueText(chat, bot, BC_TYPED_BAD, "contact", at);
       return;
     }
+  }
+
+  // t1168: a number is already waiting for the expert. Never send the «اشتراک شماره» prompt again for this chat.
+  if (p.kind === "text" && p.text && !chat.customer_id && chat.pending_typed_phone) {
+    return;
   }
 
   // t1057: the «اشتراک شماره» keyboard is one-time (Bale hides it after one tap or dismissal). A repeated «/start» from a chat that is still
@@ -302,6 +336,20 @@ export function bcCanAct(u: BbUser, ownerId: number): boolean {
   return u.id === ownerId;
 }
 
+/** t1168: on the shared «نفیس وام» bot (owner 0) an unlinked chat has no assigned expert, so only admins could confirm a typed
+ *  number (live: 46 typed numbers on the shared bot, 0 confirmed by an expert). A user whose Bale inbox view is «all»
+ *  (admin, sales manager, or an expert granted «همهٔ گفتگوها», e.g. Hasani) may confirm / reject / resend there too.
+ *  View-as grants stay read-only (they do not change bbView). */
+export function bcCanActOnChat(u: BbUser, chat: { owner_id?: number | null }, ownerId: number): boolean {
+  if (bcCanAct(u, ownerId)) return true;
+  if (!u || u.active === 0) return false;
+  if (Number(ownerId) !== 0) return false;
+  if (bbView(u) === "all") return true;
+  // «همهٔ گفتگوها» granted in «مدیریت فروش» (sab.bale_view.user.<id> = all), only while that feature is on.
+  return setting("flag.sales_manager_console_v1") === "1" && setting("flag.sales_admin_merge_v12") === "1" && setting("flag.sales_admin_bale_v13") === "1"
+    && setting(`sab.bale_view.user.${u.id}`) === "all";
+}
+
 /** Header payload for a linked customer in the bale chat (inbox / chat GET), not the case page. */
 export type BcCustomerBrief = {
   id: number; name: string; phone: string | null; status: string | null;
@@ -321,8 +369,10 @@ export function bcCustomerForViewer(u: BbUser, full: BcCustomerBrief, flagOn = b
 
 export function bcResendAsk(chat: ChatRow, bot: BotRow, u: BbUser, at = nowIso()): { ok: true; messageId: number } | { ok: false; error: string } {
   if (!bcFlagOn()) return { ok: false, error: "flag_off" };
-  if (!bcCanAct(u, (chat as any).owner_id ?? bot.user_id)) return { ok: false, error: "forbidden" };
+  if (!bcCanActOnChat(u, chat as any, (chat as any).owner_id ?? bot.user_id)) return { ok: false, error: "forbidden" };
   if (chat.customer_id) return { ok: false, error: "already_linked" };
+  // t1168: the customer already typed a number — do not ask for «اشتراک شماره» again; the expert confirms the typed number.
+  if (chat.pending_typed_phone) return { ok: false, error: "typed_pending" };
   if (chat.contact_asked_at && Date.parse(chat.contact_asked_at) > Date.now() - BC_RESEND_MS) return { ok: false, error: "rate_limited" };
   const text = chat.first_ask_at || chat.welcome_sent_at ? BC_ASK_EXIST : bcAskFirst(bot);
   const id = bcQueueText(chat, bot, text, "contact", at);
@@ -350,7 +400,7 @@ export function bcTypedMatch(phone: string, ownerSp: number | null) {
 
 export function bcApproveTyped(chat: ChatRow, bot: BotRow, u: BbUser, at = nowIso()): { ok: true; result: LinkResult } | { ok: false; error: string } {
   if (!bcFlagOn()) return { ok: false, error: "flag_off" };
-  if (!bcCanAct(u, (chat as any).owner_id ?? bot.user_id)) return { ok: false, error: "forbidden" };
+  if (!bcCanActOnChat(u, chat as any, (chat as any).owner_id ?? bot.user_id)) return { ok: false, error: "forbidden" };
   if (chat.customer_id) return { ok: false, error: "already_linked" };
   const phone = chat.pending_typed_phone ? normPhone(chat.pending_typed_phone) : null;
   if (!phone) return { ok: false, error: "no_pending" };
@@ -363,7 +413,7 @@ export function bcApproveTyped(chat: ChatRow, bot: BotRow, u: BbUser, at = nowIs
 
 export function bcRejectTyped(chat: ChatRow, bot: BotRow, u: BbUser, at = nowIso()): { ok: true } | { ok: false; error: string } {
   if (!bcFlagOn()) return { ok: false, error: "flag_off" };
-  if (!bcCanAct(u, (chat as any).owner_id ?? bot.user_id)) return { ok: false, error: "forbidden" };
+  if (!bcCanActOnChat(u, chat as any, (chat as any).owner_id ?? bot.user_id)) return { ok: false, error: "forbidden" };
   if (chat.customer_id) return { ok: false, error: "already_linked" };
   if (!chat.pending_typed_phone) return { ok: false, error: "no_pending" };
   executeChanges("UPDATE bale_bot_chats SET pending_typed_phone=NULL, pending_typed_at=NULL WHERE id=?", [chat.id]);
@@ -382,7 +432,7 @@ export function bcPreviewManual(phoneRaw: string, ownerSp: number | null): { ok:
 
 export function bcCommitManual(chat: ChatRow, bot: BotRow, u: BbUser, phoneRaw: string, at = nowIso()): { ok: true; result: LinkResult; phone: string } | { ok: false; error: string } {
   if (!bcFlagOn()) return { ok: false, error: "flag_off" };
-  if (!bcCanAct(u, (chat as any).owner_id ?? bot.user_id)) return { ok: false, error: "forbidden" };
+  if (!bcCanActOnChat(u, chat as any, (chat as any).owner_id ?? bot.user_id)) return { ok: false, error: "forbidden" };
   if (chat.customer_id) return { ok: false, error: "already_linked" };
   const phone = normPhone(phoneRaw);
   if (!phone) return { ok: false, error: "bad_phone" };

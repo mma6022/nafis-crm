@@ -20,7 +20,7 @@ import { handleBaleComposerEnter } from './composer-enter';
 import { DocPanel, DocPanelSheet, DocStrip, DocTagSheet, DocTagUnder, jumpToMessage, useDocTags } from './DocTagging';
 import { FailedOutbox, VoiceMini, deliverOutbox, discardFailedStored, failLine, useHiddenStored } from './FailedOutbox';
 import { newClientKey, useOutbox, type OutboxItem } from './send-outbox';
-import { bbChatAfterCursor, hasBbChatPending, mergeBbChatAfter } from './merge-bb-chat-after';
+import { bbChatAfterCursor, hasBbChatPending, mergeBbChatAfter, mergeBbChatChanged, replaceBbChatMessage } from './merge-bb-chat-after';
 import { markBbChatReadLocal, markBbChatUnreadLocal, syncMeUnreadFromList } from './mark-bb-chat-read';
 import { inboxPath, mergeStickyChats, readInboxPrefs, stickyBag, writeInboxPrefs, type InboxFilter, type InboxPrefs } from './inbox-prefs';
 import { BaleTagFilter, BaleTagSummary, BaleChatTags, TagChips, tagQuery, type TagFilterState } from '@/features/consult-tags';
@@ -138,16 +138,18 @@ function Inbox({ me }: { me: BbMe }) {
     let on = true;
     let t: ReturnType<typeof setTimeout> | undefined;
     let inFlight = false;
-    type Page = { chat: BbChat; messages: BbMessage[]; hasMore?: boolean };
+    type Page = { chat: BbChat; messages: BbMessage[]; hasMore?: boolean; now?: string; changed?: BbMessage[] };
+    let since: string | null = qc.getQueryData<Page>(['bb-chat', sel])?.now ?? null; // t1167: server `now` of the previous answer → poll also returns older rows edited / deleted since
     const poll = () => {
       if (!on || inFlight) return;
       const cur = qc.getQueryData<Page>(['bb-chat', sel]);
       const after = bbChatAfterCursor(cur?.messages ?? []);
       if (after == null) return;
       inFlight = true;
-      void bbFetch<Page>(`/bale-bot/chats/${sel}?merged=1&after=${after}`).then((d) => {
+      void bbFetch<Page>(`/bale-bot/chats/${sel}?merged=1&after=${after}${since ? `&since=${encodeURIComponent(since)}` : ''}`).then((d) => {
         if (!on) return;
-        qc.setQueryData(['bb-chat', sel], (old: Page | undefined) => mergeBbChatAfter(old, d));
+        qc.setQueryData(['bb-chat', sel], (old: Page | undefined) => mergeBbChatChanged(mergeBbChatAfter(old, d), d.changed));
+        if (d.now) since = d.now;
       }).catch(() => undefined).finally(() => {
         inFlight = false;
         if (!on) return;
@@ -728,7 +730,13 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
         recDurRef.current = null;
         const ok = await deliverOutbox(item, qc);
         if (!ok) toast('پیام ارسال نشد؛ در گفتگو ماند. با «ارسال دوباره» همان پیام فرستاده می‌شود.');
-      } else { await bbFetch(`/bale-bot/messages/${edit.id}/edit`, { body: { text: sentText } }); toast('پیام ویرایش شد'); setText((cur) => (cur === sentText ? '' : cur)); keepOnEditEnd.current = true; clear(); }
+      } else {
+        const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/messages/${edit.id}/edit`, { body: { text: sentText } });
+        // t1167: show the edited text at once. The thread poll only asks for ids after the last one, so without this the old
+        // text stayed on screen until a page reload.
+        qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) =>
+          replaceBbChatMessage(old, r?.message ?? { ...edit, text: sentText, editedAt: new Date().toISOString() }));
+        toast('پیام ویرایش شد'); setText((cur) => (cur === sentText ? '' : cur)); keepOnEditEnd.current = true; clear(); }
       void qc.invalidateQueries({ queryKey: ['bb-chats'] });
       void qc.invalidateQueries({ queryKey: ['bale-bot-me'] });
     } catch (e) {
@@ -808,7 +816,9 @@ function SearchModal({ chat, toast, close, onAsk, onLead, done }: { chat: BbChat
 
 function LeadModal({ me, chat, toast, close, onAsk, done }: { me: BbMe; chat: BbChat; toast: (t: string) => void; close: () => void; onAsk: () => void; done: (name: string) => void }) {
   const [s, setS] = useState(1);
-  const [first, setFirst] = useState(chat.firstName ?? ''); const [last, setLast] = useState(chat.lastName ?? '');
+  // t1161: a Bale profile name «کاربر جدید» is Bale's placeholder, not the customer's name → start empty so the expert types it.
+  const placeholderProfile = [chat.firstName, chat.lastName].filter(Boolean).join(' ').trim() === 'کاربر جدید';
+  const [first, setFirst] = useState(placeholderProfile ? '' : (chat.firstName ?? '')); const [last, setLast] = useState(placeholderProfile ? '' : (chat.lastName ?? ''));
   const [phone, setPhone] = useState(chat.verifiedPhone ? fd(chat.verifiedPhone) : ''); const [note, setNote] = useState('');
   const [state, setState] = useState<null | 'err' | 'dup' | 'ask'>(null); const [busy, setBusy] = useState(false);
   const [chk, setChk] = useState<{ phone: string; state: 'own' | 'free'; verified: boolean; customer?: { id: number; name: string } } | null>(null);
@@ -832,7 +842,7 @@ function LeadModal({ me, chat, toast, close, onAsk, done }: { me: BbMe; chat: Bb
     : auto ? <p className="lmw ok" id="lme" role="status"><I n="check" />از اشتراک شماره‌ی خود مشتری در بله پر شد.</p>
     : phone && PHONE_OK(phone) ? <p className="hint" id="lme">شماره‌ی تایپ‌شده با برچسب «تأییدنشده» ذخیره می‌شود؛ بهتر است مشتری خودش با «درخواست شماره» بفرستد.</p> : null;
   const body = s === 1 ? <>
-    <div className="fld"><label className="flab" htmlFor="lf">نام</label><input id="lf" className="inp tx" value={first} onChange={(e) => setFirst(e.target.value)} />{chat.firstName ? <p className="hint">از پروفایل بله پر شد؛ می‌شود عوضش کرد.</p> : null}</div>
+    <div className="fld"><label className="flab" htmlFor="lf">نام</label><input id="lf" className="inp tx" placeholder="نام مشتری" value={first} onChange={(e) => setFirst(e.target.value)} />{chat.firstName && !placeholderProfile ? <p className="hint">از پروفایل بله پر شد؛ می‌شود عوضش کرد.</p> : null}</div>
     <div className="fld"><label className="flab" htmlFor="ll">نام خانوادگی</label><input id="ll" className="inp tx" value={last} onChange={(e) => setLast(e.target.value)} /></div>
     <div className="fld"><label className="flab" htmlFor="lm">موبایل <span className="req">الزامی</span></label><div className="lmr">
       <input id="lm" className={`inp lt${phone ? ' phi' : ''}`} dir="ltr" inputMode="tel" required aria-required="true" value={phone} onChange={(e) => { setPhone(fd(e.target.value)); if (state !== 'ask') setState(null); }} placeholder={state === 'ask' ? 'منتظر شماره‌ی مشتری' : 'با ۰۹ شروع شود'} aria-invalid={state === 'err' || state === 'dup' ? true : undefined} aria-describedby={sub ? 'lme' : undefined} />

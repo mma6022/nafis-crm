@@ -9,6 +9,7 @@
 import { execute, executeChanges, queryRow, queryRows, runTransaction } from "./crm-db";
 import type { AuthUser } from "./auth";
 import { isSalesManagerUser } from "./sales-manager";
+import { customerFileAccess } from "./smc-access-scope";
 
 export const CNE_FLAG = "flag.customer_name_edit";
 export const CNE_OFF = "customer_name_edit_off";
@@ -17,7 +18,7 @@ export const CNE_ACTION = "customer-name-changed";
 export const CNE_MSG = {
   off: "این قابلیت خاموش است.",
   forbidden: "اجازه ویرایش نام این مشتری را ندارید.",
-  verified: "نام از احراز هویت آمده و قابل ویرایش نیست.",
+  verified: "نام از استعلام ثبت احوال تأیید شده و قابل تغییر نیست.",
   notFound: "مشتری پیدا نشد.",
   invalidFa: "فقط حروف فارسی وارد کنید.",
   required: "این فیلد لازم است.",
@@ -48,6 +49,21 @@ export function cneIsCaseOwner(user: AuthUser, salespersonId: number | null | un
 
 export function cneCanEditUser(user: AuthUser, salespersonId: number | null | undefined): boolean {
   return cneIsSystemAdmin(user) || cneIsCaseOwner(user, salespersonId);
+}
+
+/**
+ * t1161u (Mohammad, 2026-12-14): the name of an unverified customer may be changed by anyone who may already
+ * edit that customer (owner, admin, sales manager, team write grant, «همه» scope) — the same rule as
+ * PATCH /customers/:id (getCustomerWrite → customerFileAccess). A view-only grant (edit === false) never edits.
+ */
+export function cneCanEditCustomer(user: AuthUser, customerId: number, salespersonId: number | null | undefined): boolean {
+  try {
+    const a = customerFileAccess(user, customerId, "customers");
+    if (!a.canView && !a.canEdit) return cneCanEditUser(user, salespersonId);
+    return a.canEdit;
+  } catch {
+    return cneCanEditUser(user, salespersonId);
+  }
 }
 
 export function cneNormalizePart(raw: unknown): { ok: true; value: string } | { ok: false; error: "required" | "invalidFa"; message: string } {
@@ -132,7 +148,7 @@ export type CneView = {
 
 export function cneView(user: AuthUser, row: CustomerRow): CneView {
   const verified = cneIdentityVerified(row);
-  const privileged = cneCanEditUser(user, row.salesperson_id);
+  const privileged = cneCanEditCustomer(user, row.id, row.salesperson_id);
   const split = cneSplitName(row.name, row.first_name, row.last_name);
   return {
     flagOn: true,
@@ -185,7 +201,7 @@ export function cnePrepareNameChange(
   if (opts.requireFlag && !cneFlagOn()) return { ok: false, status: 404, error: CNE_OFF, message: CNE_MSG.off };
   const row = cneLoadCustomer(customerId);
   if (!row) return { ok: false, status: 404, error: "not_found", message: CNE_MSG.notFound };
-  if (!cneCanEditUser(user, row.salesperson_id)) {
+  if (!cneCanEditCustomer(user, row.id, row.salesperson_id)) {
     return { ok: false, status: 403, error: "forbidden", message: CNE_MSG.forbidden };
   }
   if (cneIdentityVerified(row)) {
@@ -198,7 +214,7 @@ export function cnePrepareNameChange(
     if (same) {
       return { ok: true, unchanged: true, row, first: first.value, last: last.value, newName: row.name || cneFullName(first.value, last.value) };
     }
-    return { ok: false, status: 409, error: "identity_verified", message: CNE_MSG.verified };
+    return { ok: false, status: 403, error: "identity_verified", message: CNE_MSG.verified };
   }
   const first = cneNormalizePart(body.firstName);
   if (!first.ok) return { ok: false, status: 400, error: first.error, message: first.message, field: "firstName" };

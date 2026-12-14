@@ -15,7 +15,7 @@ import { ltrNumber, stripBidiMarks } from "./ltr-number";
 import { caseDisplayLabel, hasPlanSnapshotColumn, planChoiceLabel, planLabelForCustomer, publicBankNames, snapshotPlanNameSql } from "./plan-label";
 import {
   STEP3_V2_FLAG, STEP3_V2_PAGE_SIZE, STEP3_V2_TEXTS, STEP3_KB_PREFIX, step3BuildOffers, step3IsButton, step3Keyboard, step3KeyboardKey,
-  step3MatchTyped, step3Display, step3PageText, step3ParseKeyboardKey, step3ParseState, step3SelectedText, type Step3Offer, type Step3State,
+  step3MatchTyped, step3NameKey, step3Display, step3PageText, step3ParseKeyboardKey, step3ParseState, step3SelectedText, type Step3Offer, type Step3State,
 } from "./bale-step3-plans";
 import { aiAutoOffIfNoKey, aiEnabled } from "./ai-master";
 import {
@@ -139,6 +139,17 @@ export const CB_TEXTS = {
   sharedAssignedSys: (expert: string) =>
     `وصل شد به کارشناس ${expert}. لید تازه طبق قاعده‌ی توزیع فعلی ساخته شد.`,
   sourceNafis: "ربات نفیس وام",
+  /* t1165: step 3 with no readable credit rating / no matching plan — never an empty plan list. */
+  noRank:
+    "رتبه‌ی اعتباری شما خوانده نشد، برای همین فعلاً نمی‌توانم طرحی پیشنهاد بدهم.\nاگر می‌خواهید بهتر و بیشتر راهنمایی شوید، با مشاور صحبت کنید. برای این کار «گفتگو با کارشناس» را بزنید.",
+  noPlans:
+    "فعلاً طرحی پیدا نشد که با رتبه‌ی اعتباری شما بخواند.\nاگر می‌خواهید بهتر و بیشتر راهنمایی شوید، با مشاور صحبت کنید. برای این کار «گفتگو با کارشناس» را بزنید.",
+  /* t1165: a message that fits no option of the current step — asked ONCE, then the bot stays quiet. */
+  unrelatedAsk:
+    "پیامتان با گزینه‌های این مرحله جور نبود. می‌خواهید گفتگو را با کارشناس یا مشاور ادامه بدهید، یا ثبت درخواست را از همین مرحله دنبال کنید؟",
+  talkExpertPaused:
+    "پیامتان برای کارشناس شما ثبت شد و از همین گفتگو پاسخ می‌دهد. تا آن موقع سؤال‌های ثبت درخواست تکرار نمی‌شود. هر وقت خواستید، «ادامه ثبت درخواست» را بزنید تا از همین مرحله ادامه بدهیم.",
+  flowResumed: "باشه، ثبت درخواست را از همین مرحله ادامه می‌دهیم.",
 } as const;
 
 export const CB_BTNS = {
@@ -161,6 +172,10 @@ export const CB_BTNS = {
   editNid: "ویرایش کد ملی",
   resendCode: "ارسال مجدد کد",
   continue: "ادامه",
+  /* t1165 */
+  expertChoice: "ادامه با کارشناس / مشاور",
+  continueApply: "ادامه ثبت درخواست",
+  recheck: "بررسی دوباره",
 } as const;
 
 const DEFAULT_DOCS = [
@@ -385,6 +400,9 @@ export function ensureCustomerBaleSchema(): void {
   // t1146 (additive, nullable; only written while flag.bale_step3_plans_v2 is ON): step-3 page state + the term the customer chose.
   try { execute("ALTER TABLE customer_bale_filings ADD COLUMN plan_state_json TEXT"); } catch { /* already there */ }
   try { execute("ALTER TABLE customer_bale_filings ADD COLUMN plan_term_months INTEGER"); } catch { /* already there */ }
+  // t1165 (additive, nullable): customer chose the expert mid-flow (bot stays quiet) / the «ادامه با کارشناس یا ادامه ثبت درخواست» question is open.
+  try { execute("ALTER TABLE customer_bale_filings ADD COLUMN flow_pause_at TEXT"); } catch { /* already there */ }
+  try { execute("ALTER TABLE customer_bale_filings ADD COLUMN offer_asked_at TEXT"); } catch { /* already there */ }
   schemaReady = true;
   try { ensureSharedCustomerBot(); } catch { /* bale_bots may not exist until ensureBaleBotSchema */ }
 }
@@ -442,7 +460,7 @@ export function last30DaysTehranWindow(now = new Date()): { start: string; end: 
 
 /* ---------------- queue ---------------- */
 
-export type CbKeyboard = "cb_menu" | "cb_back" | "cb_docs" | "cb_otp" | "cb_credit_consent" | "cb_credit_mismatch" | "cb_identity" | "cb_identity_confirm" | "contact" | `cb_plans2:${string}` | null;
+export type CbKeyboard = "cb_menu" | "cb_back" | "cb_docs" | "cb_otp" | "cb_credit_consent" | "cb_credit_mismatch" | "cb_identity" | "cb_identity_confirm" | "cb_noplans" | "cb_unrelated" | "cb_paused" | "contact" | `cb_plans2:${string}` | null;
 
 export function cbQueueText(chat: { id: number }, bot: { id: number; user_id: number }, text: string, keyboard: CbKeyboard = null, at = nowIso()): number | null {
   if (!bcMaySendFromBot(bot as BotRow)) {
@@ -483,6 +501,10 @@ export function cbReplyMarkup(keyboard: string | null): Record<string, unknown> 
   if (keyboard === "cb_otp") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.resendCode }], [{ text: CB_BTNS.editMobile }, { text: CB_BTNS.editNid }], [{ text: CB_TEXTS.backMenu }]] };
   if (keyboard === "cb_credit_consent") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.sendCode }], [{ text: CB_BTNS.editMobile }, { text: CB_BTNS.editNid }], [{ text: CB_TEXTS.backMenu }]] };
   if (keyboard === "cb_credit_mismatch") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.editMobile }, { text: CB_BTNS.editNid }], [{ text: CB_TEXTS.backMenu }]] };
+  // t1165
+  if (keyboard === "cb_noplans") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.expert }], [{ text: CB_BTNS.recheck }], [{ text: CB_TEXTS.backMenu }]] };
+  if (keyboard === "cb_unrelated") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.expertChoice }], [{ text: CB_BTNS.continueApply }], [{ text: CB_TEXTS.backMenu }]] };
+  if (keyboard === "cb_paused") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.continueApply }], [{ text: CB_TEXTS.backMenu }]] };
   if (keyboard === "cb_identity") return { resize_keyboard: true, keyboard: [[{ text: CB_BTNS.continue }]] };
   if (keyboard === "cb_identity_confirm") return { resize_keyboard: true, keyboard: [[{ text: CB_IDENTITY_STEPS_TEXTS.yes }, { text: CB_IDENTITY_STEPS_TEXTS.no }]] };
   if (keyboard && keyboard.startsWith(STEP3_KB_PREFIX)) { // t1146: step-3 v2 plan keyboard (plan names are in the stored keyboard key)
@@ -591,12 +613,30 @@ function rankMatches(condRanks: string, customerRank: string | null): boolean {
   return list.some((x) => r.startsWith(x) || x.startsWith(letter));
 }
 
+/** t1165: a readable credit rank is a real grade (A1…E3, or a bare letter). «unknown» / «نامشخص» / any other text means the rating could not be read.
+ *  Before, the first non-empty column won even when it was «unknown», so no plan condition ever matched and step 3 showed an empty list. */
+const READABLE_RANK_RE = /^[A-E][1-3]?$/;
 export function cbCustomerRank(customerId: number): string | null {
   const r = queryRow("SELECT credit_rank, credit_grade, intake_credit_rank FROM customers WHERE id=?", [customerId]) as
     | { credit_rank: string | null; credit_grade: string | null; intake_credit_rank: string | null }
     | undefined;
   if (!r) return null;
-  return (r.credit_rank || r.credit_grade || r.intake_credit_rank || "").trim() || null;
+  for (const v of [r.credit_rank, r.credit_grade, r.intake_credit_rank]) {
+    const x = String(v ?? "").trim().toUpperCase();
+    if (READABLE_RANK_RE.test(x)) return x;
+  }
+  return null;
+}
+
+/** t1165: why step 3 cannot show a plan list. "norank" = the credit rating is missing / unreadable; "noplans" = rating read but no active plan matches. null = a list exists. */
+export type Step3Block = "norank" | "noplans" | null;
+export function cbStep3Block(customerId: number, now = new Date()): Step3Block {
+  if (!cbCustomerRank(customerId)) return "norank";
+  const n = cbStep3V2On() ? cbStep3Offers(customerId, now).length : cbTop3Plans(customerId, now).length;
+  return n > 0 ? null : "noplans";
+}
+function step3BlockedReply(kind: "norank" | "noplans"): CbReply {
+  return { text: stepLine(3) + "\n" + (kind === "norank" ? CB_TEXTS.noRank : CB_TEXTS.noPlans), keyboard: "cb_noplans", buttons: [CB_BTNS.expert, CB_BTNS.recheck] };
 }
 
 type EligiblePlanRow = { id: number; name: string | null; bank_name: string; n: number; principal_amount: unknown; installment_terms: unknown };
@@ -693,6 +733,9 @@ export type FilingRow = {
   credit_draft_json?: string | null;
   plan_state_json?: string | null;
   plan_term_months?: number | null;
+  /** t1165 */
+  flow_pause_at?: string | null;
+  offer_asked_at?: string | null;
 };
 
 export function cbActiveFiling(chatRow: number): FilingRow | null {
@@ -1072,6 +1115,8 @@ function filingPrompt(f: FilingRow, customerId: number): CbReply {
     return { text: head(2) + CB_TEXTS.creditConsent, keyboard: "cb_credit_consent", extras: [CB_TEXTS.creditConsentTo(cbMaskMobile(creditMobile(f, customerId)))], buttons: [CB_BTNS.sendCode, CB_BTNS.editMobile, CB_BTNS.editNid] };
   }
   if (f.step <= 3 && (f.credit_status === "ok" || f.credit_status === "fail_continue") && !f.plan_id) {
+    const blocked = cbStep3Block(customerId);
+    if (blocked) return step3BlockedReply(blocked); // t1165: never an empty plan list
     if (cbStep3V2On()) {
       // The page the customer is on (state is only stored when a page was really sent); a fresh start after «end» / «rejected» / no state.
       const st = step3ParseState(f.plan_state_json);
@@ -1155,6 +1200,11 @@ export async function cbDrainInbound(): Promise<void> {
   for (const j of jobs) await cbHandleInbound(j);
 }
 
+/** t1165: a button typed by hand (digits / ZWNJ / spaces folded) counts as the button. */
+function isBtn(t: string, button: string): boolean {
+  return t === button || step3IsButton(t, button);
+}
+
 export const CB_START_RE = /^\/start(?:@[A-Za-z0-9_]+)?(?:[\s_]\S*)?$/i;
 
 export async function cbHandleInbound(ctx: InboundCtx): Promise<CbReply | null> {
@@ -1177,8 +1227,23 @@ export async function cbHandleInbound(ctx: InboundCtx): Promise<CbReply | null> 
     return send(ctx, { text: CB_TEXTS.welcomeBack(firstName(ctx.customerName)), keyboard: "cb_menu" });
   }
 
-  if (t === CB_TEXTS.menuExpert || t === CB_BTNS.expert) {
-    cbOpenTask("talk_expert", { chatRow: ctx.chat.id, customerId: ctx.customerId, ownerId: cbHandoffOwnerId(ctx.customerId, ctx.chat.owner_id), detail: "گفتگو با کارشناس" }, at);
+  if (t === CB_TEXTS.menuExpert || isBtn(t, CB_BTNS.expert) || isBtn(t, CB_BTNS.expertChoice)) {
+    // t1165: with an open filing the expert talk also PAUSES the auto flow for this chat (no more step questions) until the customer taps «ادامه ثبت درخواست».
+    const open = cbActiveFiling(ctx.chat.id);
+    let detail = "گفتگو با کارشناس";
+    if (open) {
+      if (open.step <= 3 && !open.plan_id && (open.credit_status === "ok" || open.credit_status === "fail_continue")) {
+        const b = cbStep3Block(ctx.customerId);
+        if (b) detail = b === "norank" ? "گفتگو با کارشناس — رتبه‌ی اعتباری خوانده نشد" : "گفتگو با کارشناس — طرح مناسبی پیدا نشد";
+        else detail = "گفتگو با کارشناس — وسط ثبت درخواست";
+      } else detail = "گفتگو با کارشناس — وسط ثبت درخواست";
+    }
+    cbOpenTask("talk_expert", { chatRow: ctx.chat.id, filingId: open?.id, customerId: ctx.customerId, ownerId: cbHandoffOwnerId(ctx.customerId, ctx.chat.owner_id), detail }, at);
+    if (open) {
+      executeChanges("UPDATE customer_bale_filings SET flow_pause_at=?, offer_asked_at=NULL WHERE id=?", [at, open.id]);
+      cbAudit("flow_paused", ctx.chat.id, { filing: open.id, step: open.step });
+      return send(ctx, { text: CB_TEXTS.talkExpertPaused, keyboard: "cb_paused" });
+    }
     return send(ctx, { text: CB_TEXTS.talkExpert, keyboard: "cb_menu" });
   }
 
@@ -1220,9 +1285,17 @@ export async function cbHandleInbound(ctx: InboundCtx): Promise<CbReply | null> 
   }
 
   /* ---- filing ---- */
-  if (t === CB_TEXTS.menuApply || t === CB_BTNS.apply || t === CB_BTNS.resume) {
+  if (t === CB_TEXTS.menuApply || t === CB_BTNS.apply || t === CB_BTNS.resume || isBtn(t, CB_BTNS.continueApply)) {
     if (!cbFlagOn("filing")) return send(ctx, { text: CB_TEXTS.featureOff, keyboard: "cb_menu" });
     const f = cbStartOrResumeFiling(ctx.chat, ctx.customerId as number, cbAssignedSalespersonId(ctx.customerId) ?? (ctx.chat.owner_id && ctx.chat.owner_id > 0 ? ctx.chat.owner_id : null), at);
+    // t1165: the customer (not the bot) restarts the auto flow: pause + open question are cleared, the current step is asked again once.
+    if (filing && (f.flow_pause_at || f.offer_asked_at)) {
+      executeChanges("UPDATE customer_bale_filings SET flow_pause_at=NULL, offer_asked_at=NULL WHERE id=?", [f.id]);
+      f.flow_pause_at = null; f.offer_asked_at = null;
+      cbAudit("flow_resumed", ctx.chat.id, { filing: f.id, step: f.step });
+      if (isBtn(t, CB_BTNS.continueApply)) { cbQueueText(ctx.chat, ctx.bot, CB_TEXTS.flowResumed, null, at); return send(ctx, filingPrompt(f, ctx.customerId as number)); }
+    }
+    if (isBtn(t, CB_BTNS.continueApply)) return send(ctx, filingPrompt(f, ctx.customerId as number));
     if (t === CB_BTNS.resume && filing) return send(ctx, filingPrompt(f, ctx.customerId as number));
     if (filing && t !== CB_BTNS.resume) {
       const docs = docsOf(f);
@@ -1492,9 +1565,10 @@ export function cbStepPromptAlreadySent(chat: { id: number }, r: { text: string 
   const text = faDigits(r.text);
   const last = queryRow(
     `SELECT id, text, created_at FROM bale_bot_messages
-      WHERE chat_row=? AND dir='out' AND author_user_id IS NULL AND text LIKE 'مرحله % از ۷%'
+      WHERE chat_row=? AND dir='out' AND author_user_id IS NULL AND (text LIKE 'مرحله % از ۷%' OR text LIKE ?)
       ORDER BY id DESC LIMIT 1`,
-    [chat.id],
+    // t1165: the final-approval wait prompt has no «مرحله n از ۷» line, so it was never recognised as «already sent» and was pasted on every message
+    [chat.id, faDigits(CB_TEXTS.adminWait) + "%"],
   ) as { id: number; text: string; created_at: string } | undefined;
   if (!last || last.text !== text) return false;
   const expert = queryRow(
@@ -1553,9 +1627,118 @@ async function handleStep3V2(ctx: InboundCtx, f: FilingRow, t: string): Promise<
   return send(ctx, filingPrompt(f, customerId));
 }
 
+/* ---------------- t1165: stop re-asking the step question ---------------- */
+
+/** An expert (a staff user) wrote in this chat within this window and no bot message came after it → the expert is talking to the customer. */
+export const CB_EXPERT_ACTIVE_MS = 24 * 60 * 60 * 1000;
+/** «ادامه با کارشناس» pauses the auto flow; it ends when the customer taps «ادامه ثبت درخواست», or after this long. */
+export const CB_PAUSE_MAX_MS = 48 * 60 * 60 * 1000;
+
+export function cbExpertActiveInChat(chatRow: number, at: string): boolean {
+  const last = queryRow(
+    "SELECT author_user_id, created_at FROM bale_bot_messages WHERE chat_row=? AND dir='out' AND COALESCE(status,'')<>'failed' ORDER BY id DESC LIMIT 1",
+    [chatRow],
+  ) as { author_user_id: number | null; created_at: string } | undefined;
+  if (!last || last.author_user_id == null) return false;
+  const age = Date.parse(at) - Date.parse(last.created_at);
+  return !Number.isFinite(age) || age < CB_EXPERT_ACTIVE_MS;
+}
+
+/** The steps where the bot waits for the customer's own input (identity, credit, plan, documents, review). Waits for an expert (and steps 6–7) keep the t991 once-per-prompt rule. */
+function interactiveKind(f: FilingRow): "identity" | "credit" | "plans" | "docs" | "review" | null {
+  if (f.wait_kind && f.wait_kind !== "credit_otp") return null;
+  if (f.step <= 1 && f.identity_status !== "ok") return "identity";
+  if (f.step <= 2 && f.identity_status === "ok" && f.credit_status !== "ok") return "credit";
+  if (f.step <= 3 && !f.plan_id && (f.credit_status === "ok" || f.credit_status === "fail_continue")) return "plans";
+  if (f.step === 4) return "docs";
+  if (f.step === 5 && !f.wait_kind) return "review";
+  return null;
+}
+
+const hasDigit = (t: string) => /\d/.test(normalizeDigitsFa(t));
+
+/** True when the text is an attempt at what this step asks for (even a wrong one, which the step answers with its own retry hint). */
+function relatedToStep(ctx: InboundCtx, f: FilingRow, t: string, kind: NonNullable<ReturnType<typeof interactiveKind>>): boolean {
+  const customerId = ctx.customerId!;
+  if (kind === "docs") return !!ctx.hasPhoto || t === CB_BTNS.sendPhoto || t === CB_BTNS.replace;
+  if (!t) return false;
+  if (kind === "review") return t === CB_BTNS.confirm;
+  if (kind === "identity") {
+    if (t === CB_BTNS.continue) return true;
+    if (!cbIdentityStepsOn()) return /\d{10}\s+\d{4}/.test(normalizeDigitsFa(t));
+    const d = identityDraft(f);
+    if (d.sub === "confirm" && (isYes(t) || isNo(t))) return true;
+    return hasDigit(t);
+  }
+  if (kind === "credit") {
+    if (t === CB_BTNS.sendCode || t.includes("موافقم") || t === CB_BTNS.editNid || t === CB_BTNS.editMobile || t === CB_BTNS.resendCode) return true;
+    // the one-time code (4–8 digits), a corrected mobile, or — while a new mobile is awaited — any digits; other text is never an answer
+    const digits = normalizeDigitsFa(t).replace(/\s+/g, "");
+    if (f.wait_kind === "credit_otp") return /^\d+$/.test(digits);
+    if (creditDraft(f).sub === "mobile") return hasDigit(t);
+    return /^[\d۰-۹٠-٩+\s-]{10,16}$/.test(t);
+  }
+  // plans
+  if (isBtn(t, CB_BTNS.recheck)) return true;
+  if (cbStep3Block(customerId)) return false; // nothing else is an answer while there is no list
+  if (t === CB_BTNS.otherPlan) return true;
+  if (cbStep3V2On()) {
+    const st = step3ParseState(f.plan_state_json);
+    if (!st) return true; // the list with the new buttons was never shown (flag turned on mid-way): the list is shown again
+    if (step3IsButton(t, STEP3_V2_TEXTS.btnNone) || step3IsButton(t, STEP3_V2_TEXTS.btnMore)) return true;
+    if (st.mode === "page" && step3MatchTyped(st.shown, t)) return true;
+    // a try at choosing (the list is numbered; or a plan name that is ambiguous / not on this page): the step answers it with «لطفاً یکی از دکمه‌ها را بزنید»
+    const n = Number(normalizeDigitsFa(t.trim()));
+    if (st.mode === "page" && Number.isInteger(n) && n >= 1 && n <= st.shown.length) return true;
+    const k = step3NameKey(t);
+    return !!k && cbStep3Offers(customerId).some((o) => { const nk = step3NameKey(o.label); return k === nk || k.startsWith(nk); });
+  }
+  return cbTop3Plans(customerId).some((p) => t.includes(p.label) || t === String(p.id) || t.includes(p.bankName));
+}
+
+/** undefined = carry on with the step; null = the bot stays quiet; a reply = the one question the bot asks. */
+function flowGate(ctx: InboundCtx, f: FilingRow, t: string): CbReply | null | undefined {
+  const at = ctx.at!;
+  if (f.flow_pause_at) {
+    const age = Date.parse(at) - Date.parse(f.flow_pause_at);
+    if (!Number.isFinite(age) || age < CB_PAUSE_MAX_MS) {
+      cbAudit("flow_paused_silent", ctx.chat.id, { filing: f.id, step: f.step });
+      return null; // the customer chose the expert: no step question, no retry hint
+    }
+    executeChanges("UPDATE customer_bale_filings SET flow_pause_at=NULL WHERE id=?", [f.id]);
+    f.flow_pause_at = null;
+  }
+  const kind = interactiveKind(f);
+  if (!kind) return undefined;
+  if (relatedToStep(ctx, f, t, kind)) {
+    if (f.offer_asked_at) { executeChanges("UPDATE customer_bale_filings SET offer_asked_at=NULL WHERE id=?", [f.id]); f.offer_asked_at = null; }
+    return undefined;
+  }
+  if (cbExpertActiveInChat(ctx.chat.id, at)) {
+    cbAudit("expert_active_silent", ctx.chat.id, { filing: f.id, step: f.step });
+    return null; // an expert is talking to the customer: no step prompt
+  }
+  if (f.offer_asked_at) {
+    cbAudit("unrelated_silent", ctx.chat.id, { filing: f.id, step: f.step });
+    return null; // already asked once; never ask again
+  }
+  executeChanges("UPDATE customer_bale_filings SET offer_asked_at=? WHERE id=?", [at, f.id]);
+  f.offer_asked_at = at;
+  cbAudit("unrelated_offer", ctx.chat.id, { filing: f.id, step: f.step });
+  return send(ctx, { text: CB_TEXTS.unrelatedAsk, keyboard: "cb_unrelated", buttons: [CB_BTNS.expertChoice, CB_BTNS.continueApply] });
+}
+
 async function handleFilingInput(ctx: InboundCtx, f: FilingRow, t: string): Promise<CbReply | null> {
   const at = ctx.at!;
   const customerId = ctx.customerId!;
+
+  const gate = flowGate(ctx, f, t);
+  if (gate !== undefined) return gate;
+
+  // t1165: step 3 with no readable rating / no plan: only «بررسی دوباره» is an action here (the expert button is handled before the filing).
+  if (f.step <= 3 && !f.plan_id && (f.credit_status === "ok" || f.credit_status === "fail_continue") && isBtn(t, CB_BTNS.recheck)) {
+    return send(ctx, filingPrompt(f, customerId));
+  }
 
   // identity
   if (f.step <= 1 && f.identity_status !== "ok" && f.wait_kind !== "identity") {
@@ -1832,6 +2015,7 @@ export function cbFilingView(chatRow: number) {
     credit: f.credit_status,
     docIndex: f.doc_index,
     cancelled: !!f.cancelled,
+    flowPaused: !!f.flow_pause_at, // t1165
   };
 }
 
