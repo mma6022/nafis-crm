@@ -121,11 +121,16 @@ export function createBaleWorkspaceRouter(opts: { kick?: () => void } = {}): IRo
     res.json({ chatId: c.id, ...bfhWallet(c.customer_id) });
   });
   /* ج: stars (customer, 0 = clear) */
+  /* t1162: the star picker is shown whenever the context is not restricted, i.e. bwsCanViewCustomer (own customer, manager/admin,
+     t927 view-as such as s.hasani → Kazemi/Ghasemi, manager view grant). The write gate was the stricter bwsSeesCustomer, so a viewer who saw
+     the stars (e.g. Hasani on a teammate's customer) got 403 on every click and could not raise, lower or clear them. Stars are an internal label
+     (nothing is sent to the customer), so the write follows the picker for owners/managers; for view-grant teammates it also needs the t1163 «ستاره دادن» tick. Invite/send keep the strict gates. */
   r.post("/bale-workspace/chats/:id/stars", express.json({ limit: "2kb" }), (req, res) => {
     const u = U(res); const c = bwsChatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
     if (!c.customer_id) return fail(res, 409, "not_linked");
-    // t1163: own customer / manager, or the manager ticked «ستاره دادن» for this expert on customers they may see.
-    if (!bwsSeesCustomer(u, c.customer_id) && !smcTickAllows({ id: u.id, role: u.role, salespersonId: u.salesperson_id, customerScope: "assigned", baseRole: u.base_role }, c.customer_id, "stars")) return fail(res, 403, "forbidden");
+    // t1162 + t1163: owner / manager / admin always (bwsSeesCustomer). A teammate who only SEES the customer through the manager's view grant
+    // (bwsCanViewCustomer) may raise / lower / clear the stars only when «ستاره دادن» is ticked for them in «دسترسی کارشناس‌ها».
+    if (!bwsSeesCustomer(u, c.customer_id) && !(bwsCanViewCustomer(u, c.customer_id) && smcTickAllows({ id: u.id, role: u.role, salespersonId: u.salesperson_id, customerScope: "assigned", baseRole: u.base_role }, c.customer_id, "stars"))) return fail(res, 403, "forbidden");
     const s = Number(req.body?.stars); if (!Number.isInteger(s) || s < 0 || s > 3) return fail(res, 400, "bad_stars");
     setStars(u, c.customer_id, s); res.json({ stars: starsOf(c.customer_id) });
   });
