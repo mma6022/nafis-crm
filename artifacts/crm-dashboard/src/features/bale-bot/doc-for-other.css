@@ -42,3 +42,6 @@ body:has(.bbt .toast.on) .ss-tip{opacity:0!important;visibility:hidden}
 /* Armita r2: lift the toast clear of the bottom dock and its hover tooltips */
 .bbt .toast{bottom:calc(var(--dock-h, 84px) + var(--dock-gap, 16px) + 64px)!important}
 @media (max-width:1023.98px){.bbt .toast{bottom:calc(176px + env(safe-area-inset-bottom,0px))!important}}
+/* Armita r3: the replace warning is ONE continuous paragraph beside the icon (flex item = the single span), RTL */
+.bbt .bdt-note .bdt-note-tx{flex:1;min-width:0;display:block;line-height:1.8;text-align:start}
+.bbt .bdt-note .i{flex:none}

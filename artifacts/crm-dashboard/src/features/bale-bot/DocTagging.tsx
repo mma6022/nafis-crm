@@ -113,7 +113,7 @@ export function DocTagSheet({ m, chat, dt, onClose, toast }: { m: BbMessage; cha
           {target && tq.isLoading ? <p className="bdt-hint" role="status">در حال گرفتن مدارک این مشتری…</p> : null}
           {target && tq.isError ? <p className="aerr" role="alert"><I n="alert" />به پرونده‌ی این مشتری دسترسی ندارید یا پیدا نشد.</p> : null}
         </div> : null}
-        {replacing && other ? <p className="bdt-note" role="note" data-testid="bdt-replace-note"><I n="alert" />{other ? <><b>جایگزین مدرک فعلی می‌شود.</b>{' '}برای «{slot!.label}» {slot!.state === 'approved' ? 'قبلاً مدرکی تأییدشده ثبت شده است' : 'قبلاً فایلی ثبت شده است'}؛ فایل قبلی پاک نمی‌شود{slot!.state === 'approved' ? ' و تأیید آن دست نمی‌خورد' : ''}.</> : <>برای «{slot!.label}» قبلاً فایلی ثبت شده است. با «ثبت مدرک» این فایل جای آن را می‌گیرد. فایل قبلی پاک نمی‌شود.</>}</p> : null}
+        {replacing && other ? <p className="bdt-note" role="note" data-testid="bdt-replace-note"><I n="alert" /><span className="bdt-note-tx">برای «{slot!.label}» قبلاً فایلی ثبت شده است؛ جایگزین مدرک فعلی می‌شود. فایل قبلی پاک نمی‌شود.</span></p> : null}
         {tagElsewhere ? <p className="bdt-note" role="note" data-testid="bdo-elsewhere"><I n="alert" />{tagFor ? `این فایل قبلاً برای «${tagFor.name ?? 'مشتری دیگر'}» ثبت شده است. اگر باید برای کس دیگری باشد، اول «برداشتن برچسب» را بزنید.` : 'این فایل قبلاً برای خود مشتریِ این گفتگو ثبت شده است. اگر باید برای کس دیگری باشد، اول «برداشتن برچسب» را بزنید.'}</p> : null}
         {showOpts ? [{ h: 'مدارک هویتی', l: opts.filter((s) => s.identity) }, { h: 'سایر مدارک', l: opts.filter((s) => !s.identity) }].filter((g) => g.l.length).map((g) => <div key={g.h} className="bdt-grp">
           <h4>{g.h}</h4>
@@ -142,7 +142,7 @@ export function DocTagSheet({ m, chat, dt, onClose, toast }: { m: BbMessage; cha
             <small className={oTouched && oErr ? 'bad' : ''}>{oTouched && oErr ? oErr : 'همین عنوان به‌جای «سایر» نمایش داده می‌شود. هر مشتری می‌تواند چند مدرک سایر با عنوان‌های مختلف داشته باشد.'}</small>
           </div> : <p className="m bdt-other-h">مدرکی که در فهرست نیست ولی ارزش نگه‌داری دارد؟ «سایر» را بزنید و عنوانش را بنویسید.</p>}
         </div> : null}
-        {replacing && !other ? <p className="bdt-note" role="note" data-testid="bdt-replace-note"><I n="alert" />{other ? <><b>جایگزین مدرک فعلی می‌شود.</b>{' '}برای «{slot!.label}» {slot!.state === 'approved' ? 'قبلاً مدرکی تأییدشده ثبت شده است' : 'قبلاً فایلی ثبت شده است'}؛ فایل قبلی پاک نمی‌شود{slot!.state === 'approved' ? ' و تأیید آن دست نمی‌خورد' : ''}.</> : <>برای «{slot!.label}» قبلاً فایلی ثبت شده است. با «ثبت مدرک» این فایل جای آن را می‌گیرد. فایل قبلی پاک نمی‌شود.</>}</p> : null}
+        {replacing && !other ? <p className="bdt-note" role="note" data-testid="bdt-replace-note"><I n="alert" /><>برای «{slot!.label}» قبلاً فایلی ثبت شده است. با «ثبت مدرک» این فایل جای آن را می‌گیرد. فایل قبلی پاک نمی‌شود.</></p> : null}
         {errMsg ? <p className="aerr" role="alert"><I n="alert" />{errMsg}</p> : null}
       </div>
       <div className="mf">
