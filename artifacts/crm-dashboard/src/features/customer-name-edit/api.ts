@@ -26,7 +26,7 @@ export const CNE_INVALID_FA = 'فقط حروف فارسی وارد کنید.';
 export const CNE_NOCHANGE = 'تغییری ایجاد نشده';
 export const CNE_SAVED = 'نام مشتری ذخیره شد.';
 export const CNE_SERVER = 'نام ذخیره نشد. دوباره امتحان کنید.';
-export const CNE_VERIFIED_HINT = 'نام از احراز هویت آمده و قابل ویرایش نیست.';
+export const CNE_VERIFIED_HINT = 'نام از استعلام ثبت احوال تأیید شده و قابل تغییر نیست';
 
 const base = () => (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
 

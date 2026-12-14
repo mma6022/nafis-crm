@@ -20,7 +20,7 @@ import {
   bbNotice, chatName, messageView, redactPhonesInText, ensureBaleBotSchema, fileOwnerUsers, normPhone, filesDir, isBotExpert, BB_EXTRA_EXPERT_USER_IDS, BB_SHARED_BOT_USER_ID, isSharedCustomerBot, nameOf, redact, tokenShapeOk, type BbUser,
 } from "../lib/bale-bot";
 import {
-  bcApproveTyped, bcCanAct, bcCommitManual, bcCustomerForViewer, bcFlagOn, bcInboxTitle, bcPreviewManual, bcRejectTyped,
+  bcApproveTyped, bcCanAct, bcCanActOnChat, bcCommitManual, bcCustomerForViewer, bcFlagOn, bcInboxTitle, bcPreviewManual, bcRejectTyped,
   BC_GHASEMI_USER_ID, bcResendAsk, bcSourceLine, bcTypedMatch, ensureBaleContactSchema, runBaleContactBatch,
 } from "../lib/bale-contact";
 import { bvaCanAccessSalesperson, bvaCanSeeBotOwner, bvaOwnerUserIds } from "../lib/bale-view-as";
@@ -249,7 +249,7 @@ function chatView(c: ChatRow & { owner_id: number }, u: BbUser, tagMap?: Consult
   const feature = pf ? pf.bcOn : bcFlagOn();
   const platform = platformOfOwner(c.owner_id); const onPlatform = platform !== "bale"; // t1154
   const shared = isSharedCustomerBot({ user_id: c.owner_id }) || onPlatform;
-  const canAct = feature && (bcCanAct(u, c.owner_id) || sharedBotAssignedTo(u, c));
+  const canAct = feature && (bcCanAct(u, c.owner_id) || sharedBotAssignedTo(u, c) || bcCanActOnChat(u, c, c.owner_id));
   const assignedName = shared ? (full?.expert ?? null) : null;
   const waitingAssignment = !!(shared && c.customer_id && !assignedName);
   const listTag = shared
@@ -375,7 +375,7 @@ export function createBaleBotRouter(): IRouter {
         if (has(title) || has(chatName(c)) || has(c.username) || has(cust?.name) || (c.customer_id != null && nqd !== "" && String(c.customer_id) === nqd)) return true;
         if (!pq) return false;
         if (cust && bbPhoneMatches(bcCustomerForViewer(u, cust, flagOn).phone, pq)) return true;
-        const typedShown = flagOn && !!c.pending_typed_phone && (bcCanAct(u, c.owner_id) || sharedBotAssignedTo(u, c));
+        const typedShown = flagOn && !!c.pending_typed_phone && ((bcCanAct(u, c.owner_id) || sharedBotAssignedTo(u, c) || bcCanActOnChat(u, c, c.owner_id)));
         return typedShown && bbPhoneMatches(c.pending_typed_phone, pq);
       };
       const found = new Set<number>(all.filter(c => gOf.get(c.id)!.rows.some(hit)).map(c => c.id));
@@ -430,6 +430,7 @@ export function createBaleBotRouter(): IRouter {
     }
     const ids = parts.map(r => r.id); const inIds = ids.map(() => "?").join(",");
     let msgs: any[];
+    const pollNow = t(); // t1167: server clock for the next poll's `since` (taken before reading, so nothing slips between)
     if (after) msgs = queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row IN (${inIds}) AND id>? ORDER BY id ASC LIMIT ?`, [...ids, after, limit]);
     else if (before) msgs = queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row IN (${inIds}) AND id<? ORDER BY id DESC LIMIT ?`, [...ids, before, limit]).reverse();
     else msgs = queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row IN (${inIds}) ORDER BY id DESC LIMIT ?`, [...ids, limit]).reverse();
@@ -449,7 +450,15 @@ export function createBaleBotRouter(): IRouter {
     const label = new Map<number, string>(); const owner = new Map<number, number>();
     for (const r of parts) { owner.set(r.id, r.owner_id); if (multi) { const shared = isSharedCustomerBot({ user_id: r.owner_id }); label.set(r.id, bbBotLabel(shared, shared ? null : nameOf(bbUser(r.owner_id)), botById(r.bot_id)?.bot_name)); } }
     const hidePhone = !!view.customer?.restricted && !view.customer?.phone;
-    res.json({ chat: { ...view, signReminder, ...(multi ? { bots: parts.map(r => ({ id: r.id, label: label.get(r.id)!, unread: 0, lastAt: r.last_at })) } : {}) },
+    // t1167: an edit / delete of an OLDER message (expert edit, customer edit in Bale) does not get a new id, so the after= poll
+    // never saw it and other viewers kept the old text until a page reload. With since=<now of the previous answer> the poll also
+    // returns the already-loaded rows (id<=after) edited or deleted since then, as `changed`; merged by id on the client.
+    const since = after ? String(req.query.since ?? "") : "";
+    const changed = since && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(since)
+      ? queryRows<any>(`SELECT * FROM bale_bot_messages WHERE chat_row IN (${inIds}) AND id<=? AND (edited_at>=? OR deleted_at>=?) ORDER BY id ASC LIMIT 300`, [...ids, after, since, since])
+          .map(m => ({ ...messageView(m, owner.get(Number(m.chat_row)) ?? c.owner_id, { hidePhone }), ...(multi ? { chatRow: Number(m.chat_row), src: label.get(Number(m.chat_row)) } : {}) }))
+      : null;
+    res.json({ now: pollNow, ...(changed ? { changed } : {}), chat: { ...view, signReminder, ...(multi ? { bots: parts.map(r => ({ id: r.id, label: label.get(r.id)!, unread: 0, lastAt: r.last_at })) } : {}) },
       messages: msgs.map(m => ({ ...messageView(m, owner.get(Number(m.chat_row)) ?? c.owner_id, { hidePhone }), ...(multi ? { chatRow: Number(m.chat_row), src: label.get(Number(m.chat_row)) } : {}) })), hasMore });
   });
 
@@ -630,6 +639,13 @@ export function createBaleBotRouter(): IRouter {
     res.json({ message: queueOut(c, u, { kind, text: caption, file: { name, mime, size: buf.length, rel, sendAs } }) });
   });
 
+  /* t1167: recompute the chat-list preview from the latest message after an edit (deleted latest → «این پیام حذف شد»). */
+  const bbRefreshPreview = (chatRow: number) => {
+    const last = queryRow<any>("SELECT text, kind, dir, deleted_at FROM bale_bot_messages WHERE chat_row=? ORDER BY id DESC LIMIT 1", [chatRow]);
+    if (!last) return;
+    const pv = last.deleted_at ? "این پیام حذف شد" : last.text ? String(last.text).replace(/\s+/g, " ").slice(0, 80) : ({ photo: "عکس", video: "ویدیو", voice: "پیام صوتی", document: "فایل" } as Record<string, string>)[last.kind] ?? "پیام";
+    executeChanges("UPDATE bale_bot_chats SET last_preview=?, last_out=? WHERE id=?", [pv, last.dir === "out" ? 1 : 0, chatRow]);
+  };
   const ownOut = (u: BbUser, id: number) => {
     const m = queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=? AND dir='out'", [id]); if (!m) return null;
     const c = chatFor(u, m.chat_row); return c ? { m, c } : null;
@@ -651,6 +667,7 @@ export function createBaleBotRouter(): IRouter {
     bbLog({ userId: u.id, botId: bot.id, chatRow: x.c.id, action: "edit", outcome: rr.ok ? "ok" : "failed", detail: rr.ok ? undefined : { code: rr.code } });
     if (!rr.ok) return fail(res, 502, rr.network ? "network" : "bale_error");
     executeChanges("UPDATE bale_bot_messages SET text=?, edited_at=? WHERE id=?", [text, t(), x.m.id]);
+    bbRefreshPreview(x.c.id); // t1167: the chat-list preview follows an edit of the latest message
     res.json({ message: messageView(queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=?", [x.m.id])) });
   });
   r.post("/bale-bot/messages/:id/delete", async (req, res) => {
@@ -793,7 +810,7 @@ export function createBaleBotRouter(): IRouter {
   r.post("/bale-bot/chats/:id/manual/preview", express.json(), (req, res) => {
     const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
     if (!bcFlagOn()) return fail(res, 409, "flag_off");
-    if (!bcCanAct(u, c.owner_id)) return fail(res, 403, "forbidden");
+    if (!bcCanActOnChat(u, c, c.owner_id)) return fail(res, 403, "forbidden");
     const owner = bbUser(c.owner_id);
     const r2 = bcPreviewManual(String(req.body?.phone ?? ""), owner?.salesperson_id ?? null);
     if (!r2.ok) return fail(res, 400, r2.error);
