@@ -188,9 +188,9 @@ try {
 
   await ok("flag OFF: verified customer still cannot be renamed on the old path", async () => {
     const p = await patchName(verId, "hasani", "بهرام کاظمی");
-    assert.equal(p.status, 409);
+    assert.equal(p.status, 403);
     assert.equal(p.body.error, "identity_verified");
-    assert.equal(p.body.message, "نام از احراز هویت آمده و قابل ویرایش نیست.");
+    assert.equal(p.body.message, "نام از استعلام ثبت احوال تأیید شده و قابل تغییر نیست.");
     const row = queryRow("SELECT name FROM customers WHERE id=?", [verId]);
     assert.equal(row.name, "بهرام صالحی");
   });
@@ -206,10 +206,13 @@ try {
     assert.equal(row.name, before.name);
   });
 
-  await ok("sales manager and registrar cannot rename", async () => {
-    for (const who of ["salesmgr", "registrar"]) {
-      const p = await patchName(ownId, who, "سمیه نادری");
-      assert.equal(p.status, 403, who + " " + JSON.stringify(p.body));
+  await ok("t1161: sales manager and filing registrar (both may edit the customer) can rename an unverified customer", async () => {
+    const sm = await patchName(ownId, "salesmgr", "سمیه نادری");
+    assert.equal(sm.status, 200, "salesmgr " + JSON.stringify(sm.body));
+    assert.equal(queryRow("SELECT name FROM customers WHERE id=?", [ownId]).name, "سمیه نادری");
+    for (const who of ["registrar"]) {
+      const p = await patchName(ownId, who, "سمیرا نادری");
+      assert.equal(p.status, 200, who + " " + JSON.stringify(p.body));
     }
   });
 

@@ -1,4 +1,4 @@
-import { AlertCircle, ClipboardPaste, LoaderCircle, Settings2, Sparkles } from 'lucide-react';
+import { AlertCircle, ClipboardPaste, Lock, LoaderCircle, Settings2, Sparkles } from 'lucide-react';
 import { Link } from 'wouter';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -219,7 +219,7 @@ export function CustomerForm({ open, customer, salespersons, onClose, onSaved, l
               {parseText.isSuccess ? <p className="hint ok" data-testid="success-parse-customer-text">نام، شماره تماس و توضیحات استخراج شد؛ لطفاً قبل از ثبت بررسی کنید.</p> : null}
             </div>
           </details> : null}
-          <div className="field"><label htmlFor="customer-name">نام و نام خانوادگی</label>{nameLocked ? <><p id="customer-name" className="csx-locked-name" data-testid="text-customer-name-locked">{form.name}</p><p className="hint" data-testid="hint-customer-name-locked">نام از احراز هویت آمده و قابل ویرایش نیست.</p></> : <input id="customer-name" value={form.name} onChange={(e) => { setValue('name', e.target.value); setFieldErrors(c => ({ ...c, name: '' })); }} required aria-invalid={Boolean(fieldErrors.name) || undefined} aria-describedby={fieldErrors.name ? 'customer-name-err' : undefined} data-testid="input-customer-name" />}
+          <div className="field"><label htmlFor="customer-name">نام و نام خانوادگی</label>{nameLocked ? <><p id="customer-name" className="csx-locked-name" data-testid="text-customer-name-locked"><Lock size={14} aria-hidden="true" /> {form.name}</p><p className="hint" data-testid="hint-customer-name-locked">نام از استعلام ثبت احوال تأیید شده و قابل تغییر نیست</p></> : <input id="customer-name" placeholder="نام و نام خانوادگی مشتری" value={form.name} onChange={(e) => { setValue('name', e.target.value); setFieldErrors(c => ({ ...c, name: '' })); }} required aria-invalid={Boolean(fieldErrors.name) || undefined} aria-describedby={fieldErrors.name ? 'customer-name-err' : undefined} data-testid="input-customer-name" />}
             {fieldErrors.name ? <p className="err" id="customer-name-err"><AlertCircle size={16} aria-hidden="true" /> {fieldErrors.name}</p> : null}</div>
           <div className="field"><label htmlFor="customer-phone">شماره موبایل</label><input id="customer-phone" dir="ltr" inputMode="tel" value={form.phone} onChange={(e) => { setValue('phone', e.target.value); setFieldErrors(c => ({ ...c, phone: '' })); setMatched(null); }} required minLength={3} aria-invalid={Boolean(fieldErrors.phone || matched) || undefined} aria-describedby={fieldErrors.phone || matched ? 'customer-phone-err' : undefined} data-testid="input-customer-phone" />
             {fieldErrors.phone ? <p className="err" id="customer-phone-err"><AlertCircle size={16} aria-hidden="true" /> {fieldErrors.phone}</p> : null}

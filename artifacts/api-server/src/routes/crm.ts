@@ -3417,7 +3417,7 @@ const customerPatchHandler = (req: express.Request, res: express.Response): void
       });
     } catch (error) {
       if (error instanceof Error && error.message === "CNE_STALE") {
-        res.status(409).json({ error: "identity_verified", message: CNE_MSG.verified });
+        res.status(403).json({ error: "identity_verified", message: CNE_MSG.verified });
         return;
       }
       if (error instanceof Error && error.message.includes("ACTIVE_CUSTOMER_")) {

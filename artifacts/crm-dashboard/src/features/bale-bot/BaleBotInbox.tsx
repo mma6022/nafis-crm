@@ -780,7 +780,9 @@ function SearchModal({ chat, toast, close, onAsk, onLead, done }: { chat: BbChat
 
 function LeadModal({ me, chat, toast, close, onAsk, done }: { me: BbMe; chat: BbChat; toast: (t: string) => void; close: () => void; onAsk: () => void; done: (name: string) => void }) {
   const [s, setS] = useState(1);
-  const [first, setFirst] = useState(chat.firstName ?? ''); const [last, setLast] = useState(chat.lastName ?? '');
+  // t1161: a Bale profile name «کاربر جدید» is Bale's placeholder, not the customer's name → start empty so the expert types it.
+  const placeholderProfile = [chat.firstName, chat.lastName].filter(Boolean).join(' ').trim() === 'کاربر جدید';
+  const [first, setFirst] = useState(placeholderProfile ? '' : (chat.firstName ?? '')); const [last, setLast] = useState(placeholderProfile ? '' : (chat.lastName ?? ''));
   const [phone, setPhone] = useState(chat.verifiedPhone ? fd(chat.verifiedPhone) : ''); const [note, setNote] = useState('');
   const [state, setState] = useState<null | 'err' | 'dup' | 'ask'>(null); const [busy, setBusy] = useState(false);
   const [chk, setChk] = useState<{ phone: string; state: 'own' | 'free'; verified: boolean; customer?: { id: number; name: string } } | null>(null);
@@ -804,7 +806,7 @@ function LeadModal({ me, chat, toast, close, onAsk, done }: { me: BbMe; chat: Bb
     : auto ? <p className="lmw ok" id="lme" role="status"><I n="check" />از اشتراک شماره‌ی خود مشتری در بله پر شد.</p>
     : phone && PHONE_OK(phone) ? <p className="hint" id="lme">شماره‌ی تایپ‌شده با برچسب «تأییدنشده» ذخیره می‌شود؛ بهتر است مشتری خودش با «درخواست شماره» بفرستد.</p> : null;
   const body = s === 1 ? <>
-    <div className="fld"><label className="flab" htmlFor="lf">نام</label><input id="lf" className="inp tx" value={first} onChange={(e) => setFirst(e.target.value)} />{chat.firstName ? <p className="hint">از پروفایل بله پر شد؛ می‌شود عوضش کرد.</p> : null}</div>
+    <div className="fld"><label className="flab" htmlFor="lf">نام</label><input id="lf" className="inp tx" placeholder="نام مشتری" value={first} onChange={(e) => setFirst(e.target.value)} />{chat.firstName && !placeholderProfile ? <p className="hint">از پروفایل بله پر شد؛ می‌شود عوضش کرد.</p> : null}</div>
     <div className="fld"><label className="flab" htmlFor="ll">نام خانوادگی</label><input id="ll" className="inp tx" value={last} onChange={(e) => setLast(e.target.value)} /></div>
     <div className="fld"><label className="flab" htmlFor="lm">موبایل <span className="req">الزامی</span></label><div className="lmr">
       <input id="lm" className={`inp lt${phone ? ' phi' : ''}`} dir="ltr" inputMode="tel" required aria-required="true" value={phone} onChange={(e) => { setPhone(fd(e.target.value)); if (state !== 'ask') setState(null); }} placeholder={state === 'ask' ? 'منتظر شماره‌ی مشتری' : 'با ۰۹ شروع شود'} aria-invalid={state === 'err' || state === 'dup' ? true : undefined} aria-describedby={sub ? 'lme' : undefined} />
