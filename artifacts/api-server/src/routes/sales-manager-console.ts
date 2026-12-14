@@ -16,6 +16,8 @@ import {
 import { isFoldKey, samCanWriteFolded, samImport, samRevertTeam, samSaveFolded, samUndoFolded, samView, samWriteTeam } from "../lib/sales-admin-merge";
 import { isSabSection, sabCanWrite, sabConnectBot, sabOn, sabRequestTranscripts, sabVoiceView, sabSaveKey, sabSaveQuick, sabSetAi, sabSetMode, sabSetView, sabSetVoiceMode, sabState, sabUndo, startSabVoiceFeeder } from "../lib/sales-admin-bale";
 import { pcManualClose, pcManualOpen, pcSetAuto, pcView, PC_SECTION, type PcResult } from "../lib/panel-control";
+import { aaFlagOn } from "../lib/auto-assign-rules";
+import { aaIsAdmin } from "./auto-assign";
 import { smcBotDisconnect, smcBotEditOn, smcBotEditSave, smcBotEditUndo, smcBotsView, smcBotTestSaved, smcBotTestToken } from "../lib/smc-bot-edit";
 
 const me = (res: Response) => res.locals.authUser as AuthUser | undefined;
@@ -66,7 +68,7 @@ function sectionSummaries(userId: number) {
 router.get("/sales-admin/me", (_req, res) => {
   const u = me(res)!;
   const roleLabel = u.role === "admin" && !u.salesManager && u.baseRole !== "sales_manager" ? "ادمین" : "مدیر فروش";
-  const be = smcBotEditOn() ? { botEdit: true } : {};
+  const be = { ...(smcBotEditOn() ? { botEdit: true } : {}), ...(aaFlagOn() && aaIsAdmin(u) ? { autoAssign: true } : {}) }; // t1172: only while flag.auto_assign_rules_v1 is ON
   // v1.2 fields only while flag.sales_admin_merge_v12 is ON, so the v1.1 response stays byte-identical when it is OFF.
   if (!samMerged()) return void res.json({ enabled: true, canManage: true, roleLabel, ...be });
   res.json({ enabled: true, canManage: true, roleLabel, merged: true, path: "/sales-admin", accessRoles: samAccessRoles(), ...(sabOn() ? { bale: true } : {}), ...be });
@@ -348,7 +350,19 @@ function narrow(res: Response, allowed: Set<number>, kind: "customers" | "loan_f
     }
     const kept = list.filter((x) => { const sp = owner.get(cid(x)); return sp != null && allowed.has(sp); });
     const out = set(kept);
-    if (out && typeof out === "object" && !Array.isArray(out) && "total" in out) (out as any).total = kept.length;
+    // t1159: `total` is the size of the whole filtered list, not of this page. Overwriting it with this page's
+    // kept rows made every paginated list look like a single page (e.g. 50 of 140 «در حال انجام», no next page,
+    // kanban columns stuck at their first 15). Keep the query's total when nothing was removed; when the guard
+    // did drop rows on this page, subtract only those, never below what is reachable up to this page.
+    if (out && typeof out === "object" && !Array.isArray(out) && "total" in out) {
+      const removed = list.length - kept.length;
+      if (removed > 0) {
+        const prev = Number((out as any).total);
+        const off = Number((out as any).offset);
+        const floor = (Number.isFinite(off) && off > 0 ? off : 0) + kept.length;
+        (out as any).total = Number.isFinite(prev) ? Math.max(floor, prev - removed) : kept.length;
+      }
+    }
     return orig(out);
   }) as Response["json"];
 }

@@ -21,11 +21,12 @@
  * is ever produced — only the customer's own answers.
  */
 import { createHash } from "node:crypto";
-import { execute, queryRow, queryRows, runImmediateTransaction } from "./crm-db";
+import { execute, executeChanges, queryRow, queryRows, runImmediateTransaction } from "./crm-db";
 import { insertCustomerRecord } from "./customer-create";
 import { ensureSiteLeadSchema, recordSiteLeadRequest } from "./site-leads-store";
 import { getTeamSalesConfig, logPriorityChange, nextCloserSalespersonId } from "./team-sales";
 import { assignLeadOwner, mtFlagOn } from "./multi-team";
+import { aaCustomerFacts, aaDecide, aaFlagOn, aaHistoryRow, aaLog, type AaContext } from "./auto-assign-rules";
 import { srcLineFa } from "./link-src";
 import {
   LEAD_SOURCE, WEBSITE_LEAD_TAG, UTM_KEYS, canonicalCustomerByMobile, ensurePublicLeadSchema, intakeGate, normalizeLeadName,
@@ -263,7 +264,12 @@ export function recordSiteApply(apply: SiteApply, ipHash: string, userAgent: str
     let owner: number | null;
     let oldPriority: number | null = null;
     if (customerId === undefined) {
-      if (mtFlagOn()) {
+      // t1172: an enabled «ارسال خودکار مشتری» rule (switch ON) decides first; no match → the existing site routing.
+      const aaCtx: AaContext = { event: "new_customer", priority, ownerSalespersonId: null, registrationSource: "site_lead", creditRank: apply.answers.credit_rank ?? null };
+      const aaD = aaFlagOn() ? aaDecide(aaCtx, { commit: true }) : null;
+      if (aaD?.kind === "assign") {
+        owner = aaD.toSalespersonId;
+      } else if (mtFlagOn()) {
         try {
           const pri = priority === 1 || priority === 2 || priority === 3 ? priority : null;
           owner = assignLeadOwner(pri, now, "site_leads").salespersonId;
@@ -282,7 +288,8 @@ export function recordSiteApply(apply: SiteApply, ipHash: string, userAgent: str
       });
       created = true;
       logPriorityChange({ customerId, oldPriority: null, newPriority: priority, oldSalespersonId: null, newSalespersonId: owner,
-        actorUserId: null, source: SITE_APPLY_SOURCE, reason: `فرم سایت: اولویت ${priority} (${rule})`, at: timestamp, always: true });
+        actorUserId: null, source: SITE_APPLY_SOURCE, reason: `فرم سایت: اولویت ${priority} (${rule})${aaD?.kind === "assign" ? ` — ${aaD.reasonFa}` : ""}`, at: timestamp, always: true });
+      if (aaD?.kind === "assign") aaLog({ ctx: aaCtx, decision: aaD, via: "site_apply_new", customerId, now });
     } else {
       const c = queryRow<{ priority: number | null; salesperson_id: number | null }>(
         "SELECT priority, salesperson_id FROM customers WHERE id=?", [customerId]);
@@ -292,6 +299,17 @@ export function recordSiteApply(apply: SiteApply, ipHash: string, userAgent: str
         execute("UPDATE customers SET priority=1 WHERE id=?", [customerId]);
         logPriorityChange({ customerId, oldPriority, newPriority: 1, oldSalespersonId: owner, newSalespersonId: owner,
           actorUserId: null, source: SITE_APPLY_SOURCE, reason: "فرم سایت: درخواست چندباره → اولویت ۱", at: timestamp, always: true });
+        // t1172: a repeat request that makes the customer P1 is a «اولویت ۱ شدن» event. Switch OFF / no rule → owner kept (as before).
+        if (aaFlagOn()) {
+          const ctx: AaContext = { event: "priority_1", customerId, priority: 1, ownerSalespersonId: owner, ...aaCustomerFacts(customerId) };
+          const d = aaDecide(ctx, { commit: true });
+          if (d.kind === "assign" && executeChanges("UPDATE customers SET salesperson_id=? WHERE id=? AND salesperson_id IS ? AND status='in_progress' AND merged_into_customer_id IS NULL",
+            [d.toSalespersonId, customerId, owner]) === 1) {
+            aaLog({ ctx, decision: d, via: "site_apply_repeat", customerId, now });
+            aaHistoryRow({ customerId, oldPriority: 1, newPriority: 1, from: owner, to: d.toSalespersonId, actorUserId: null, reason: d.reasonFa, at: timestamp });
+            owner = d.toSalespersonId;
+          }
+        }
       }
       execute(
         `INSERT INTO customer_repeat_requests

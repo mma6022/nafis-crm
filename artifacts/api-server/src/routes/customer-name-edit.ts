@@ -53,7 +53,7 @@ router.patch("/customers/:id/name", requirePermission("customers.update"), (req,
   } catch (err) {
     const code = err instanceof Error ? err.message : "";
     if (code === "CNE_STALE") {
-      res.status(409).json({ error: "stale", message: CNE_MSG.verified });
+      res.status(403).json({ error: "identity_verified", message: CNE_MSG.verified });
       return;
     }
     req.log?.error?.({ errorType: err instanceof Error ? err.name : "unknown" }, "customer name edit failed");
