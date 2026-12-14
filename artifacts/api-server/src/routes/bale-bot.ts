@@ -28,8 +28,12 @@ import { bdtTagForOther, bdtTagOwnerMismatch, bdtSearchTargets, bdtOtherInfoByCh
 import { bdtCanTag, bdtChatTags as bdtChatTagsRaw, bdtOn, bdtSlots, bdtTag, bdtTaggable, bdtUntag, ensureBdtSchema } from "../lib/bale-doc-tagging";
 import { dcGet, dcTypesForMedia, mediaClass, returnCustomerDoc } from "../lib/document-catalog";
 import { ensureBbMarksSchema, bbAllKeyRows, bbBotLabel, bbGroupRows, bbMark, bbMarksOf, bbMergeKeys, bbSiblingCandidates, bbUnmark } from "../lib/bale-inbox-merge";
+import { listOtherDocs, OTHER_DOC_KEY } from "../lib/other-docs";
 
 export const baleBotWorker = new BaleBotWorker();
+import { isPlatformOwner, platformOfOwner, sbBotLabel, sbOn, sbChatWritable, sbPlatformsView, sbAttemptPlatformSend, platformInfo } from "../lib/social-bots";
+import { setPlatformSendHook } from "../lib/bale-bot";
+setPlatformSendHook(sbAttemptPlatformSend);
 const ERR_FA: Record<string, string> = {
   not_enabled: "گفتگوی بله برای شما روشن نیست.", forbidden: "دسترسی ندارید.", not_found: "پیدا نشد.", bad_text: "متن پیام خالی است یا از ۴۰۹۶ نویسه بیشتر است.",
   bot_off: "ربات قطع است؛ تا وصل شدن دوباره پیامی فرستاده نمی‌شود.", no_send: "فعلاً از این ربات پیامی فرستاده نمی‌شود.", view_only: "فقط مشاهده است؛ پاسخ را کارشناس صاحب ربات می‌فرستد.",
@@ -66,7 +70,7 @@ type ChatRow = { id: number; bot_id: number; chat_id: string; bale_user_id: stri
   unread: number; last_at: string | null; last_preview: string | null; last_out: number; created_at: string };
 /** The chat, if this user may see it: "all" → any; "own" → only chats of the user's own bot. */
 function sharedBotAssignedTo(u: BbUser, c: { owner_id: number; customer_id?: number | null }): boolean {
-  if (Number(c.owner_id) !== BB_SHARED_BOT_USER_ID || !c.customer_id || u.salesperson_id == null) return false;
+  if ((Number(c.owner_id) !== BB_SHARED_BOT_USER_ID && !isPlatformOwner(c.owner_id)) || !c.customer_id || u.salesperson_id == null) return false; // t1154: platform bots are shared like «نفیس وام»
   const cust = queryRow<{ salesperson_id: number | null }>("SELECT salesperson_id FROM customers WHERE id=?", [c.customer_id]);
   return !!cust && Number(cust.salesperson_id) === Number(u.salesperson_id);
 }
@@ -88,7 +92,7 @@ function bbEntries(u: BbUser, ex: number) {
     const allowed = [u.id, ...extra];
     if (ex && allowed.includes(ex)) { w.push("b.user_id=?"); p.push(ex); }
     else if (u.salesperson_id != null) {
-      w.push(`(b.user_id IN (${allowed.map(() => "?").join(",")}) OR (b.user_id=? AND c.customer_id IS NOT NULL AND EXISTS (SELECT 1 FROM customers cu WHERE cu.id=c.customer_id AND cu.salesperson_id=?)))`);
+      w.push(`(b.user_id IN (${allowed.map(() => "?").join(",")}) OR (${sbOn() ? "(b.user_id=? OR b.user_id<0)" : "b.user_id=?"} AND c.customer_id IS NOT NULL AND EXISTS (SELECT 1 FROM customers cu WHERE cu.id=c.customer_id AND cu.salesperson_id=?)))`);
       p.push(...allowed, BB_SHARED_BOT_USER_ID, u.salesperson_id);
     } else { w.push(`b.user_id IN (${allowed.map(() => "?").join(",")})`); p.push(...allowed); }
   } else if (ex) { w.push("b.user_id=?"); p.push(ex); }
@@ -249,12 +253,13 @@ function chatView(c: ChatRow & { owner_id: number }, u: BbUser, tagMap?: Consult
   const cust = full ? bcCustomerForViewer(u, full, pf ? pf.bcOn : bcFlagOn()) : null;
   const lastOutAuthor = c.last_out ? (pf ? (pf.lastOutAuthor.get(c.id) ?? null) : queryRow<{ a: number | null }>("SELECT author_user_id a FROM bale_bot_messages WHERE chat_row=? AND dir='out' ORDER BY id DESC LIMIT 1", [c.id])?.a ?? null) : null;
   const feature = pf ? pf.bcOn : bcFlagOn();
-  const shared = isSharedCustomerBot({ user_id: c.owner_id });
+  const platform = platformOfOwner(c.owner_id); const onPlatform = platform !== "bale"; // t1154
+  const shared = isSharedCustomerBot({ user_id: c.owner_id }) || onPlatform;
   const canAct = feature && (bcCanAct(u, c.owner_id) || sharedBotAssignedTo(u, c));
   const assignedName = shared ? (full?.expert ?? null) : null;
   const waitingAssignment = !!(shared && c.customer_id && !assignedName);
   const listTag = shared
-    ? (waitingAssignment ? "در انتظار تعیین کارشناس" : (c.lead_from_bale && assignedName ? `${assignedName} تعیین شد` : "ربات نفیس وام"))
+    ? (waitingAssignment ? "در انتظار تعیین کارشناس" : onPlatform ? null : (c.lead_from_bale && assignedName ? `${assignedName} تعیین شد` : "ربات نفیس وام"))
     : null;
   const typedPhone = feature && c.pending_typed_phone && canAct ? c.pending_typed_phone : null;
   const typedMatch = typedPhone ? bcTypedMatch(typedPhone, owner?.salesperson_id ?? null) : null;
@@ -264,10 +269,12 @@ function chatView(c: ChatRow & { owner_id: number }, u: BbUser, tagMap?: Consult
   return { id: c.id, name: title, firstName: c.first_name, lastName: c.last_name, username: c.username, bio: c.bio, unread: c.unread, lastAt: c.last_at, lastPreview, lastOut: !!c.last_out,
     customer: cust, linkMethod: c.link_method, otherExpert: !!full && owner?.salesperson_id !== full.salespersonId, notices: pf ? (pf.notices.get(c.id) ?? []) : noticesFor(u, c.id),
     lastByManager: !!lastOutAuthor && lastOutAuthor !== c.owner_id, verifiedPhone: (cust && cust.restricted && !cust.phone) ? null : c.verified_phone, phoneVerified: c.customer_id == null ? null : c.link_method === 'contact' || c.link_method === 'contact_other' ? true : c.lead_phone_verified == null ? null : !!c.lead_phone_verified, contactAskedAt: c.contact_asked_at, matchNote: c.match_note,
-    expert: { id: shared ? 0 : c.owner_id, name: shared ? assignedName : nameOf(owner) }, bot: { username: bot.bot_username, status: bot.status, shared, displayName: shared ? (bot.bot_name || "ربات نفیس وام") : bot.bot_name }, canWrite: bbCanSendAs(u, c) && botLive(bot) && botSends(bot), sendBlocked: !bbCanSendAs(u, c) ? "view_only" : !botSends(bot) ? "no_send" : !botLive(bot) ? "bot_off" : null,
+    expert: { id: shared ? 0 : c.owner_id, name: shared ? assignedName : nameOf(owner) }, bot: { username: bot.bot_username, status: bot.status, shared, displayName: onPlatform ? sbBotLabel(c.owner_id) : shared ? (bot.bot_name || "ربات نفیس وام") : bot.bot_name },
+    ...(sbOn() ? { platform, source: onPlatform ? sbBotLabel(c.owner_id) : "ربات بله" } : {}),
+    canWrite: onPlatform ? bbCanSendAs(u, c) && sbChatWritable(c.bot_id) : bbCanSendAs(u, c) && botLive(bot) && botSends(bot), sendBlocked: !bbCanSendAs(u, c) ? "view_only" : onPlatform ? (sbChatWritable(c.bot_id) ? null : "bot_off") : !botSends(bot) ? "no_send" : !botLive(bot) ? "bot_off" : null,
     mine: c.owner_id === u.id || sharedBotAssignedTo(u, c),
     sharedCustomerBot: shared,
-    sourceChip: shared ? "ربات نفیس وام" : null,
+    sourceChip: shared && !(sbOn() && onPlatform) ? "ربات نفیس وام" : null, // t1154: platform chats carry their own source chip
     waitingAssignment,
     assignedExpertName: assignedName,
     routedExisting: !!(shared && c.customer_id && !c.lead_from_bale),
@@ -329,7 +336,7 @@ export function createBaleBotRouter(): IRouter {
       const v = bbView(u)!;
       const extra = bvaOwnerUserIds(u);
       const unread = bbUnreadEntries(u); // t1068: same source as the list counter (entries, marks included)
-      return { enabled: true, view: v, canManage: bbCanManage(u), name: nameOf(u), bot: botView(botOfUser(u.id)), unread, limits: BB_LIMITS, contactFeature: bcFlagOn(), customerBot: customerBotFlagsPayload(), signReminder: srFlagOn(), ...(bwsOn() ? { workspace: true } : {}), ...(bdtOn() ? { docTagging: true } : {}), ...(qrOn() ? { quickReplies: true } : {}), ...(baleChatEmojiOn() ? { chatEmoji: true } : {}), ...(extra.length ? { viewAs: extra } : {}) };
+      return { enabled: true, view: v, canManage: bbCanManage(u), name: nameOf(u), bot: botView(botOfUser(u.id)), unread, limits: BB_LIMITS, contactFeature: bcFlagOn(), customerBot: customerBotFlagsPayload(), signReminder: srFlagOn(), ...(bwsOn() ? { workspace: true } : {}), ...(bdtOn() ? { docTagging: true } : {}), ...(qrOn() ? { quickReplies: true } : {}), ...(baleChatEmojiOn() ? { chatEmoji: true } : {}), ...(extra.length ? { viewAs: extra } : {}), ...(sbOn() ? { social: { title: "ربات شبکه‌های اجتماعی", platforms: sbPlatformsView(u as any).filter(p => p.inbox).map(p => ({ key: p.key, label: p.label, botLabel: p.botLabel, connected: p.connected })) } } : {}) };
     }));
   });
 
@@ -350,6 +357,11 @@ export function createBaleBotRouter(): IRouter {
     }
     const counts = { all: all.length, unread: all.filter(c => c.unread > 0).length, unlinked: pending.length, pending: pending.length, typedPending: all.filter(c => !gOf.get(c.id)!.linked && gOf.get(c.id)!.rows.some(r => r.pending_typed_phone)).length };
     let list = f === "unread" ? all.filter(c => c.unread > 0) : (f === "unlinked" || f === "pending") ? pending : all;
+    // t1154 (flag.social_bots_v1): ?platform=bale|telegram|rubika narrows the list; counts.platforms feeds the chips. OFF → ignored.
+    const sbList = sbOn();
+    const platformCounts = sbList ? all.reduce<Record<string, number>>((a, c) => { const k = platformOfOwner(c.owner_id); a[k] = (a[k] ?? 0) + 1; return a; }, {}) : null;
+    const pfQ = String(req.query.platform ?? "");
+    if (sbList && platformInfo(pfQ)) list = list.filter(c => platformOfOwner(c.owner_id) === pfQ);
     if (tagMap && tagFilter) { const tf = tagFilter; list = list.filter(c => chatMatchesTagFilter(c.customer_id != null ? tagMap!.get(Number(c.customer_id)) : undefined, tf)); }
     // t1105: the search is normalised (ي/ی, ك/ک, digits, ZWNJ) and evaluated ONCE over every entry; the status / tag filters then intersect with it.
     // `counts.search` tells the list how many entries the same search finds under each status filter, so an empty list can say
@@ -376,10 +388,11 @@ export function createBaleBotRouter(): IRouter {
       searchCounts = { all: found.size, unread: all.filter(c => found.has(c.id) && c.unread > 0).length, pending: pending.filter(c => found.has(c.id)).length };
       list = list.filter(c => found.has(c.id));
     }
-    const countsOut = () => ({ ...counts, ...(searchCounts ? { search: searchCounts } : {}) });
+    const countsOut = () => ({ ...counts, ...(searchCounts ? { search: searchCounts } : {}), ...(platformCounts ? { platforms: platformCounts } : {}) });
     const labelMemo = new Map<number, string>();
     const labelOf = (r: ChatRow & { owner_id: number }) => {
       let l = labelMemo.get(r.bot_id);
+      if (l == null && isPlatformOwner(r.owner_id)) { l = sbBotLabel(r.owner_id); labelMemo.set(r.bot_id, l); }
       if (l == null) { const shared = isSharedCustomerBot({ user_id: r.owner_id }); l = bbBotLabel(shared, shared ? null : nameOf(bbUser(r.owner_id)), botById(r.bot_id)?.bot_name); labelMemo.set(r.bot_id, l); }
       return l;
     };
@@ -477,6 +490,7 @@ export function createBaleBotRouter(): IRouter {
     const c = chatFor(u, id); if (!c) { fail(res, 404, "not_found"); return null; }
     if (!bbCanSendAs(u, c)) { fail(res, 403, "view_only"); return null; }
     const bot = botById(c.bot_id)!;
+    if (isPlatformOwner(c.owner_id)) { if (!sbChatWritable(c.bot_id)) { fail(res, 409, "bot_off"); return null; } return c; } // t1154: reply leaves on the same platform
     if (sharedRouteAvailable()) return c; // t1004: expert-initiated sends leave from the shared bot, so the expert's own bot state does not block them
     if (!botSends(bot)) { fail(res, 409, "no_send"); return null; }
     if (!botLive(bot)) { fail(res, 409, "bot_off"); return null; }
@@ -915,7 +929,7 @@ export function createBaleBotRouter(): IRouter {
     const u = U(res); const c = chatFor(u, num(req.params.id)); if (!c) return fail(res, 404, "not_found");
     const st = bdtState(u, c, res);
     res.json({ enabled: true, linked: !!st.cid, customerId: st.cid, canTag: st.canTag, canView: st.canView,
-      slots: st.cid && st.canView ? bdtSlots(st.cid) : [], tags: bdtChatTags(c.id), accepts: st.canTag ? bdtAccepts(c.id) : {} });
+      slots: st.cid && st.canView ? bdtSlots(st.cid) : [], tags: bdtChatTags(c.id), accepts: st.canTag ? bdtAccepts(c.id) : {}, otherDocs: st.cid && st.canView ? listOtherDocs(st.cid) : [], otherKey: OTHER_DOC_KEY });
   });
   r.post("/bale-bot/messages/:id/doc-tag", express.json({ limit: "2kb" }), (req, res) => {
     if (!bdtGate(res)) return;
@@ -935,10 +949,10 @@ export function createBaleBotRouter(): IRouter {
       }
       if (bdtTagOwnerMismatch(m.id, st.cid)) return fail(res, 409, "tagged_for_other");
     }
-    const out = bdtTag({ actorId: u.id, chatRow: c.id, customerId: st.cid, message: m, type: String(req.body?.type ?? ""), replace: req.body?.replace === true, filesRoot: filesDir() });
+    const out = bdtTag({ actorId: u.id, chatRow: c.id, customerId: st.cid, message: m, type: String(req.body?.type ?? ""), replace: req.body?.replace === true, filesRoot: filesDir() , title: req.body?.title });
     if (!out.ok) return fail(res, out.status, out.error, out.extra ?? {});
     bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.tag", outcome: "ok", detail: { type: String(req.body?.type), replaced: out.value.replaced } });
-    res.json({ ok: true, ...out.value, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id) });
+    res.json({ ok: true, ...out.value, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id), otherDocs: st.cid && st.canView ? listOtherDocs(st.cid) : [] });
   });
   // t1171u: customers this expert may file documents for (name / mobile / national-code tail / id), never the chat's own customer
   r.get("/bale-bot/chats/:id/doc-tags/targets", (req, res) => {
@@ -974,7 +988,7 @@ export function createBaleBotRouter(): IRouter {
     if (!reason) return fail(res, 400, "return_reason_required"); // Armita r2: reason is required
     returnCustomerDoc(st.cid, key, reason, u.id, null);
     bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.return", outcome: "ok", detail: { type: key } });
-    res.json({ ok: true, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id) });
+    res.json({ ok: true, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id), otherDocs: st.cid && st.canView ? listOtherDocs(st.cid) : [] });
   });
   r.post("/bale-bot/doc-tags/:id/untag", (req, res) => {
     if (!bdtGate(res)) return;
@@ -989,7 +1003,7 @@ export function createBaleBotRouter(): IRouter {
     const out = bdtUntag({ actorId: u.id, tagId: num(req.params.id) });
     if (!out.ok) return fail(res, out.status, out.error);
     bbLog({ userId: u.id, botId: c.bot_id, chatRow: c.id, customerId: st.cid, action: "doc.untag", outcome: "ok" });
-    res.json({ ok: true, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id) });
+    res.json({ ok: true, slots: bdtSlots(st.cid), tags: bdtChatTags(c.id), accepts: bdtAccepts(c.id), otherDocs: st.cid && st.canView ? listOtherDocs(st.cid) : [] });
   });
   // Last line of defence: no error from this router may carry a token.
   r.use("/bale-bot", (err: any, _req: Request, res: Response, _next: NextFunction) => { bbLog({ action: "route.error", outcome: redact(err?.type ?? err?.message ?? "error").slice(0, 60) }); fail(res, err?.status === 413 ? 413 : 500, err?.status === 413 ? "file_too_big" : "unknown"); });
