@@ -16,7 +16,7 @@ import { I, Ava, Nm, Cid, Ph, Uname, Unverified, useToast, Steps, Modal, copyTex
 import { handleBaleComposerEnter } from './composer-enter';
 // t1049 «ثبت به‌عنوان مدرک» (flag.bale_doc_tagging_v1, OFF → me.docTagging absent → no request, nothing renders)
 import { DocPanel, DocPanelSheet, DocStrip, DocTagSheet, DocTagUnder, jumpToMessage, useDocTags } from './DocTagging';
-import { bbChatAfterCursor, hasBbChatPending, mergeBbChatAfter } from './merge-bb-chat-after';
+import { bbChatAfterCursor, hasBbChatPending, mergeBbChatAfter, mergeBbChatChanged, replaceBbChatMessage } from './merge-bb-chat-after';
 import { markBbChatReadLocal, markBbChatUnreadLocal, syncMeUnreadFromList } from './mark-bb-chat-read';
 import { inboxPath, mergeStickyChats, readInboxPrefs, stickyBag, writeInboxPrefs, type InboxFilter, type InboxPrefs } from './inbox-prefs';
 import { BaleTagFilter, BaleTagSummary, BaleChatTags, TagChips, tagQuery, type TagFilterState } from '@/features/consult-tags';
@@ -133,16 +133,18 @@ function Inbox({ me }: { me: BbMe }) {
     let on = true;
     let t: ReturnType<typeof setTimeout> | undefined;
     let inFlight = false;
-    type Page = { chat: BbChat; messages: BbMessage[]; hasMore?: boolean };
+    type Page = { chat: BbChat; messages: BbMessage[]; hasMore?: boolean; now?: string; changed?: BbMessage[] };
+    let since: string | null = qc.getQueryData<Page>(['bb-chat', sel])?.now ?? null; // t1167: server `now` of the previous answer → poll also returns older rows edited / deleted since
     const poll = () => {
       if (!on || inFlight) return;
       const cur = qc.getQueryData<Page>(['bb-chat', sel]);
       const after = bbChatAfterCursor(cur?.messages ?? []);
       if (after == null) return;
       inFlight = true;
-      void bbFetch<Page>(`/bale-bot/chats/${sel}?merged=1&after=${after}`).then((d) => {
+      void bbFetch<Page>(`/bale-bot/chats/${sel}?merged=1&after=${after}${since ? `&since=${encodeURIComponent(since)}` : ''}`).then((d) => {
         if (!on) return;
-        qc.setQueryData(['bb-chat', sel], (old: Page | undefined) => mergeBbChatAfter(old, d));
+        qc.setQueryData(['bb-chat', sel], (old: Page | undefined) => mergeBbChatChanged(mergeBbChatAfter(old, d), d.changed));
+        if (d.now) since = d.now;
       }).catch(() => undefined).finally(() => {
         inFlight = false;
         if (!on) return;
@@ -694,7 +696,13 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
     if (!edit) { setText(''); setFile(null); clear(); }
     try {
       if (!edit) markBbChatReadLocal(qc, chat.id);
-      if (edit) { await bbFetch(`/bale-bot/messages/${edit.id}/edit`, { body: { text: sentText } }); toast('پیام ویرایش شد'); setText((cur) => (cur === sentText ? '' : cur)); keepOnEditEnd.current = true; clear(); }
+      if (edit) {
+        const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/messages/${edit.id}/edit`, { body: { text: sentText } });
+        // t1167: show the edited text at once. The thread poll only asks for ids after the last one, so without this the old
+        // text stayed on screen until a page reload.
+        qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) =>
+          replaceBbChatMessage(old, r?.message ?? { ...edit, text: sentText, editedAt: new Date().toISOString() }));
+        toast('پیام ویرایش شد'); setText((cur) => (cur === sentText ? '' : cur)); keepOnEditEnd.current = true; clear(); }
       else if (sentFile) {
         const r = await bbFetch<{ message: BbMessage }>(`/bale-bot/chats/${chat.id}/files`, { raw: sentFile!.f, headers: { 'Content-Type': sentFile!.f.type || 'application/octet-stream', 'x-kind': sentFile!.kind, 'x-file-name': encodeURIComponent(sentFile!.f.name), 'x-caption': encodeURIComponent(sentText) } });
         if (r?.message) qc.setQueryData(['bb-chat', chat.id], (old: { chat: BbChat; messages: BbMessage[]; hasMore?: boolean } | undefined) => old ? { ...old, messages: [...old.messages, r.message] } : old);
