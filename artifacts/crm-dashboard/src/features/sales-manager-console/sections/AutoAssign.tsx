@@ -158,6 +158,7 @@ function RuleWizard({ s, init, busy, onClose, onSave }: { s: AaState; init: Draf
         <div className={c('aa-prog')} role="progressbar" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1} aria-label={`مرحله‌ی ${fa(step + 1)} از ${fa(STEPS.length)}`}>
           {STEPS.map((t, i) => <span key={t} className={c('aa-ps', i === step && 'on', i < step && 'done')}><span className={c('aa-pn')}>{fa(i + 1)}</span><span className={c('aa-pt')}>{t}</span></span>)}
         </div>
+        <div className={c('aa-cur')} aria-live="polite" data-testid="aa-cur-step">{STEPS[step]}</div>
         <div className={c('aa-body')}>
           {step === 0 ? <>
             <label className={c('aa-fld')}><span>اسم قانون</span>

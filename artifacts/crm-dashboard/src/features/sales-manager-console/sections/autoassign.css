@@ -30,6 +30,7 @@
 .smc-root .smc-aa-ps.smc-on .smc-aa-pn{background:var(--brand);border-color:var(--brand);color:#fff}
 .smc-root .smc-aa-ps.smc-done .smc-aa-pn{background:var(--brand-50);border-color:var(--brand);color:var(--brand-700)}
 .smc-root .smc-aa-ps.smc-on{color:var(--ink)}
+.smc-root .smc-aa-cur{display:none;text-align:center;font-size:15px;font-weight:800;color:var(--ink);margin-top:-2px}
 .smc-root .smc-aa-stepline{font-size:14px;color:var(--muted)}
 .smc-root .smc-aa-stepline b{color:var(--ink)}
 .smc-root .smc-aa-body{display:flex;flex-direction:column;gap:8px;min-height:180px}
@@ -47,6 +48,7 @@
   .smc-root .smc-aa-rule{flex-wrap:wrap}
   .smc-root .smc-aa-ract{width:100%;justify-content:flex-start}
   .smc-root .smc-aa-pt{display:none}
+  .smc-root .smc-aa-cur{display:block}
   .smc-root .smc-aa-review span{width:84px}
   .smc-root .smc-dlg.smc-aa-wiz{padding:16px;border-radius:20px}
 }
