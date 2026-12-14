@@ -37,7 +37,7 @@ export const Switch = ({ on, label, onChange, disabled, testId }: { on: boolean;
   <button type="button" role="switch" aria-checked={on} className={`sh-sw${on ? ' on' : ''}`} disabled={disabled} onClick={() => onChange?.(!on)} data-testid={testId}><i />{label}</button>;
 export const CheckBox = ({ on, label, onChange, testId }: { on: boolean; label: string; onChange?: (v: boolean) => void; testId?: string }) =>
   <button type="button" role="checkbox" aria-checked={on} className={`sh-cb${on ? ' on' : ''}`} onClick={() => onChange?.(!on)} data-testid={testId}><i><Check aria-hidden="true" /></i>{label}</button>;
-export const Radio = ({ on, title, sub, right, onClick, disabled, testId }: { on: boolean; title: string; sub?: string; right?: ReactNode; onClick?: () => void; disabled?: boolean; testId?: string }) =>
+export const Radio = ({ on, title, sub, right, onClick, disabled, testId }: { on: boolean; title: string; sub?: ReactNode; right?: ReactNode; onClick?: () => void; disabled?: boolean; testId?: string }) =>
   <button type="button" role="radio" aria-checked={on} className={`sh-rd${on ? ' on' : ''}`} onClick={onClick} disabled={disabled} data-testid={testId}><i /><span className="rb"><b>{title}</b>{sub ? <span>{sub}</span> : null}</span>{right}</button>;
 
 export function Wizard({ title, head, steps, cur, children, foot, onClose, short, testId }: { title: string; head?: ReactNode; steps?: string[]; cur?: number; children: ReactNode; foot: ReactNode; onClose: () => void; short?: boolean; testId?: string }) {
