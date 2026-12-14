@@ -181,3 +181,17 @@
 }
 
 .bbt .bfh-num,.bbt.bw-fh .bfh-num{font-family:Estedad,sans-serif;font-variant-numeric:normal;unicode-bidi:isolate;direction:rtl}
+
+/* t1105 r2 (Armita): on desktop the glass shell has no bottom dock (the navigation is the side panel), but the columns still kept the dock clearance
+   (--bws-dock-clear ≈ 102px) as margin-bottom, leaving an empty band under the list column and the «یک گفتگو را انتخاب کنید» panel.
+   In the glass shell on ≥1024px the columns fill the row (the row already ends at the bottom of the viewport). Phones (bottom tab bar) and the old dock shell are unchanged. */
+@media (min-width:1024px){
+  .app-shell.glass-ui .bbt.bw-on.bw-fh .bx{align-items:stretch}
+  .app-shell.glass-ui .app-main .bbt.bw-on.bw-fh .pg.bbpg .bx>.pane,
+  .app-shell.glass-ui .bbt.bw-on.bw-fh .bx>.pane,
+  .app-shell.glass-ui .bbt.bw-on.bw-fh .bx>.pane.ch,
+  .app-shell.glass-ui .bbt.bw-on.bw-fh .bx>.bws-ctx.pane,
+  .app-shell.glass-ui .bbt.bw-on.bw-fh .bx>.lst.pane{margin-bottom:0;height:100%}
+}
+/* t1105 r2 (Armita): the repeated «گفتگوهای بله» above the list column is gone; when the row has nothing left (no «ربات‌ها» / «لینک ربات من»), it takes no space. */
+.bbt.bw-fh .lst .lh .r1:empty{display:none}
