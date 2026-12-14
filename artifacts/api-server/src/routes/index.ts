@@ -102,6 +102,7 @@ import customerPhonesRouter from "./customer-phones";
 import socialHubRouter from "./social-hub";
 import { ensureCustomerPhonesSchema } from "../lib/customer-phones";
 import salesManagerConsoleRouter, { smcEnforceGuard, smcValidityRouter } from "./sales-manager-console";
+import autoAssignRouter from "./auto-assign";
 
 const router: IRouter = Router();
 startDatabaseBackupScheduler();
@@ -202,6 +203,7 @@ router.use(instagramRouter);
 router.use(createSiteNotificationRouter());
 router.use(siteAnalyticsRouter); // t1042 «آمار بازدید سایت» (flag.site_analytics_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴)
 router.use(linkPageRouter); // links v1.0 (flag.links_page, OFF → falls through)
+router.use(autoAssignRouter); // t1172 «ارسال خودکار مشتری» (flag.auto_assign_rules_v1, absent/OFF → falls through = 404; ON: admin only)
 router.use(salesManagerConsoleRouter); // «مدیریت تیم فروش» v1.1 (flag.sales_manager_console_v1, OFF → falls through = 404; ON: sales manager + admin only)
 router.use(smcValidityRouter);
 router.use(salesTeamsRouter); // multi-team v1 (flag.multi_team_v1, OFF → falls through)
