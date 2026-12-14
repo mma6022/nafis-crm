@@ -1,0 +1,34 @@
+/* t1171u «ثبت مدرک برای دیگران» — tabs, 2-step progress, customer picker (uses the nf tokens, so light and dark follow the theme) */
+.bbt .bdo-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:0 0 14px;border-radius:14px;background:var(--nf-surface-2);border:1px solid var(--nf-line)}
+.bbt .bdo-tab{min-height:44px;padding:4px 8px;border-radius:11px;font-size:14px;font-weight:700;line-height:1.4;color:var(--nf-ink-muted);background:transparent;border:0;cursor:pointer;text-align:center}
+.bbt .bdo-tab:hover{color:var(--nf-ink)}
+.bbt .bdo-tab.on{background:var(--nf-surface);color:var(--nf-ink);box-shadow:0 1px 3px rgba(16,24,40,.14),inset 0 0 0 1.5px var(--nf-brand-600)}
+.bbt .bdo-tab:focus-visible{outline:none;box-shadow:var(--nf-ring)}
+.bbt .bdo-tab:disabled{opacity:.55;cursor:not-allowed}
+.bbt .bdo-srch{max-width:none;width:100%}
+.bbt .bdo-res{margin-top:12px}
+.bbt .bdo-row .nm{display:flex;flex-direction:column;gap:2px;min-width:0;text-align:start}
+.bbt .bdo-row .nm b{font-size:15px;color:var(--nf-ink)}
+.bbt .bdo-row .nm small{font-size:13px;font-weight:500;color:var(--nf-ink-muted)}
+.bbt .bdo-row .nm small .num{unicode-bidi:isolate;letter-spacing:.02em}
+.bbt .bdo-steps{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:0;list-style:none;font-size:13px;font-weight:700;color:var(--nf-ink-muted)}
+.bbt .bdo-steps li{display:flex;align-items:center;gap:8px}
+.bbt .bdo-steps li+li::before{content:"";width:36px;height:2px;border-radius:2px;background:var(--nf-line-strong);margin-inline-end:2px}
+.bbt .bdo-steps li.done+li::before,.bbt .bdo-steps li.on::before{background:var(--nf-brand-600)}
+.bbt .bdo-steps .n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--nf-surface-2);border:1.5px solid var(--nf-line-strong);color:var(--nf-ink-muted);font-size:13px}
+.bbt .bdo-steps .n .i{width:14px;height:14px;stroke-width:3}
+.bbt .bdo-steps li.on{color:var(--nf-ink)}
+.bbt .bdo-steps li.on .n{background:var(--nf-brand-600);border-color:var(--nf-brand-600);color:#fff}
+.bbt .bdo-steps li.done .n{background:var(--nf-success-50);border-color:var(--nf-success);color:var(--nf-success)}
+.bbt .bdo-row .chip{flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bbt .bdo-none{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:14px;padding:18px 14px;border-radius:14px;border:1.5px dashed var(--nf-line-strong);text-align:center;color:var(--nf-ink-muted);font-size:14px;line-height:1.7}
+.bbt .bdo-none b{color:var(--nf-ink);font-size:15px}
+.bbt .bdo-none .i{width:22px;height:22px}
+.bbt .bdo-picked{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 12px;border-radius:14px;background:var(--nf-gold-50);border:1px solid var(--nf-line)}
+.bbt .bdo-picked .ic{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:var(--nf-gold-400);color:var(--nf-ink);flex:none}
+.bbt .bdo-picked .ic .i{width:18px;height:18px}
+.bbt .bdo-picked .tx{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.5}
+.bbt .bdo-picked small{font-size:13px;color:var(--nf-ink-muted)}
+.bbt .bdo-picked b{font-size:15px;color:var(--nf-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bbt .bdt-chip em.for{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:480px){.bbt .bdo-tab{font-size:13px}.bbt .bdo-row .chip{display:none}}

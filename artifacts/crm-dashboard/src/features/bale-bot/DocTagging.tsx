@@ -7,10 +7,11 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { bbFetch, BbError, bbUrl, fa, type BbChat, type BbMessage } from './api';
 import { I } from './ui';
+import { BdoPicked, BdoSteps, BdoTabs, BdoTargetPicker, type BdtPicked } from './DocForOther';
 
 export type BdtState = 'missing' | 'pending' | 'approved' | 'needs_fix' | 'stale';
 export type BdtSlot = { type: string; label: string; kind: string; allowedExts: string[]; identity: boolean; state: BdtState; documentId: number | null; at: string | null; fromBale: { tagId: number; messageId: number; chatRow: number } | null; replaceable: boolean; returned?: { reason: string | null; at: string } | null };
-export type BdtTag = { tagId: number; type: string; label: string; current: boolean; approved: boolean; canUntag: boolean };
+export type BdtTag = { tagId: number; type: string; label: string; current: boolean; approved: boolean; canUntag: boolean; /** t1171u: set when the document was filed for ANOTHER customer (name null when the viewer has no access to that customer) */ forCustomer?: { id: number; name: string | null } | null };
 export type BdtData = { enabled: true; linked: boolean; customerId: number | null; canTag: boolean; canView: boolean; slots: BdtSlot[]; tags: Record<string, BdtTag>; accepts: Record<string, string[]> };
 
 export function useDocTags(chatId: number | null, on: boolean) {
@@ -24,7 +25,7 @@ export function isTaggableMessage(m: BbMessage): boolean {
   return m.dir === 'in' && !m.deleted && !!m.file && m.file.state === 'stored' && !!m.file.url && (m.kind === 'photo' || m.kind === 'document');
 }
 /** Catalog types this message may become (server decides from the input kinds); the type it already carries stays listed. */
-const offered = (dt: BdtData, m: BbMessage) => { const a = new Set(dt.accepts?.[String(m.id)] ?? []); const t = dt.tags[String(m.id)]; if (t) a.add(t.type); return dt.slots.filter((s) => a.has(s.type)); };
+const offered = (dt: BdtData, m: BbMessage, slots: BdtSlot[] = dt.slots) => { const a = new Set(dt.accepts?.[String(m.id)] ?? []); const t = dt.tags[String(m.id)]; if (t) a.add(t.type); return slots.filter((s) => a.has(s.type)); };
 
 const STATE_FA: Record<BdtState, { t: string; c: string }> = {
   missing: { t: 'هنوز ثبت نشده', c: 'mut' },
@@ -40,7 +41,7 @@ export function DocTagUnder({ m, dt, onOpen }: { m: BbMessage; dt: BdtData | nul
   const tag = dt.tags[String(m.id)];
   if (tag) return <div className="bdt-under" data-testid={`bdt-under-${m.id}`}>
     <span className={`bdt-chip${tag.current ? '' : ' old'}`} data-testid="bdt-chip" title={tag.current ? undefined : 'فایل دیگری جای این مدرک ثبت شده است'}>
-      <I n="check" />{tag.label}{tag.approved ? <em>تأیید شده</em> : !tag.current ? <em>جایگزین شده</em> : null}</span>
+      <I n="check" />{tag.label}{tag.forCustomer ? <em className="for" title="این مدرک برای مشتری دیگری ثبت شده است">برای {tag.forCustomer.name ?? 'مشتری دیگر'}</em> : null}{tag.approved ? <em>تأیید شده</em> : !tag.current ? <em>جایگزین شده</em> : null}</span>
     {dt.canTag && !tag.approved ? <button type="button" className="bdt-lk" onClick={() => onOpen(m)} data-testid="bdt-change">تغییر</button> : null}
   </div>;
   if (!dt.canTag || !offered(dt, m).length) return null;
@@ -52,21 +53,34 @@ export function DocTagSheet({ m, chat, dt, onClose, toast }: { m: BbMessage; cha
   const qc = useQueryClient();
   const tag = dt.tags[String(m.id)];
   const [pick, setPick] = useState<string | null>(tag?.type ?? null);
+  // t1171u «ثبت مدرک برای دیگران»: tab 1 = this customer (default), tab 2 = another existing customer (pick the customer, then the type)
+  const tagFor = tag?.forCustomer ?? null;
+  const [tab, setTab] = useState<'self' | 'other'>(tagFor ? 'other' : 'self');
+  const [target, setTarget] = useState<BdtPicked | null>(tagFor ? { id: tagFor.id, name: tagFor.name ?? 'مشتری دیگر' } : null);
+  const other = tab === 'other';
+  const tq = useQuery<{ customer: { id: number; name: string }; slots: BdtSlot[] }>({ queryKey: ['bb-doc-tags-for', chat.id, target?.id], enabled: other && !!target, retry: false, staleTime: 5_000,
+    queryFn: () => bbFetch('/bale-bot/chats/' + chat.id + '/doc-tags/for/' + target!.id) });
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   const url = m.file?.url ? bbUrl(m.file.url.replace(/^\/api/, '')) : null;
-  const opts = offered(dt, m);
-  const slot = dt.slots.find((s) => s.type === pick) ?? null;
-  const same = !!tag && tag.type === pick && tag.current;
+  const slotsNow = other ? (tq.data?.slots ?? []) : dt.slots;
+  const opts = offered(dt, m, slotsNow);
+  const slot = slotsNow.find((s) => s.type === pick) ?? null;
+  // a message is filed for ONE customer; to file it for someone else its tag must be removed first (the server refuses otherwise)
+  const tagHere = !!tag && (other ? !!tagFor && tagFor.id === target?.id : !tagFor);
+  const tagElsewhere = !!tag && !tagHere;
+  const same = tagHere && tag!.type === pick && tag!.current;
+  const showOpts = !tagElsewhere && (!other || (!!target && tq.isSuccess));
+  const switchTab = (t: 'self' | 'other') => { setTab(t); setErrMsg(null); setPick(tag && (t === 'other' ? !!tagFor : !tagFor) ? tag.type : null); };
   const replacing = !!slot && !!slot.documentId && !same && !(slot.fromBale && slot.fromBale.messageId === m.id);
   const apply = (d: Partial<BdtData>) => qc.setQueryData(['bb-doc-tags', chat.id], (old: BdtData | null | undefined) => (old ? { ...old, ...d } : old));
   const save = async () => {
     if (!pick || busy) return; setBusy(true); setErrMsg(null);
     try {
-      const r = await bbFetch<{ slots: BdtSlot[]; tags: Record<string, BdtTag>; replaced: boolean }>(`/bale-bot/messages/${m.id}/doc-tag`, { body: { type: pick, replace: replacing } });
-      apply({ slots: r.slots, tags: r.tags }); void qc.invalidateQueries({ queryKey: ['bb-doc-tags', chat.id] });
-      toast(`${slot?.label ?? 'مدرک'} روی پرونده‌ی مشتری ثبت شد`); onClose();
+      const r = await bbFetch<{ slots: BdtSlot[]; tags: Record<string, BdtTag>; replaced: boolean }>(`/bale-bot/messages/${m.id}/doc-tag`, { body: { type: pick, replace: replacing, ...(other && target ? { forCustomerId: target.id } : {}) } });
+      apply({ slots: r.slots, tags: r.tags }); void qc.invalidateQueries({ queryKey: ['bb-doc-tags', chat.id] }); void qc.invalidateQueries({ queryKey: ['bb-doc-tags-for', chat.id] });
+      toast(other && target ? `${slot?.label ?? 'مدرک'} روی پرونده‌ی ${target.name} ثبت شد` : `${slot?.label ?? 'مدرک'} روی پرونده‌ی مشتری ثبت شد`); onClose();
     } catch (e) { setErrMsg(e instanceof BbError ? e.message : 'ثبت نشد. دوباره تلاش کنید.'); } finally { setBusy(false); }
   };
   const untag = async () => {
@@ -78,11 +92,20 @@ export function DocTagSheet({ m, chat, dt, onClose, toast }: { m: BbMessage; cha
   };
   return <div className="mx cfx bdt-mx" data-bbdnd="" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div className="md cf bdt-md" role="dialog" aria-modal="true" aria-labelledby="bdt-t" data-testid="bdt-sheet">
-      <div className="mh"><div className="t"><h2 id="bdt-t">این فایل کدام مدرک است؟</h2><p>روی پروفایل {chat.customer?.name ?? 'مشتری'} ذخیره می‌شود؛ در درخواست‌های تسهیلات بعدی دوباره خواسته نمی‌شود.</p></div>
+      <div className="mh"><div className="t"><h2 id="bdt-t">این فایل کدام مدرک است؟</h2>{other ? <p>روی پرونده‌ی {target?.name ?? 'مشتری دیگری که انتخاب می‌کنید'} ذخیره می‌شود. مالک مشتری و تأیید پرونده عوض نمی‌شود.</p> : <p>روی پروفایل {chat.customer?.name ?? 'مشتری'} ذخیره می‌شود؛ در درخواست‌های تسهیلات بعدی دوباره خواسته نمی‌شود.</p>}</div>
         <button className="ib" type="button" onClick={onClose} aria-label="بستن"><I n="x" /></button></div>
       <div className="mb">
+        <BdoTabs tab={tab} onTab={switchTab} disabled={busy} />
         <div className="bdt-pv">{url && m.kind === 'photo' ? <img src={url} alt="فایل مشتری" /> : <span className="bdt-pdf"><I n="doc" /><b>{m.file?.name ?? 'فایل'}</b></span>}</div>
-        {[{ h: 'مدارک هویتی', l: opts.filter((s) => s.identity) }, { h: 'سایر مدارک', l: opts.filter((s) => !s.identity) }].filter((g) => g.l.length).map((g) => <div key={g.h} className="bdt-grp">
+        {other ? <div id="bdo-panel" role="tabpanel" aria-labelledby="bdo-tab-other" className="bdo-wiz">
+          <BdoSteps step={target ? 2 : 1} />
+          {target ? <BdoPicked target={target} locked={tagHere || tagElsewhere || busy} onChange={() => { setTarget(null); setPick(null); setErrMsg(null); }} />
+            : <BdoTargetPicker chatId={chat.id} onPick={(t) => { setTarget(t); setPick(null); setErrMsg(null); }} />}
+          {target && tq.isLoading ? <p className="bdt-hint" role="status">در حال گرفتن مدارک این مشتری…</p> : null}
+          {target && tq.isError ? <p className="aerr" role="alert"><I n="alert" />به پرونده‌ی این مشتری دسترسی ندارید یا پیدا نشد.</p> : null}
+        </div> : null}
+        {tagElsewhere ? <p className="bdt-note" role="note" data-testid="bdo-elsewhere"><I n="alert" />{tagFor ? `این فایل قبلاً برای «${tagFor.name ?? 'مشتری دیگر'}» ثبت شده است. اگر باید برای کس دیگری باشد، اول «برداشتن برچسب» را بزنید.` : 'این فایل قبلاً برای خود مشتریِ این گفتگو ثبت شده است. اگر باید برای کس دیگری باشد، اول «برداشتن برچسب» را بزنید.'}</p> : null}
+        {showOpts ? [{ h: 'مدارک هویتی', l: opts.filter((s) => s.identity) }, { h: 'سایر مدارک', l: opts.filter((s) => !s.identity) }].filter((g) => g.l.length).map((g) => <div key={g.h} className="bdt-grp">
           <h4>{g.h}</h4>
           <ul className="bdt-opts" role="radiogroup" aria-label={g.h}>
           {g.l.map((s) => {
@@ -95,12 +118,12 @@ export function DocTagSheet({ m, chat, dt, onClose, toast }: { m: BbMessage; cha
               <span className="rd" aria-hidden="true" /><span className="nm">{s.label}</span>
               {st ? <span className={`chip ${st.c}`}>{locked ? <I n="lock" /> : null}{st.t}</span> : locked ? <span className="chip mut"><I n="lock" /></span> : null}</button></li>;
           })}
-          </ul></div>)}
+          </ul></div>) : null}
         {replacing ? <p className="bdt-note" role="note" data-testid="bdt-replace-note"><I n="alert" />برای «{slot!.label}» قبلاً فایلی ثبت شده است. با «ثبت مدرک» این فایل جای آن را می‌گیرد. فایل قبلی پاک نمی‌شود.</p> : null}
         {errMsg ? <p className="aerr" role="alert"><I n="alert" />{errMsg}</p> : null}
       </div>
       <div className="mf">
-        <button type="button" className="btn pri" disabled={!pick || busy || same} onClick={() => void save()} data-testid="bdt-save">{busy ? '…' : replacing ? 'جایگزین کن و ثبت مدرک' : 'ثبت مدرک'}</button>
+        <button type="button" className="btn pri" disabled={!pick || busy || same || tagElsewhere || (other && !target)} onClick={() => void save()} data-testid="bdt-save">{busy ? '…' : replacing ? 'جایگزین کن و ثبت مدرک' : 'ثبت مدرک'}</button>
         {tag && tag.canUntag ? <button type="button" className="btn gh" disabled={busy} onClick={() => void untag()} data-testid="bdt-untag"><I n="x" />برداشتن برچسب</button> : null}
         <button type="button" className="btn lk" onClick={onClose}>انصراف</button>
       </div>

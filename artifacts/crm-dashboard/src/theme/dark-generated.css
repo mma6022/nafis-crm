@@ -4754,6 +4754,26 @@ html[data-theme="dark"] .bbt .bdt-retform .bdt-retok{background:#0b1450;color:#f
 html[data-theme="dark"] .bbt .bdt-retform .bdt-retok:disabled{background:#2f3549;border-color:#434650}
 html[data-theme="dark"] .bbt .bdt-retform .bdt-retcancel{background:#1c2232;color:#aec4ff;border:1px solid #606b7b}
 html[data-theme="dark"] .bbt .bdt-retchip{background:#362220;color:#e97d6e}
+html[data-theme="dark"] .bbt .bdo-tabs{background:var(--nfd-nf-surface-2-bg);border:1px solid var(--nfd-nf-line-border)}
+html[data-theme="dark"] .bbt .bdo-tab{color:var(--nfd-nf-ink-muted-fg);background:transparent;border:0}
+html[data-theme="dark"] .bbt .bdo-tab:hover{color:var(--nfd-nf-ink-fg)}
+html[data-theme="dark"] .bbt .bdo-tab.on{background:var(--nfd-nf-surface-bg);color:var(--nfd-nf-ink-fg);box-shadow:0 1px 3px rgba(16,24,40,0.14),inset 0 0 0 1.5px var(--nfd-nf-brand-600-border)}
+html[data-theme="dark"] .bbt .bdo-tab:focus-visible{outline:none;box-shadow:var(--nfd-nf-ring-shadow)}
+html[data-theme="dark"] .bbt .bdo-row .nm b{color:var(--nfd-nf-ink-fg)}
+html[data-theme="dark"] .bbt .bdo-row .nm small{color:var(--nfd-nf-ink-muted-fg)}
+html[data-theme="dark"] .bbt .bdo-steps{color:var(--nfd-nf-ink-muted-fg)}
+html[data-theme="dark"] .bbt .bdo-steps li+li::before{background:var(--nfd-nf-line-strong-bg)}
+html[data-theme="dark"] .bbt .bdo-steps li.done+li::before,html[data-theme="dark"] .bbt .bdo-steps li.on::before{background:var(--nfd-nf-brand-600-bg)}
+html[data-theme="dark"] .bbt .bdo-steps .n{background:var(--nfd-nf-surface-2-bg);border:1.5px solid var(--nfd-nf-line-strong-border);color:var(--nfd-nf-ink-muted-fg)}
+html[data-theme="dark"] .bbt .bdo-steps li.on{color:var(--nfd-nf-ink-fg)}
+html[data-theme="dark"] .bbt .bdo-steps li.on .n{background:var(--nfd-nf-brand-600-bg);border-color:var(--nfd-nf-brand-600-border);color:#fff}
+html[data-theme="dark"] .bbt .bdo-steps li.done .n{background:var(--nfd-nf-success-50-bg);border-color:var(--nfd-nf-success-border);color:var(--nfd-nf-success-fg)}
+html[data-theme="dark"] .bbt .bdo-none{border:1.5px dashed var(--nfd-nf-line-strong-border);color:var(--nfd-nf-ink-muted-fg)}
+html[data-theme="dark"] .bbt .bdo-none b{color:var(--nfd-nf-ink-fg)}
+html[data-theme="dark"] .bbt .bdo-picked{background:var(--nfd-nf-gold-50-bg);border:1px solid var(--nfd-nf-line-border)}
+html[data-theme="dark"] .bbt .bdo-picked .ic{background:var(--nfd-nf-gold-400-bg);color:var(--nf-ink)}
+html[data-theme="dark"] .bbt .bdo-picked small{color:var(--nfd-nf-ink-muted-fg)}
+html[data-theme="dark"] .bbt .bdo-picked b{color:var(--nfd-nf-ink-fg)}
 /* features/bale-bot/bale-contact.css */
 html[data-theme="dark"] .bbt .smp{color:var(--nfd-nf-gold-700-fg);background:var(--nfd-nf-gold-50-bg);border:1px dashed var(--nfd-nf-gold-300-border)}
 html[data-theme="dark"] .bbt .cid{background:var(--nfd-nf-surface-2-bg);color:var(--nfd-nf-ink-muted-fg);border:0}
