@@ -170,6 +170,20 @@ try {
   r = await call(HASANI, "POST", "/bale-bot/doc-tags/" + tagOther.id + "/untag"); assert.equal(r.status, 403); assert.equal(tags(other).length, 1); ok("no untag of a tag on a customer outside the expert's scope");
   r = await call(HASANI, "GET", "/bale-bot/chats/" + chat + "/doc-tags"); assert.equal(r.body.tags[String(m4)].forCustomer.name, null, "name hidden when the viewer cannot access the target"); ok("other customer's name hidden from a viewer without access");
   assert.deepEqual([mother, son, son2, other].map(owner), owners0); ok("ownership still unchanged at the end");
+
+  // ---- t1166 «سایر» (only when that branch is merged): works in the «دیگران» tab too
+  if (fs.existsSync(path.resolve("src/lib/other-docs.ts"))) {
+    const od = await import("../src/lib/other-docs.ts");
+    const mO1 = msg({ kind: "photo", name: "o1.jpg", mime: "image/jpeg", buf: JPG() }), mO2 = msg({ kind: "photo", name: "o2.jpg", mime: "image/jpeg", buf: JPG() }), mO3 = msg({ kind: "photo", name: "o3.jpg", mime: "image/jpeg", buf: JPG() });
+    r = await call(HASANI, "POST", tagUrl(mO1), { type: od.OTHER_DOC_KEY, forCustomerId: son }); assert.equal(r.status, 400, "title required"); ok("«سایر» for another customer still needs a title");
+    r = await call(HASANI, "POST", tagUrl(mO1), { type: od.OTHER_DOC_KEY, title: "عکس چک", forCustomerId: son }); assert.equal(r.status, 200, JSON.stringify(r.body));
+    r = await call(HASANI, "POST", tagUrl(mO2), { type: od.OTHER_DOC_KEY, title: "عکس سفته", forCustomerId: son }); assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(od.listOtherDocs(son).map((x) => x.title).sort(), ["عکس سفته", "عکس چک"].sort()); assert.equal(od.listOtherDocs(mother).length, 0); ok("two «سایر» with different titles land on the TARGET only");
+    r = await call(HASANI, "GET", "/bale-bot/chats/" + chat + "/doc-tags"); assert.equal(r.body.tags[String(mO1)].label, "عکس چک"); assert.equal(r.body.tags[String(mO1)].forCustomer.id, son); ok("chat chip shows the custom title + the target");
+    r = await call(HASANI, "POST", tagUrl(mO1), { type: od.OTHER_DOC_KEY, title: "عکس چک", forCustomerId: other }); assert.equal(r.status, 404); r = await call(HASANI, "POST", tagUrl(mO1), { type: od.OTHER_DOC_KEY, title: "x یکی", forCustomerId: son2 }); assert.equal(r.status, 409); assert.equal(r.body.error, "tagged_for_other"); ok("«سایر»: scope + no silent move between customers");
+    r = await call(HASANI, "POST", tagUrl(mO3), { type: od.OTHER_DOC_KEY, title: "عکس کارت بانکی" }); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(od.listOtherDocs(mother).length, 1); assert.equal(od.listOtherDocs(son).length, 2); ok("«سایر» for the chat's own customer unchanged");
+    const tOther = tags(son).find((t) => t.message_id === mO2); r = await call(HASANI, "POST", "/bale-bot/doc-tags/" + tOther.id + "/untag"); assert.equal(r.status, 200); assert.equal(od.listOtherDocs(son).length, 1); ok("untag hides only that «سایر»");
+  }
 } finally { server.close(); }
 console.log("t1171 docs-for-other fixture: " + pass + " passed");
 fs.rmSync(dir, { recursive: true, force: true });
