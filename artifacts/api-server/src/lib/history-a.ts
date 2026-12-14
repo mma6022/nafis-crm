@@ -51,17 +51,19 @@ type Cust = { id: number; name: string; salesperson_id: number | null; priority:
 const loadC = (id: number) => queryRow<Cust>("SELECT id,name,salesperson_id,priority,status,merged_into_customer_id FROM customers WHERE id=?", [id]);
 
 /** Closer self-upgrade (no hand-off). Throws TeamSalesError. */
-export function closerSelfUpgrade(customerId: number, actor: Actor, reason: string, note: string | null = null, now = new Date()) {
+export function closerSelfUpgrade(customerId: number, actor: Actor, reason: string, note: string | null = null, now = new Date(), opts: { keepOwner?: boolean } = {}) {
   ensureTeamSalesSchema();
   return runImmediateTransaction(() => {
     const c = loadC(customerId);
-    if (!c || c.merged_into_customer_id != null || Number(c.salesperson_id) !== Number(actor.salespersonId)) throw new TeamSalesError(404, "Customer not found");
+    // t1163 keepOwner: a teammate with the manager's «تعیین اولویت» tick (checked by the route) upgrades IN PLACE; the customer stays with its own expert.
+    if (!c || c.merged_into_customer_id != null || (!opts.keepOwner && Number(c.salesperson_id) !== Number(actor.salespersonId)) || (opts.keepOwner && c.salesperson_id == null)) throw new TeamSalesError(404, "Customer not found");
+    const ownerSp = opts.keepOwner ? Number(c.salesperson_id) : Number(actor.salespersonId);
     if (c.status !== "in_progress") throw new TeamSalesError(409, "فقط پرونده‌های در جریان قابل ارتقا هستند.");
     if (c.priority === 1) throw new TeamSalesError(409, "این مشتری اولویت ۱ است.");
     const nowIso = now.toISOString();
     const preMax = Number(queryRow<{ m: number | null }>("SELECT MAX(id) AS m FROM site_notification_events")?.m ?? 0);
     const changed = executeChanges("UPDATE customers SET priority=1 WHERE id=? AND salesperson_id=? AND status='in_progress' AND COALESCE(priority,0)<>1",
-      [c.id, actor.salespersonId]);
+      [c.id, ownerSp]);
     if (changed !== 1) throw new TeamSalesError(409, "پرونده همزمان تغییر کرد؛ دوباره تلاش کنید.");
     const actorName = queryRow<{ name: string }>("SELECT name FROM salespersons WHERE id=?", [actor.salespersonId])?.name ?? actor.fullName ?? "کارشناس";
     const prev = c.priority == null ? "بدون اولویت" : `اولویت ${String(c.priority).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)])}`;
@@ -69,7 +71,7 @@ export function closerSelfUpgrade(customerId: number, actor: Actor, reason: stri
       `INSERT INTO call_logs (customer_id, salesperson_id, subject, customer_request, expert_notes, created_at, salesperson_name_snapshot)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [c.id, actor.salespersonId, `ارتقا به اولویت ۱ توسط ${shortName(actorName)}`, null,
-        [`ارتقای مستقیم توسط کارشناس — قبلاً ${prev} — پرونده نزد همین کارشناس می‌ماند`, `دلیل: ${reason}`, note ? `یادداشت: ${note}` : null].filter(Boolean).join("\n"),
+        [`ارتقای مستقیم توسط کارشناس — قبلاً ${prev} — ${opts.keepOwner ? "پرونده نزد کارشناس خودش می‌ماند (دسترسی هم‌تیمی)" : "پرونده نزد همین کارشناس می‌ماند"}`, `دلیل: ${reason}`, note ? `یادداشت: ${note}` : null].filter(Boolean).join("\n"),
         nowIso, actorName]);
     // Generic triggers write bells for the customers UPDATE / call_logs INSERT: none for this action (nobody is notified).
     execute("DELETE FROM site_notification_events WHERE id>? AND customer_id=?", [preMax, c.id]);

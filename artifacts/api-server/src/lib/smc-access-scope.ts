@@ -31,6 +31,8 @@ export type ScopeActor = Pick<AuthUser, "id" | "role" | "salespersonId" | "custo
 type AccessPolicy = {
   customers?: string; loan_files?: string; customers_write?: string; loan_files_write?: string;
   customers_level?: string; loan_files_level?: string;
+  /** t1163: separate per-action ticks on customers the expert may SEE but does not own (see SMC_ACTIONS). */
+  actions?: Record<string, unknown>;
 };
 type TeamExpert = { id: string; userId: number | null; salespersonId: number | null; teamId: string | null };
 type TeamsPayload = { experts?: TeamExpert[] };
@@ -227,7 +229,7 @@ export function smcNeedFor(method: string, path: string): SmcAccessLevel | null 
 export type SmcWriteLevel = "none" | "own" | "team" | "all";
 /** canEdit = the expert may do at least write-class actions here (notes, calls, reminders, messages); `level` = what they may do on a case they do not own;
  *  canEditFields = may also change fields / stage / documents. Owners, admins and the sales manager: level "edit". */
-export type CustomerFileAccess = { canView: boolean; canEdit: boolean; access: "own" | "view" | "edit" | null; isOwner: boolean; level: SmcAccessLevel | null; canEditFields: boolean };
+export type CustomerFileAccess = { canView: boolean; canEdit: boolean; access: "own" | "view" | "edit" | null; isOwner: boolean; level: SmcAccessLevel | null; canEditFields: boolean; ticks?: string[] };
 
 const WRITE_RANK: Record<string, number> = { none: 0, own: 1, team: 2, all: 3 };
 
@@ -368,10 +370,12 @@ export function smcCanEditCustomer(
   if (!ctx || !u) return null;
   const write = smcWriteLevel(u, resource);
   if (write == null) return null;
-  if (write === "none") return false;
+  if (write === "none") return smcTicksCoverCustomer(u, customerId, smcCurrentActions()) ? true : false;
   const owner = ownerOfCustomer(customerId);
   if (owner === undefined) return null;
-  return writeDecision(u, write, owner, ctx.expert, smcAccessLevel(u, resource) ?? "read");
+  const base = writeDecision(u, write, owner, ctx.expert, smcAccessLevel(u, resource) ?? "read");
+  if (base !== true && smcTicksCoverCustomer(u, customerId, smcCurrentActions())) return true; // t1163: the manager ticked exactly this action
+  return base;
 }
 
 export function smcCanEditLoanFile(u: ScopeActor | null | undefined, applicationId: number): boolean | null {
@@ -379,7 +383,7 @@ export function smcCanEditLoanFile(u: ScopeActor | null | undefined, application
   if (!ctx || !u) return null;
   const write = smcWriteLevel(u, "loan_files");
   if (write == null) return null;
-  if (write === "none") return false;
+  if (write === "none") return smcTicksCoverApplication(u, applicationId, smcCurrentActions()) ? true : false;
   const row = queryRow<{ salesperson_id: number | null }>(
     `SELECT current_customer.salesperson_id
      FROM loan_applications a
@@ -390,7 +394,9 @@ export function smcCanEditLoanFile(u: ScopeActor | null | undefined, application
     [applicationId],
   );
   if (!row) return null;
-  return writeDecision(u, write, row.salesperson_id == null ? null : Number(row.salesperson_id), ctx.expert, smcAccessLevel(u, "loan_files") ?? "read");
+  const base = writeDecision(u, write, row.salesperson_id == null ? null : Number(row.salesperson_id), ctx.expert, smcAccessLevel(u, "loan_files") ?? "read");
+  if (base !== true && smcTicksCoverApplication(u, applicationId, smcCurrentActions())) return true; // t1163
+  return base;
 }
 
 /**
@@ -415,5 +421,133 @@ export function customerFileAccess(
   const canEdit = edit === true ? true : edit === false ? false : (isOwner || delegated || u.customerScope === "all");
   const viaGrant = edit === true; // the manager's grant (not ownership / delegation) is what opens this case
   const level: SmcAccessLevel | null = isOwner || delegated || u.customerScope === "all" ? "edit" : viaGrant ? (fieldsOk === true ? "edit" : "write") : canEdit ? "edit" : "read";
-  return { canView: true, canEdit, access: canEdit ? (isOwner ? "own" : "edit") : "view", isOwner, level, canEditFields: canEdit && level === "edit" };
+  // t1163: the manager's per-action ticks on a customer the expert sees but does not own. The server re-checks each action;
+  // these only open the matching controls (notes/calls/reminders → write controls, edit_info → field controls).
+  const ticks = isOwner ? [] : smcTicksForCustomer(u, customerId);
+  const tickWrite = ticks.some((t) => t === "notes_calls" || t === "reminders" || t === "messages");
+  const tickFields = ticks.includes("edit_info");
+  const canEdit2 = canEdit || tickWrite || tickFields;
+  return { canView: true, canEdit: canEdit2, access: canEdit2 ? (isOwner ? "own" : "edit") : "view", isOwner, level, canEditFields: (canEdit && level === "edit") || tickFields, ticks };
+}
+
+
+/* ---------------- t1163 per-action ticks on teammates' customers ----------------
+ * Mohammad t1163u: next to «دیدن مشتری‌های هم‌تیمی/همدیگر», separate ticks so an expert can act on a customer they SEE but do not own:
+ * stars, priority, edit info, contract, notes & calls, reminders, messages, loan file (register / stages / documents).
+ * Stored as policies[expertId].actions = { <key>: true }. Missing / false = off (default for everyone).
+ * A tick only ever WIDENS: owners, admins, the sales manager and the existing write reach / level keep exactly today's rights.
+ * A tick needs the view grant (customers or loan_files = team|all covering the owner). User 29 is never widened.
+ */
+export const SMC_ACTIONS = ["stars", "priority", "edit_info", "contract", "notes_calls", "reminders", "messages", "loan_file"] as const;
+export type SmcAction = (typeof SMC_ACTIONS)[number];
+export const isSmcAction = (v: unknown): v is SmcAction => typeof v === "string" && (SMC_ACTIONS as readonly string[]).includes(v);
+export const SMC_ACTION_FA: Record<SmcAction, string> = {
+  stars: "ستاره دادن",
+  priority: "تعیین اولویت",
+  edit_info: "ویرایش اطلاعات مشتری",
+  contract: "ارسال قرارداد",
+  notes_calls: "یادداشت و ثبت تماس",
+  reminders: "یادآور و پیگیری",
+  messages: "پیام به مشتری",
+  loan_file: "پرونده‌ی تسهیلات (ثبت، مرحله، مدارک)",
+};
+/** Keeps only known keys set to true; undefined when nothing is ticked (so untouched policies keep their exact shape). */
+export function normalizeSmcActions(raw: unknown): Partial<Record<SmcAction, true>> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Partial<Record<SmcAction, true>> = {};
+  for (const k of SMC_ACTIONS) if ((raw as Record<string, unknown>)[k] === true) out[k] = true;
+  return Object.keys(out).length ? out : undefined;
+}
+
+const PATCH_PRIORITY_KEYS = new Set(["priority", "priorityReason", "priority_reason", "reason"]);
+/**
+ * Which tick(s) a request needs (all of them must be ticked). [] = not a per-customer action a tick can open (stays on today's rules).
+ * Reads never need a tick.
+ */
+export function smcActionsFor(method: string, path: string, body?: unknown): SmcAction[] {
+  const m = method.toUpperCase();
+  if (m === "GET" || m === "HEAD" || m === "OPTIONS") return [];
+  const p = path.replace(/\/+$/, "") || "/";
+  const is = (meth: string | string[], re: RegExp) => (Array.isArray(meth) ? meth.includes(m) : meth === m) && re.test(p);
+  if (is("POST", /^\/bale-workspace\/chats\/\d+\/stars$/)) return ["stars"];
+  if (is("POST", /^\/customers\/\d+\/(upgrade-priority|priority|team-sales\/promote)$/) || is("PATCH", /^\/customers\/\d+\/urgent$/)) return ["priority"];
+  if (is("PATCH", /^\/customers\/\d+$/)) {
+    const keys = body && typeof body === "object" && !Array.isArray(body) ? Object.keys(body as object) : [];
+    const hasPriority = keys.includes("priority");
+    const other = keys.some((k) => !PATCH_PRIORITY_KEYS.has(k));
+    if (hasPriority && !other) return ["priority"];
+    return hasPriority ? ["edit_info", "priority"] : ["edit_info"];
+  }
+  if (is(["PATCH", "PUT"], /^\/customers\/\d+\/(name|tags|consult-profile)$/) || is("POST", /^\/customers\/\d+\/phones$/) || is("DELETE", /^\/customers\/\d+\/phones\/\d+$/)
+    || is("POST", /^\/customers\/\d+\/(team-sales\/first-call\/edit|file-card)$/) || is(["POST", "PUT", "DELETE"], /^\/consult-tags\/customers\/\d+(\/.*)?$/)) return ["edit_info"];
+  if (is("POST", /^\/contracts\/(generate|generations\/\d+\/(send|prepare-resend|check-status))$/)) return ["contract"];
+  if (is("POST", /^\/(calls|voip\/calls|voip\/click-to-call)$/) || is("POST", /^\/calls\/\d+\/report$/) || is("POST", /^\/voip\/after-call\/\d+\/report$/)
+    || is("POST", /^\/daily-customer-inline\/customers\/\d+\/notes$/) || is("POST", /^\/daily-customer-inline\/inbounds\/\d+\/note$/)
+    || is("POST", /^\/lead-annotator\/customers\/\d+\/notes$/) || is("POST", /^\/loan-applications\/\d+\/notes$/)
+    || is("POST", /^\/consultation-ai\/(conversations|conversations\/\d+\/messages)$/)) return ["notes_calls"];
+  if (is(["POST", "PATCH"], /^\/reminders$/)) return ["reminders"];
+  if (is("POST", /^\/social-hub\/customers\/\d+\/send$/)) return ["messages"];
+  if (is("POST", /^\/loan-applications$/) || is(["POST", "PATCH", "PUT", "DELETE"], /^\/loan-applications\/\d+(\/.*)?$/) || is(["POST", "PATCH", "PUT", "DELETE"], /^\/loan-request-drafts(\/.*)?$/)
+    || is("POST", /^\/customers\/\d+\/identity-documents$/)) return ["loan_file"];
+  return [];
+}
+
+const actionStore = new AsyncLocalStorage<{ actions: SmcAction[] }>();
+export const smcRunWithActions = <T>(actions: SmcAction[], fn: () => T): T => actionStore.run({ actions }, fn);
+export const smcCurrentActions = (): SmcAction[] => actionStore.getStore()?.actions ?? [];
+
+/** The expert's ticks (empty when the helper does not apply: flag off, not a console expert, admin, sales manager, user 29). */
+export function smcTicks(u: ScopeActor | null | undefined): SmcAction[] {
+  const ctx = expertPolicy(u);
+  if (!ctx) return [];
+  const t = normalizeSmcActions(ctx.view.actions);
+  return t ? SMC_ACTIONS.filter((k) => t[k]) : [];
+}
+
+/** true = every action in the list is ticked AND the expert may SEE this customer AND does not own it. */
+export function smcTicksCoverCustomer(u: ScopeActor | null | undefined, customerId: number, actions: SmcAction[]): boolean {
+  if (!u || !actions.length) return false;
+  const ticks = smcTicks(u);
+  if (!actions.every((a) => ticks.includes(a))) return false;
+  const owner = ownerOfCustomer(customerId);
+  if (owner === undefined) return false;
+  if (owner != null && u.salespersonId != null && Number(owner) === Number(u.salespersonId)) return false; // own customer: the expert's own rules apply
+  // r2 (Armita review): a tick works only on customers inside the expert's «نوشتن روی» reach (team|all) of customers or loan files.
+  // «نوشتن روی» = «فقط خودش» (shown as level «فقط خواندن») or «هیچ‌کدام» → ticks do nothing; the UI dims them.
+  if (!smcWriteReachCoversOwner(u, owner)) return false;
+  return smcCanViewCustomer(u, customerId, "customers") || smcCanViewCustomer(u, customerId, "loan_files");
+}
+/** r2: is `ownerId` inside the expert's write reach (team|all) for customers or loan_files? */
+export function smcWriteReachCoversOwner(u: ScopeActor | null | undefined, ownerId: number | null): boolean {
+  const ctx = expertPolicy(u);
+  if (!ctx || !u) return false;
+  for (const res of ["customers", "loan_files"] as SmcResource[]) {
+    const w = smcWriteLevel(u, res);
+    if (w != null && reachCovers(u, w, ownerId, ctx.expert)) return true;
+  }
+  return false;
+}
+/** r2 UI/normalize: may this expert's ticks ever apply (write reach covers others on customers or loan_files)? */
+export function smcTicksUsable(u: ScopeActor | null | undefined): boolean {
+  const cw = smcWriteLevel(u, "customers"), lw = smcWriteLevel(u, "loan_files");
+  return cw === "team" || cw === "all" || lw === "team" || lw === "all";
+}
+export function smcTicksCoverApplication(u: ScopeActor | null | undefined, applicationId: number, actions: SmcAction[]): boolean {
+  if (!u || !actions.length) return false;
+  const row = queryRow<{ customer_id: number }>(
+    "SELECT CASE WHEN c.merged_into_customer_id IS NULL THEN c.id ELSE COALESCE(ma.survivor_customer_id, c.id) END AS customer_id" +
+    " FROM loan_applications a JOIN customers c ON c.id = a.customer_id" +
+    " LEFT JOIN customer_merge_audit ma ON ma.source_customer_id = c.id AND ma.survivor_customer_id = c.merged_into_customer_id" +
+    " WHERE a.id = ? AND a.deleted_at IS NULL",
+    [applicationId],
+  );
+  return !!row && smcTicksCoverCustomer(u, Number(row.customer_id), actions);
+}
+/** Single-action convenience for handlers whose own check is owner-only (stars, priority upgrade, phones, name). */
+export const smcTickAllows = (u: ScopeActor | null | undefined, customerId: number, action: SmcAction): boolean => smcTicksCoverCustomer(u, customerId, [action]);
+/** Display hint: the ticks that apply to THIS customer for this viewer ([] for own customers / no view / no ticks). */
+export function smcTicksForCustomer(u: ScopeActor | null | undefined, customerId: number): SmcAction[] {
+  const ticks = smcTicks(u);
+  if (!ticks.length) return [];
+  return smcTicksCoverCustomer(u, customerId, [ticks[0]!]) ? ticks : [];
 }

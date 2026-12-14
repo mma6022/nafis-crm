@@ -591,3 +591,21 @@ html.smc-fab.smc-fab .diag-floating{left:var(--smc-fab-x, 18px) !important;right
 
 .smc-root .smc-acc > .smc-cap{display:flex;align-items:center;gap:6px}
 .smc-root .smc-seg button.smc-optdis{opacity:.45;cursor:not-allowed;color:var(--muted, #6B7590)}
+/* t1163 «کار روی مشتری‌های دیگران»: one tick per action; colours come from .smc-pick (light + dark). */
+.smc-root .smc-acts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.smc-root .smc-act{cursor:pointer;user-select:none;font-size:13px;padding:0 12px}
+.smc-root .smc-act input{width:18px;height:18px;margin:0;accent-color:currentColor;flex:none}
+.smc-root .smc-act.smc-mx{border-style:dashed}
+@media (max-width:640px){ .smc-root .smc-acts{gap:6px} .smc-root .smc-act{flex:1 1 calc(50% - 6px);white-space:normal;min-height:44px;line-height:1.3} }
+/* t1163 r2: group title + «دیگران» line at every width; disabled group dimmed */
+.smc-root .smc-actg{display:grid;gap:4px;min-width:180px}
+.smc-root .smc-actg > .smc-actg-t{display:block;font-size:14px;font-weight:800;color:var(--ink)}
+.smc-root .smc-actg-b{display:flex;gap:6px;margin:2px 0}
+.smc-root .smc-actg-b .smc-btn{min-height:44px;min-width:44px;padding:0 14px;font-size:13px;border:1px solid var(--line-strong);background:transparent;color:var(--ink-soft)}
+.smc-root .smc-actg-b .smc-btn:disabled{opacity:.5;cursor:not-allowed}
+.smc-root .smc-actg.smc-off .smc-acts{opacity:.45}
+.smc-root .smc-actg.smc-off .smc-act{cursor:not-allowed}
+.smc-root .smc-actg.smc-off > .smc-actg-t{color:var(--ink-soft)}
+.smc-root .smc-seg .smc-segw{display:inline-flex;cursor:not-allowed}
+.smc-root .smc-seg .smc-segw > button{pointer-events:none}
+.smc-root .smc-actg-sub{font-size:11px;opacity:.85}

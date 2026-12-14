@@ -60,7 +60,7 @@ export function cneCanEditCustomer(user: AuthUser, customerId: number, salespers
   try {
     const a = customerFileAccess(user, customerId, "customers");
     if (!a.canView && !a.canEdit) return cneCanEditUser(user, salespersonId);
-    return a.canEdit;
+    return a.canEditFields; // t1163: a name is a field edit (level "edit" or the edit_info tick)
   } catch {
     return cneCanEditUser(user, salespersonId);
   }
