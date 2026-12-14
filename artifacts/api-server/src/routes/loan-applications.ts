@@ -63,6 +63,7 @@ type Stage = typeof stages[number];
 import { closeDraftsForCase, draftForFeeCharge, draftForSubmit, linkDraftFee } from "../lib/loan-request-drafts";
 import { fcCatOn, fcMarkOpened } from "../lib/files-carousel";
 import { isProtectedSignatureTarget, runSignatureRefreshQueue, type SignatureRefreshTarget } from "../lib/signature-refresh-queue";
+import { ensureOtherDocsSchema, listOtherDocs, storeOtherDoc, removeOtherDoc, otherDocFile, OTHER_TITLE_ERR } from "../lib/other-docs";
 
 function isFromBaleApp(id: number): boolean {
   try {
@@ -3548,6 +3549,39 @@ router.get("/loan-applications/:id/doc-checklist/file/:store/:docId", requirePer
   if (!f) return error(res, 404, "document_not_found");
   if (req.query.preview === "1" && (rasterImageType(f.mime) || f.mime === "application/pdf")) { res.type(f.mime); res.setHeader("Content-Disposition", "inline"); return res.sendFile(f.path); }
   return res.download(f.path, normalizedUploadName(f.name));
+});
+
+// t1166u «سایر»: extra customer documents with an expert-typed title (pseudo type, not a document_catalog row). Same flag as
+// «مدارک طرح». Never part of plan requirements, completeness gates or approvals.
+router.get("/loan-applications/:id/other-documents", requirePermission("loan_applications.view"), (req, res) => {
+  if (!dcOn()) return error(res, 404, "not_found"); ensureOtherDocsSchema();
+  const r = scoped(Number(req.params.id), user(res), true); if (!r) return error(res, 404, "loan_application_not_found");
+  const u = user(res);
+  const canEdit = (u.role === "admin" || u.permissions.includes("loan_applications.update")) && !!scopedWrite(r.id, u);
+  res.json({ items: listOtherDocs(r.customer_id), canEdit, customerId: r.customer_id, titleMin: 2, titleMax: 60, maxBytes: { image: DC_IMAGE_MAX, file: DC_FILE_MAX } });
+});
+router.post("/loan-applications/:id/other-documents", requirePermission("loan_applications.update"), dcUploadOne, (req, res) => {
+  if (!dcOn()) return error(res, 404, "not_found"); ensureOtherDocsSchema();
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+  if (!req.file) return res.status(400).json({ error: "file_required", message: OTHER_TITLE_ERR.file_required });
+  const out = storeOtherDoc({ customerId: r.customer_id, title: req.body?.title, buf: req.file.buffer, name: normalizedUploadName(req.file.originalname), actorId: user(res).id, historyTag: "other_uploaded" });
+  if (!out.ok) return res.status(out.status).json({ error: out.code, message: OTHER_TITLE_ERR[out.code] ?? "درخواست معتبر نیست." });
+  res.status(201).json({ ok: true, id: out.id, items: listOtherDocs(r.customer_id) });
+});
+router.get("/loan-applications/:id/other-documents/:docId/download", requirePermission("loan_applications.view"), (req, res) => {
+  if (!dcOn()) return error(res, 404, "not_found"); ensureOtherDocsSchema();
+  const r = scoped(Number(req.params.id), user(res), true); if (!r) return error(res, 404, "loan_application_not_found");
+  const f = otherDocFile(r.customer_id, Number(req.params.docId));
+  if (!f) return error(res, 404, "document_not_found");
+  if (req.query.preview === "1" && (rasterImageType(f.mime) || f.mime === "application/pdf")) { res.type(f.mime); res.setHeader("Content-Disposition", "inline"); return res.sendFile(f.path); }
+  return res.download(f.path, f.downloadName);
+});
+router.delete("/loan-applications/:id/other-documents/:docId", requirePermission("loan_applications.update"), (req, res) => {
+  if (!dcOn()) return error(res, 404, "not_found"); ensureOtherDocsSchema();
+  const r = scopedWrite(Number(req.params.id), user(res)); if (!r) return error(res, 404, "loan_application_not_found");
+  const out = removeOtherDoc(r.customer_id, Number(req.params.docId), user(res).id);
+  if (!out.ok) return res.status(out.status).json({ error: out.code });
+  res.json({ ok: true, items: listOtherDocs(r.customer_id) });
 });
 
 export default router;
