@@ -21,7 +21,7 @@ export type SrView = {
   lastSentAt: string | null; lastSentFa: string | null; lockUntil: string | null; lockUntilFa: string | null;
   lockHours: number; reason: string | null; otherExpert: boolean; canOpenKeyCard?: boolean;
 };
-export type BbMe = { enabled: boolean; view: 'own' | 'all'; canManage: boolean; name: string; bot: BbBot; unread: number; limits: BbLimits; contactFeature?: boolean; customerBot?: BbCustomerBotFlags; signReminder?: boolean; workspace?: boolean; quickReplies?: boolean; docTagging?: boolean; chatEmoji?: boolean /* t1138 flag.bale_chat_emoji_v1 */ };
+export type BbMe = { enabled: boolean; view: 'own' | 'all'; canManage: boolean; name: string; bot: BbBot; unread: number; limits: BbLimits; contactFeature?: boolean; customerBot?: BbCustomerBotFlags; signReminder?: boolean; workspace?: boolean; quickReplies?: boolean; docTagging?: boolean; chatEmoji?: boolean /* t1138 flag.bale_chat_emoji_v1 */ ; social?: { title: string; platforms: Array<{ key: string; label: string; botLabel: string; connected: boolean }> } };
 export type BbCustomer = { id: number; name: string; phone: string | null; status: string | null; salespersonId: number | null; expert: string | null; restricted: boolean; canOpen: boolean } | null;
 export type BbNotice = { id: number; kind: string; at: string; actor: string | null };
 export type BbChat = {
@@ -42,6 +42,8 @@ export type BbChat = {
   markedUnread?: boolean; markedBy?: string | null; markedAt?: string;
   /** t1068: the same person's conversations in several bots, merged into one entry (newest first). Absent when only one bot. */
   bots?: Array<{ id: number; label: string; unread: number; lastAt: string | null }>;
+  /** t1154 (flag.social_bots_v1): which messenger this conversation came from + its row label («ربات تلگرام»). */
+  platform?: 'bale' | 'telegram' | 'rubika'; source?: string;
 };
 
 export type BbMessage = {
@@ -55,7 +57,7 @@ export type BbMessage = {
   /** t1068 merged thread: the conversation row and the bot this message came through / went out of. */
   chatRow?: number; src?: string;
 };
-export type BbChats = { counts: { all: number; unread: number; unlinked: number; pending?: number; typedPending?: number; search?: { all: number; unread: number; pending: number }; stars?: Record<string, number>; tags?: { byTag: Record<number, number>; unreadByTag: Record<number, number>; untagged: number; untaggedUnread: number } }; chats: BbChat[]; experts: { id: number; name: string }[] };
+export type BbChats = { counts: { all: number; unread: number; unlinked: number; pending?: number; typedPending?: number; search?: { all: number; unread: number; pending: number }; platforms?: Record<string, number>; stars?: Record<string, number>; tags?: { byTag: Record<number, number>; unreadByTag: Record<number, number>; untagged: number; untaggedUnread: number } }; chats: BbChat[]; experts: { id: number; name: string }[] };
 export type BbAdminExpert = { id: number; name: string; salespersonId: number | null; flagOn: boolean; bot: BbBot; noSend: boolean };
 
 const base = () => (import.meta.env.BASE_URL || '/').replace(/\/$/, '');

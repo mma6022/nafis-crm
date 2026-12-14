@@ -61,6 +61,8 @@ import { useSiteAnalyticsMe } from '@/features/site-analytics/api';
 import { useMyWorkFlags, useMyWorkMe } from '@/features/my-performance-v11/api';
 import { applyMyWorkDock, MY_WORK_HREF } from '@/features/my-performance-v11/dock';
 import { useShMe } from '@/features/social-hub/api';
+import { useSbMe } from '@/features/social-bots/api';
+import { applySocialInboxTabLabel } from '@/features/social-bots/tab-label';
 import { useDcMe } from '@/features/document-catalog/api';
 import { useAnnMe } from '@/features/news-popup/api';
 import { ShDrawerTools, shMobileTitle } from '@/features/social-hub/ShellTools';
@@ -91,7 +93,7 @@ import { useTabState } from '@/lib/tab-coordinator';
 
 const nafissLogoUrl = `${import.meta.env.BASE_URL}nafiss-financial-logo.png`;
 
-type NavItem = { href: string; label: string; icon: LucideIcon; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; bbc?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean; ann?: boolean; att?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; bbc?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean; ann?: boolean; att?: boolean; sbc?: boolean };
 
 // Routes and permission rules are unchanged; only grouping, order, labels of groups and icons are new.
 const allNavItems: NavItem[] = [
@@ -125,7 +127,8 @@ const allNavItems: NavItem[] = [
   { href: '/settings/bale', label: 'اتصال بله', icon: Link2, bale: true },
   { href: '/bale/autoreply', label: 'پاسخ خودکار بله', icon: Bot, bale: true },
   { href: '/instagram-inbox', label: 'سرنخ‌های دایرکت اینستاگرام', icon: Instagram, staffOnly: true },
-  { href: '/social-hub', label: 'مدیریت فروش شبکه‌های اجتماعی', icon: Share2, sh: true }, // social-hub v1.1: managers only while flag.social_hub_v1 is ON
+  { href: '/social-hub', label: 'مدیریت فروش شبکه‌های اجتماعی', icon: Share2, sh: true },
+  { href: '/social-channels', label: 'انتشار در کانال‌ها', icon: Megaphone, sbc: true }, // t1154: only while flag.social_channels_v1 is ON and the user may post / edit variables // social-hub v1.1: managers only while flag.social_hub_v1 is ON
   { href: '/calls', label: 'تماس‌ها', icon: PhoneCall, permission: 'calls.view' },
   { href: '/mobile-calls', label: 'تماس‌های موبایل', icon: Smartphone, permission: 'calls.view' },
   { href: '/phone', label: 'تلفن شرکت', icon: Phone, permission: 'calls.view' },
@@ -168,7 +171,7 @@ const navGroups: NavGroup[] = [
   { id: 'loans', label: 'وام و قرارداد', icon: HandCoins, hrefs: ['/loan-applications', '/smart-filing', '/loan-plans', '/document-catalog', '/contracts', '/credit-rank-overrides'] },
   { id: 'goods', label: 'خرید کالا', icon: Store, hrefs: ['/goods-purchases', '/sales-commissions', '/my-performance', '/my-wallet'] },
   { id: 'finance', label: 'مالی و پرداخت', icon: Banknote, hrefs: ['/payment-orders', '/wallet-management', '/bank-accounts', '/accounting'] },
-  { id: 'comms', label: 'پیام‌ها و تلفن', icon: Headset, hrefs: ['/chat', '/internal-chat', '/messengers', '/bale-broadcast', '/settings/bale', '/bale/autoreply', '/instagram-inbox', '/social-hub', '/announcements', '/mobile-calls', '/phone', '/call-center'] },
+  { id: 'comms', label: 'پیام‌ها و تلفن', icon: Headset, hrefs: ['/chat', '/internal-chat', '/messengers', '/bale-broadcast', '/settings/bale', '/bale/autoreply', '/instagram-inbox', '/social-hub', '/social-channels', '/announcements', '/mobile-calls', '/phone', '/call-center'] },
   { id: 'reports', label: 'گزارش‌ها', icon: PieChart, hrefs: ['/sales-reports', '/customer-segments', '/sales-performance', '/attendance', '/sales-kpi', '/site-analytics', '/social-monitor-reports', '/voice-notes-usage', '/call-queue-events', '/call-queue-discipline', '/daily-plans'] },
   { id: 'admin', label: 'مدیریت و تنظیمات', icon: SlidersHorizontal, hrefs: ['/users', '/sales-teams', '/sales-team-admin', '/sales-admin', '/settings/notifications', '/settings/assistants', '/settings/default-owner', '/settings/links', '/call-queue-events', '/settings/call-queue', '/settings/releases'] },
 ];
@@ -330,6 +333,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const mpOn = Boolean(mpFlags.data?.on);
   const mpMe = useMyWorkMe(Boolean(user) && mpOn).data;
   const shMeNav = useShMe(Boolean(user)).data; // social-hub v1.1
+  const sbMeNav = useSbMe(Boolean(user)).data; // t1154 «انتشار در کانال‌ها»
   const dcMeNav = useDcMe(user?.role === 'admin').data; // t1050 «تعریف مدارک»
   const annMeNav = useAnnMe(Boolean(user)).data; // t1113 «اعلام عمومی»
   const attMe = useAttendanceMe(Boolean(user) && isAdminUser).data; // attendance v1: admin + sales_manager (canView); wizard is canManage / plain admin
@@ -373,6 +377,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     if (item.cq === 'queue') return cqOn(cqCfg, 'queue') && !dpOnForMe;
     if (item.cq === 'admin') return Boolean(cqCfg?.manager && Object.values(cqCfg.flags).some(Boolean));
     if (item.leadAnnotator) return Boolean(leadAnnotatorMe.data?.enabled);
+    if (item.sbc) return Boolean(sbMeNav?.enabled && sbMeNav.channels && (sbMeNav.canPost || sbMeNav.canVars || sbMeNav.isSuper));
     if (item.bb === 'inbox') return Boolean(bbMe?.enabled && bbMe.bot?.hasToken || bbMe?.view === 'all');
     if (item.bb === 'admin') return Boolean(bbMe?.enabled && bbMe.canManage);
     if (item.lp) return Boolean(lpMe?.enabled && lpMe.canManage);
@@ -409,7 +414,9 @@ export function CrmShell({ children }: { children: ReactNode }) {
     if (isAdminUser || !paMe?.enabled) return today;
     if ((elLocked && elMe?.locked) || cqRestricted || (samOn && SAM_FOLDED.includes(item.href))) return today && paDecide(paMe, item.href, [], today) !== false;
     return paDecide(paMe, item.href, ([] as string[]).concat((item as { permission?: string | string[] }).permission ?? []), today) ?? today;
-  }).map(item => (isAdminUser && item.adminLabel ? { ...item, label: item.adminLabel } : item));
+  }).map(item => (isAdminUser && item.adminLabel ? { ...item, label: item.adminLabel } : item))
+    .map(item => (item.href === '/bale-bot' && bbMe?.social ? { ...item, label: bbMe.social.title } : item)); // t1154 (flag.social_bots_v1): «ربات شبکه‌های اجتماعی»
+  applySocialInboxTabLabel(Boolean(bbMe?.social));
   // Role layout (display only, AFTER the permission filter above): main items + collapsed «بیشتر». null = old grouped menu.
   const menuKind = menuKindFor(user as { role?: string | null; salespersonId?: number | null } | undefined);
   const roleLayout0 = menuKind ? layoutFor(elLocked && elMe?.locked ? 'expertLocked' : menuKind, navItems) : null;
@@ -462,6 +469,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     : mcSurface && location === '/loan-applications' ? 'ثبت درخواست تسهیلات'
     : (location === '/today' || location.startsWith('/today/')) ? 'کارهای امروز من'
     : location === '/bale-broadcast/new' ? 'ارسال پیام انبوه'
+    : bbMe?.social && (location === '/bale-bot' || location.startsWith('/bale-bot/')) ? bbMe.social.title // t1154 (flag.social_bots_v1)
     : (ssV2 && ssMobile && pageTitleOv) || (shCompact && shMobileTitle(location)) || (roleTitle ?? basePageTitle);
   // «بیشتر» starts collapsed on every load (not persisted); it opens by itself only when the current page lives inside it.
   const moreActive = Boolean(roleLayout?.more.some(g => g.items.some(item => isNavItemActive(item.href))));
