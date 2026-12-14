@@ -89,7 +89,10 @@ try {
   // ---- search
   const q = async (user, term) => (await call(user, "GET", "/bale-bot/chats/" + chat + "/doc-tags/targets?q=" + encodeURIComponent(term)));
   r = await q(HASANI, "پسرِ یازدهمین"); assert.equal(r.status, 200); assert.deepEqual(r.body.results.map((x) => x.id), [son]); ok("search by name");
-  assert.equal(r.body.results[0].phoneMasked, "0907•••0002"); assert.equal(r.body.results[0].nationalTail, "4321"); assert.ok(!JSON.stringify(r.body).includes("09077700002") && !JSON.stringify(r.body).includes("0987654321")); ok("phone and code masked in results");
+  assert.equal(r.body.results[0].phone, "09077700002"); assert.equal(r.body.results[0].phoneMasked, false); assert.equal(r.body.results[0].nationalTail, "4321"); assert.ok(!JSON.stringify(r.body).includes("0987654321")); ok("Armita r2: full phone for a customer the expert may open; national code only as its tail");
+  { const fo = await import("../src/lib/bale-doc-for-other.ts");
+    assert.equal(fo.bdtCanOpenCustomer(getAuthUserById(HASANI), son), true); assert.equal(fo.bdtCanOpenCustomer(getAuthUserById(HASANI), other), false); assert.equal(fo.bdtCanOpenCustomer(getAuthUserById(ADMIN), other), true);
+    ok("open check: own customer openable, another expert's not, admin any"); }
   r = await q(HASANI, "۰۹۰۷۷۷۰۰۰۰۲"); assert.deepEqual(r.body.results.map((x) => x.id), [son]); ok("search by full mobile (Persian digits)");
   r = await q(HASANI, "7700002"); assert.deepEqual(r.body.results.map((x) => x.id), [son]); ok("search by mobile part");
   r = await q(HASANI, "87654321"); assert.deepEqual(r.body.results.map((x) => x.id), [son]); ok("search by national-code tail");
@@ -169,7 +172,7 @@ try {
   assert.deepEqual([mother, son, son2, other].map(owner), owners0); ok("ownership still unchanged at the end");
 
   // ---- t1166 «سایر» (only when that branch is merged): works in the «دیگران» tab too
-  {
+  if (fs.existsSync(path.resolve("src/lib/other-docs.ts"))) {
     const od = await import("../src/lib/other-docs.ts");
     const mO1 = msg({ kind: "photo", name: "o1.jpg", mime: "image/jpeg", buf: JPG() }), mO2 = msg({ kind: "photo", name: "o2.jpg", mime: "image/jpeg", buf: JPG() }), mO3 = msg({ kind: "photo", name: "o3.jpg", mime: "image/jpeg", buf: JPG() });
     r = await call(HASANI, "POST", tagUrl(mO1), { type: od.OTHER_DOC_KEY, forCustomerId: son }); assert.equal(r.status, 400, "title required"); ok("«سایر» for another customer still needs a title");

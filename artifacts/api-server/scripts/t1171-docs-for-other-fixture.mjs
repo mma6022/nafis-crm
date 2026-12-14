@@ -173,7 +173,7 @@ try {
 
   // ---- t1166 «سایر» (only when that branch is merged): works in the «دیگران» tab too
   if (fs.existsSync(path.resolve("src/lib/other-docs.ts"))) {
-    const od = await import(path.resolve("src/lib/other-docs.ts"));
+    const od = await import("../src/lib/other-docs.ts");
     const mO1 = msg({ kind: "photo", name: "o1.jpg", mime: "image/jpeg", buf: JPG() }), mO2 = msg({ kind: "photo", name: "o2.jpg", mime: "image/jpeg", buf: JPG() }), mO3 = msg({ kind: "photo", name: "o3.jpg", mime: "image/jpeg", buf: JPG() });
     r = await call(HASANI, "POST", tagUrl(mO1), { type: od.OTHER_DOC_KEY, forCustomerId: son }); assert.equal(r.status, 400, "title required"); ok("«سایر» for another customer still needs a title");
     r = await call(HASANI, "POST", tagUrl(mO1), { type: od.OTHER_DOC_KEY, title: "عکس چک", forCustomerId: son }); assert.equal(r.status, 200, JSON.stringify(r.body));
