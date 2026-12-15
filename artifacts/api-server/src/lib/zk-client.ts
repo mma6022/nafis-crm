@@ -6,12 +6,55 @@
 import net from "node:net";
 import dgram from "node:dgram";
 import {
+  CMD_ACK_ERROR,
   CMD_ACK_OK, CMD_ACK_UNAUTH, CMD_ATTLOG_RRQ, CMD_AUTH, CMD_CONNECT, CMD_DATA,
   CMD_EXIT, CMD_OPTIONS_RRQ, CMD_PREPARE_DATA, CMD_USERTEMP_RRQ, CMD_VERSION,
   TcpAssembler, USHRT_MAX, ZK_PORT, decodePayload, decodePunches, decodeUsers,
   encodePayload, makeCommKey, optionQuery, parseOptionReply, wrapTcp,
-  type ZkPunch, type ZkUser,
+  type ZkHeader, type ZkPunch, type ZkUser,
 } from "./zk-protocol";
+
+const USER_SIZES = [72, 28];
+const ATT_SIZES = [40, 22, 16, 8];
+
+/**
+ * Real devices (e.g. LX19W) prefix buffered user/attlog data with a uint32LE byte count.
+ * Strip it only when it exactly matches the remaining length and the rest divides into records,
+ * so replies without the prefix are untouched.
+ */
+export function stripSizePrefix(buf: Buffer, recSizes: number[]): Buffer {
+  if (buf.length < 4) return buf;
+  const declared = buf.readUInt32LE(0);
+  const rest = buf.subarray(4);
+  if (declared === rest.length && (rest.length === 0 || recSizes.some((n) => rest.length % n === 0))) return rest;
+  return buf;
+}
+
+/** Assemble a buffered read: CMD_PREPARE_DATA + CMD_DATA chunks (+ trailing CMD_ACK_OK), or a direct reply. */
+const ACK_DRAIN_MS = 2000;
+
+async function collectData(first: ZkHeader, next: () => Promise<ZkHeader>): Promise<{ data: Buffer; prepared: boolean }> {
+  if (first.command === CMD_PREPARE_DATA) {
+    const size = first.data.length >= 4 ? first.data.readUInt32LE(0) : 0;
+    const chunks: Buffer[] = [];
+    let got = 0;
+    let endedOnAck = false;
+    while (got < size) {
+      const hdr = await next();
+      if (hdr.command === CMD_ACK_OK) { endedOnAck = true; break; }
+      if (hdr.command !== CMD_DATA) throw new ZkError("protocol", "unexpected_data");
+      chunks.push(hdr.data);
+      got += hdr.data.length;
+    }
+    const all = Buffer.concat(chunks);
+    // If the loop ended on a trailing ACK_OK, it is already consumed.
+    return { data: size ? all.subarray(0, size) : all, prepared: !endedOnAck };
+  }
+  if (first.command === CMD_DATA) return { data: first.data, prepared: false };
+  if (first.command === CMD_ACK_OK) return { data: first.data, prepared: false };
+  if (first.command === CMD_ACK_ERROR) throw new ZkError("protocol", "ack_error");
+  throw new ZkError("protocol", "cmd_" + first.command);
+}
 
 export type ZkDeviceInfo = { firmware: string | null; serial: string | null; deviceName: string | null };
 export type ZkReadResult = { info: ZkDeviceInfo; users: ZkUser[]; punches: ZkPunch[] };
@@ -21,6 +64,11 @@ export type ZkClientOptions = {
   port?: number;
   commKey?: number;
   timeoutMs?: number;
+  /** Per-reply timeout for large reads (users / attendance logs). Default 30000: the LX19W
+   *  starts sending the attendance log only ~11 s after the request. */
+  dataTimeoutMs?: number;
+  /** Upper bound for one whole read (connect ... exit). Default 120000. */
+  overallTimeoutMs?: number;
   /** Force UDP (some firmware). Default tries TCP first. */
   udp?: boolean;
 };
@@ -59,7 +107,7 @@ class TcpSession {
   private waiters: Array<(b: Buffer) => void> = [];
   sessionId = 0;
   replyId = USHRT_MAX - 1;
-  constructor(private timeoutMs: number) {
+  constructor(private timeoutMs: number, private dataTimeoutMs: number) {
     this.sock = new net.Socket();
     this.sock.setNoDelay(true);
   }
@@ -79,40 +127,48 @@ class TcpSession {
       });
     });
   }
-  private recv(): Promise<Buffer> {
+  private recv(timeoutMs = this.timeoutMs): Promise<Buffer> {
     if (this.queue.length) return Promise.resolve(this.queue.shift()!);
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new ZkError("timeout")), this.timeoutMs);
-      this.waiters.push((b) => { clearTimeout(t); resolve(b); });
+      const t = setTimeout(() => {
+        const i = this.waiters.indexOf(w);
+        if (i >= 0) this.waiters.splice(i, 1);
+        reject(new ZkError("timeout"));
+      }, Math.max(1, Math.min(timeoutMs, this.deadline - Date.now())));
+      const w = (b: Buffer) => { clearTimeout(t); resolve(b); };
+      this.waiters.push(w);
     });
   }
+  private slow = false;
+  setSlow(slow: boolean) { this.slow = slow; }
+  deadline = Number.POSITIVE_INFINITY;
+  /** Put a payload back at the front of the queue (used to keep a non-ACK packet for the next request). */
+  prepend(b: Buffer) { this.queue.unshift(b); }
   async request(command: number, data: Buffer = Buffer.alloc(0)) {
     this.replyId = nextReply(this.replyId);
     const payload = encodePayload(command, this.sessionId, this.replyId, data);
     this.sock.write(wrapTcp(payload));
-    const raw = await this.recv();
+    const raw = await this.recv(this.slow ? this.dataTimeoutMs : this.timeoutMs);
     const hdr = decodePayload(raw);
     if (command === CMD_CONNECT) this.sessionId = hdr.sessionId;
     return hdr;
   }
   async requestData(command: number, data: Buffer = Buffer.alloc(0)): Promise<Buffer> {
-    const first = await this.request(command, data);
-    if (first.command === CMD_PREPARE_DATA) {
-      const size = first.data.length >= 4 ? first.data.readUInt32LE(0) : 0;
-      const chunks: Buffer[] = [];
-      let got = 0;
-      while (got < size) {
-        const raw = await this.recv();
-        const hdr = decodePayload(raw);
-        if (hdr.command !== CMD_DATA && hdr.command !== CMD_ACK_OK) throw new ZkError("protocol", "unexpected_data");
-        chunks.push(hdr.data);
-        got += hdr.data.length;
-        if (hdr.command === CMD_ACK_OK) break;
-      }
-      return Buffer.concat(chunks).subarray(0, size || undefined);
-    }
-    if (first.command === CMD_ACK_OK || first.command === CMD_DATA) return first.data;
-    throw new ZkError("protocol", `cmd_${first.command}`);
+    this.replyId = nextReply(this.replyId);
+    const payload = encodePayload(command, this.sessionId, this.replyId, data);
+    this.sock.write(wrapTcp(payload));
+    const first = decodePayload(await this.recv(this.dataTimeoutMs));
+    const out = await collectData(first, async () => decodePayload(await this.recv(this.dataTimeoutMs)));
+    if (out.prepared) await this.drainTrailingAck();
+    return out.data;
+  }
+  /** Real devices send CMD_ACK_OK after the last CMD_DATA chunk; consume it so it is not
+   *  mistaken for the next command's reply. Bounded wait; a non-ACK packet is kept. */
+  private async drainTrailingAck() {
+    try {
+      const raw = await this.recv(ACK_DRAIN_MS);
+      if (decodePayload(raw).command !== CMD_ACK_OK) this.prepend(raw);
+    } catch { /* no trailing ack (e.g. simulator) */ }
   }
   close() {
     try { this.sock.end(); } catch { /* ignore */ }
@@ -126,7 +182,7 @@ class UdpSession {
   private waiters: Array<(b: Buffer) => void> = [];
   sessionId = 0;
   replyId = USHRT_MAX - 1;
-  constructor(private host: string, private port: number, private timeoutMs: number) {
+  constructor(private host: string, private port: number, private timeoutMs: number, private dataTimeoutMs: number) {
     this.sock.on("message", (msg) => {
       const w = this.waiters.shift();
       if (w) w(msg);
@@ -136,39 +192,45 @@ class UdpSession {
   async bind(): Promise<void> {
     await new Promise<void>((resolve) => this.sock.bind(0, "0.0.0.0", () => resolve()));
   }
-  private recv(): Promise<Buffer> {
+  private recv(timeoutMs = this.timeoutMs): Promise<Buffer> {
     if (this.queue.length) return Promise.resolve(this.queue.shift()!);
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new ZkError("timeout")), this.timeoutMs);
-      this.waiters.push((b) => { clearTimeout(t); resolve(b); });
+      const t = setTimeout(() => {
+        const i = this.waiters.indexOf(w);
+        if (i >= 0) this.waiters.splice(i, 1);
+        reject(new ZkError("timeout"));
+      }, Math.max(1, Math.min(timeoutMs, this.deadline - Date.now())));
+      const w = (b: Buffer) => { clearTimeout(t); resolve(b); };
+      this.waiters.push(w);
     });
   }
+  private slow = false;
+  setSlow(slow: boolean) { this.slow = slow; }
+  deadline = Number.POSITIVE_INFINITY;
+  /** Put a payload back at the front of the queue (used to keep a non-ACK packet for the next request). */
+  prepend(b: Buffer) { this.queue.unshift(b); }
   async request(command: number, data: Buffer = Buffer.alloc(0)) {
     this.replyId = nextReply(this.replyId);
     const payload = encodePayload(command, this.sessionId, this.replyId, data);
     await new Promise<void>((resolve, reject) => this.sock.send(payload, this.port, this.host, (e) => e ? reject(e) : resolve()));
-    const raw = await this.recv();
+    const raw = await this.recv(this.slow ? this.dataTimeoutMs : this.timeoutMs);
     const hdr = decodePayload(raw);
     if (command === CMD_CONNECT) this.sessionId = hdr.sessionId;
     return hdr;
   }
   async requestData(command: number, data: Buffer = Buffer.alloc(0)): Promise<Buffer> {
-    const first = await this.request(command, data);
-    if (first.command === CMD_PREPARE_DATA) {
-      const size = first.data.length >= 4 ? first.data.readUInt32LE(0) : 0;
-      const chunks: Buffer[] = [];
-      let got = 0;
-      while (got < size) {
-        const raw = await this.recv();
-        const hdr = decodePayload(raw);
-        chunks.push(hdr.data);
-        got += hdr.data.length;
-        if (hdr.command === CMD_ACK_OK) break;
-      }
-      return Buffer.concat(chunks).subarray(0, size || undefined);
+    this.replyId = nextReply(this.replyId);
+    const payload = encodePayload(command, this.sessionId, this.replyId, data);
+    await new Promise<void>((resolve, reject) => this.sock.send(payload, this.port, this.host, (e) => e ? reject(e) : resolve()));
+    const first = decodePayload(await this.recv(this.dataTimeoutMs));
+    const out = await collectData(first, async () => decodePayload(await this.recv(this.dataTimeoutMs)));
+    if (out.prepared) {
+      try {
+        const raw = await this.recv(ACK_DRAIN_MS);
+        if (decodePayload(raw).command !== CMD_ACK_OK) this.prepend(raw);
+      } catch { /* no trailing ack */ }
     }
-    if (first.command === CMD_ACK_OK || first.command === CMD_DATA) return first.data;
-    throw new ZkError("protocol", `cmd_${first.command}`);
+    return out.data;
   }
   close() { try { this.sock.close(); } catch { /* ignore */ } }
 }
@@ -176,6 +238,8 @@ class UdpSession {
 type Session = {
   request: (command: number, data?: Buffer) => Promise<ReturnType<typeof decodePayload>>;
   requestData: (command: number, data?: Buffer) => Promise<Buffer>;
+  setSlow: (slow: boolean) => void;
+  prepend: (b: Buffer) => void;
   close: () => void;
   sessionId: number;
 };
@@ -208,9 +272,23 @@ async function readWith(session: Session): Promise<ZkReadResult> {
   } catch { /* optional */ }
   let users: ZkUser[] = [];
   let punches: ZkPunch[] = [];
-  try { users = decodeUsers(await session.requestData(CMD_USERTEMP_RRQ)); } catch { /* empty */ }
-  try { punches = decodePunches(await session.requestData(CMD_ATTLOG_RRQ)); } catch { /* empty */ }
+  // A failed/timed-out users or attendance-log read is an error, not a silent empty OK.
+  try {
+    users = decodeUsers(stripSizePrefix(await session.requestData(CMD_USERTEMP_RRQ), USER_SIZES));
+  } catch (e) {
+    try { await session.request(CMD_EXIT); } catch { /* ignore */ }
+    throw new ZkError(safeCode(e) === "timeout" ? "timeout" : "users_read_failed", e instanceof Error ? e.message : undefined);
+  }
+  try {
+    punches = decodePunches(stripSizePrefix(await session.requestData(CMD_ATTLOG_RRQ), ATT_SIZES));
+  } catch (e) {
+    try { await session.request(CMD_EXIT); } catch { /* ignore */ }
+    throw new ZkError(safeCode(e) === "timeout" ? "timeout" : "attlog_read_failed", e instanceof Error ? e.message : undefined);
+  }
+  // Late packets from a slow transfer may delay the exit reply; tolerate it (exit failure is ignored anyway).
+  session.setSlow(true);
   try { await session.request(CMD_EXIT); } catch { /* ignore */ }
+  session.setSlow(false);
   return { info: { firmware, serial, deviceName }, users, punches };
 }
 
@@ -219,16 +297,21 @@ export async function zkRead(opts: ZkClientOptions): Promise<ZkReadResult> {
   const port = Number(opts.port || ZK_PORT);
   const commKey = Number(opts.commKey || 0) || 0;
   const timeoutMs = Math.max(1000, Number(opts.timeoutMs || 8000));
+  const dataTimeoutMs = Math.max(timeoutMs, Number(opts.dataTimeoutMs || 30000));
+  const overallTimeoutMs = Math.max(dataTimeoutMs, Number(opts.overallTimeoutMs || 120000));
+  const deadline = Date.now() + overallTimeoutMs;
   if (!host) throw new ZkError("bad_host");
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new ZkError("bad_port");
   const tryUdp = async () => {
-    const s = new UdpSession(host, port, timeoutMs);
+    const s = new UdpSession(host, port, timeoutMs, dataTimeoutMs);
+    s.deadline = deadline;
     await s.bind();
     try { await handshake(s, commKey); return await readWith(s); }
     finally { s.close(); }
   };
   const tryTcp = async () => {
-    const s = new TcpSession(timeoutMs);
+    const s = new TcpSession(timeoutMs, dataTimeoutMs);
+    s.deadline = deadline;
     await s.connect(host, port);
     try { await handshake(s, commKey); return await readWith(s); }
     finally { s.close(); }
