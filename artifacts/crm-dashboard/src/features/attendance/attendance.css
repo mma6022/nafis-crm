@@ -97,3 +97,11 @@ html[data-theme="dark"] .att-pill.absent { background-color: #3b1f2e; color: #f4
 @media (min-width: 641px) and (max-width: 1099px) { .att-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .att-board { grid-template-columns: minmax(0, 1fr); } .att-page { padding-inline: 16px; } }
 @media (max-width: 520px) { .att-row.att-row-port { grid-template-columns: minmax(0, 1fr); } }
+
+/* ===== t1201 r3 (Armita optional polish) ===== */
+/* 1) staff-mapping select: one 14px downward chevron (same as the t1194 console dropdowns), field text colour at .7, on the left (RTL) */
+.att-map-row select.att-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23172950' stroke-opacity='.7' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-position: left 12px center; background-size: 14px 14px; background-repeat: no-repeat; }
+html[data-theme="dark"] .att-map-row select.att-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238599DE' stroke-opacity='.7' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-position: left 12px center; background-size: 14px 14px; background-repeat: no-repeat; }
+/* 2) light theme active tab: brand navy like the primary button (dark theme rule above still wins there) */
+.att-tabs a.is-on, .att-tabs button.is-on { background-color: var(--nf-brand-600); border-color: var(--nf-brand-600); color: #fff; }
+
