@@ -66,3 +66,34 @@ html[data-theme="dark"] .att-map-row .att-hint, html[data-theme="dark"] .att-map
 html[data-theme="dark"] .att-page option { background-color: var(--nfd-nf-surface-bg); color: var(--nfd-nf-ink-fg); }
 html[data-theme="dark"] .att-page input[type="checkbox"] { accent-color: var(--nfd-nf-brand-600-bg); }
 html[data-theme="dark"] .att-tabs a:hover, html[data-theme="dark"] .att-tabs button:hover { border-color: var(--nfd-nf-brand-400-border); }
+
+/* ===== t1201 r2 (Armita design review) — both themes unless scoped to dark ===== */
+/* 5) full width: same exemption pattern as t1192 (.bbt.bw-on), scoped to the attendance page only */
+.glass-ui.gl-dock .app-main > :has(> .att-page), .glass-ui.gl-dock .app-main .att-page { max-width: none; }
+.att-page { max-width: none; margin-inline: 0; width: 100%; box-sizing: border-box; padding-inline: 24px; }
+.att-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.att-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 18px; }
+.att-head .att-tabs { margin: 0; }
+.att-tz { color: var(--nf-mute, #57534e); font-size: 0.9rem; }
+.att-board { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+/* 6) gap between the stepper and the step content */
+.att-page .att-step-body { margin-top: 24px; }
+/* 7) port ~140px, comm key takes the rest */
+.att-row.att-row-port { grid-template-columns: 140px minmax(0, 1fr); }
+.att-field input[dir="ltr"] { text-align: left; }
+/* 1) staff-mapping selects */
+.att-map-row select.att-select { appearance: none; -webkit-appearance: none; cursor: pointer; font: inherit; width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px 12px 8px 36px; border: 1px solid var(--nf-line, #e7e5e4); border-radius: 10px; background-color: #fff; color: var(--nf-ink, #1c1917); background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: left 16px center, left 11px center; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+/* 8) absent pill: soft rose (red stays for errors); pill text 12.5px */
+.att-pill { font-size: 12.5px; }
+.att-pill.absent { background: #fce7f3; color: #9d174d; }
+
+/* dark overrides for the new/changed pieces */
+html[data-theme="dark"] .att-tz { color: var(--nfd-nf-ink-muted-fg); }
+html[data-theme="dark"] .att-map-row select.att-select { background-color: var(--nfd-nf-surface-bg); border-color: var(--nfd-nf-line-border); color: var(--nfd-nf-ink-fg); color-scheme: dark; }
+html[data-theme="dark"] .att-pill.absent { background-color: #3b1f2e; color: #f4a8c8; }
+
+/* r2: at most 3 board columns on wide screens (Armita: 2–3), 1 on mobile */
+@media (min-width: 1100px) { .att-board { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 641px) and (max-width: 1099px) { .att-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .att-board { grid-template-columns: minmax(0, 1fr); } .att-page { padding-inline: 16px; } }
+@media (max-width: 520px) { .att-row.att-row-port { grid-template-columns: minmax(0, 1fr); } }

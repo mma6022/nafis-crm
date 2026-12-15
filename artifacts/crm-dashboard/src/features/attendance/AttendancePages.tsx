@@ -8,7 +8,20 @@ import {
 import './attendance.css';
 
 /** t1152: Persian digits everywhere on these pages. */
+/** t1201 (Armita): some ICU builds format fa-IR Persian dates as «۱۴۰۵ آذر ۲۴، سه‌شنبه»; show «سه‌شنبه ۲۴ آذر ۱۴۰۵». Already-correct labels pass through. */
+const jalaliDayFirst = (label: string) => {
+  const m = label.trim().match(/^([\d۰-۹]{4})\s+(\S+)\s+([\d۰-۹]{1,2})\s*[،,]\s*(\S.*)$/);
+  return m ? (m[4] + ' ' + m[3] + ' ' + m[2] + ' ' + m[1]) : label;
+};
+
 const faNum = (v: string | number | null | undefined) => String(v ?? '').replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]!);
+
+/** t1201: lastError is stored as a short code (zkErrorCode); show it in Persian. Unknown values are shown as-is. */
+const ATT_ERR_FA: Record<string, string> = {
+  timeout: 'زمان اتصال تمام شد', refused: 'دستگاه پاسخ نداد', unresolved: 'نشانی دستگاه پیدا نشد', unreachable: 'دستگاه در دسترس نیست',
+  auth_failed: 'رمز ارتباط پذیرفته نشد', protocol: 'پاسخ دستگاه قابل خواندن نبود', not_configured: 'اتصال دستگاه تنظیم نشده', host_required: 'نشانی دستگاه وارد نشده',
+};
+const attErrFa = (e: string) => ATT_ERR_FA[e.trim()] ?? e.trim();
 
 const WEEKDAYS: { n: number; label: string }[] = [
   { n: 6, label: 'شنبه' }, { n: 0, label: 'یکشنبه' }, { n: 1, label: 'دوشنبه' }, { n: 2, label: 'سه‌شنبه' },
@@ -62,11 +75,13 @@ function BoardInner() {
   const b = q.data;
   return (
     <section className="att-page" dir="rtl" data-testid="page-attendance-board">
-      <h1>حضور و غیاب</h1>
-      <p className="att-lead">{b?.jalaliLabel ? faNum(b.jalaliLabel) : 'تابلوی امروز'} · وقت تهران</p>
-      <Tabs current="board" />
+      {/* t1201 (Armita): the top bar already shows the page title and date; no duplicated in-body title/date. */}
+      <div className="att-head">
+        <Tabs current="board" />
+        <span className="att-tz" data-testid="att-board-date">{b?.jalaliLabel ? faNum(jalaliDayFirst(b.jalaliLabel)) + ' · ' : ''}وقت تهران</span>
+      </div>
       {b?.placeholderNote ? <div className="att-note muted">{b.placeholderNote}</div> : null}
-      {b?.lastError ? <div className="att-note bad" role="alert">آخرین همگام‌سازی ناموفق بود ({b.lastError}).</div> : null}
+      {b?.lastError ? <div className="att-note bad" role="alert">آخرین همگام‌سازی ناموفق بود: {attErrFa(b.lastError)}</div> : null}
       {canManage ? (
         <div style={{ marginBottom: 14 }}>
           <button type="button" className="nf-btn nf-btn-primary" data-testid="att-pull" disabled={mut.pull.isPending} onClick={() => mut.pull.mutate()}>
@@ -102,9 +117,11 @@ function ReportInner() {
   const data = r.data;
   return (
     <section className="att-page" dir="rtl" data-testid="page-attendance-report">
-      <h1>گزارش ماهانه حضور</h1>
-      <p className="att-lead">{faNum(data?.jalaliMonthLabel ?? '')} · وقت تهران · مبلغ حقوق محاسبه نمی‌شود</p>
-      <Tabs current="report" />
+      <h1 className="att-sr-only">گزارش ماهانه حضور</h1>
+      <div className="att-head">
+        <Tabs current="report" />
+        <span className="att-tz">{faNum(data?.jalaliMonthLabel ?? '')} · وقت تهران · مبلغ حقوق محاسبه نمی‌شود</span>
+      </div>
       {data?.placeholderNote ? <div className="att-note muted">{data.placeholderNote}</div> : null}
       {r.isLoading ? <p>در حال بارگذاری…</p> : null}
       {r.error ? <div className="att-note bad" role="alert">{(r.error as Error).message}</div> : null}
@@ -239,12 +256,12 @@ function WizardInner() {
       {msg && wz.step === 'test' ? <div className="att-note ok" role="status">{msg}</div> : null}
 
       {wz.step === 'device' && (
-        <form onSubmit={(e) => { e.preventDefault(); if (wz.data.host.trim()) wz.next(); }}>
+        <form className="att-step-body" onSubmit={(e) => { e.preventDefault(); if (wz.data.host.trim()) wz.next(); }}>
           <label className="att-field"><span>نشانی دستگاه (آی‌پی یا دامنه)</span>
             <input dir="ltr" value={wz.data.host} onChange={(e) => wz.update({ host: e.target.value })} required placeholder="مثلاً 203.0.113.10" data-testid="att-host" autoComplete="off" />
           </label>
           {warning ? <div className="att-note warn">{warning}</div> : null}
-          <div className="att-row">
+          <div className="att-row att-row-port">
             <label className="att-field"><span>پورت</span>
               <input dir="ltr" inputMode="numeric" value={wz.data.port} onChange={(e) => wz.update({ port: e.target.value })} data-testid="att-port" />
             </label>
@@ -254,12 +271,12 @@ function WizardInner() {
           </div>
           {settings.data?.hasCommKey ? <label className="att-hint"><input type="checkbox" checked={clearKey} onChange={(e) => { setClearKey(e.target.checked); if (e.target.checked) setCommKey(''); }} /> حذف رمز ذخیره‌شده</label> : null}
           <p className="att-hint">رمز ارتباط در نشست مرورگر ذخیره نمی‌شود و بعد از ذخیره هیچ‌وقت نشان داده نمی‌شود.</p>
-          <WizardActions nextLabel="ادامه" nextDisabled={!wz.data.host.trim()} testPrefix="att" />
+          <WizardActions nextLabel="بعدی" nextDisabled={!wz.data.host.trim()} testPrefix="att" />
         </form>
       )}
 
       {wz.step === 'test' && (
-        <div>
+        <div className="att-step-body">
           <p className="att-lead">سرور به نشانی {wz.data.host}:{wz.data.port} وصل می‌شود و فقط اطلاعات دستگاه، کاربران و تردد را می‌خواند. چیزی روی دستگاه پاک یا عوض نمی‌شود.</p>
           <button type="button" className="nf-btn nf-btn-primary" data-testid="att-test" disabled={mut.test.isPending} onClick={() => void runTest()}>
             {mut.test.isPending ? 'در حال آزمایش…' : 'آزمایش اتصال'}
@@ -270,30 +287,30 @@ function WizardInner() {
             </div>
           ) : null}
           {test?.reachabilityWarning ? <div className="att-note warn">{test.reachabilityWarning}</div> : null}
-          <WizardActions onBack={wz.back} nextLabel="ادامه" nextType="button" onNext={wz.next} nextDisabled={!test?.ok} testPrefix="att" />
+          <WizardActions onBack={wz.back} backLabel="قبلی" nextLabel="بعدی" nextType="button" onNext={wz.next} nextDisabled={!test?.ok} testPrefix="att" />
         </div>
       )}
 
       {wz.step === 'map' && (
-        <div>
+        <div className="att-step-body">
           <p className="att-lead">هر شناسه روی دستگاه را به یکی از کارکنان سیستم وصل کنید. پیشنهادها از روی هم‌نامی آمده است.</p>
           <div className="att-map" data-testid="att-map">
             {(test?.users ?? []).map((u) => (
               <div className="att-map-row" key={u.userId}>
                 <div><b>{u.name || 'بدون نام'}</b><div className="att-hint">شناسه دستگاه: {u.userId}</div></div>
-                <select value={mapByPin[u.userId] ?? ''} onChange={(e) => setMapByPin((m) => ({ ...m, [u.userId]: e.target.value ? Number(e.target.value) : '' }))} data-testid={`att-map-${u.userId}`}>
+                <select className="att-select" value={mapByPin[u.userId] ?? ''} onChange={(e) => setMapByPin((m) => ({ ...m, [u.userId]: e.target.value ? Number(e.target.value) : '' }))} data-testid={`att-map-${u.userId}`}>
                   <option value="">انتخاب نشده</option>
                   {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               </div>
             ))}
           </div>
-          <WizardActions onBack={wz.back} nextLabel="ادامه" nextType="button" onNext={wz.next} testPrefix="att" />
+          <WizardActions onBack={wz.back} backLabel="قبلی" nextLabel="بعدی" nextType="button" onNext={wz.next} testPrefix="att" />
         </div>
       )}
 
       {wz.step === 'save' && (
-        <div>
+        <div className="att-step-body">
           <p className="att-lead">با ذخیره، سرور هر چند دقیقه یک‌بار تردد را از دستگاه می‌خواند.</p>
           <div className="att-note muted">نشانی: {wz.data.host}:{wz.data.port}{test?.info?.serial ? ` · سریال ${test.info.serial}` : ''}</div>
           <MoreFields label="قواعد شیفت (پیش‌فرض؛ هنوز تأیید نشده)" defaultOpen>
@@ -311,7 +328,7 @@ function WizardInner() {
               </div>
             </fieldset>
           </MoreFields>
-          <WizardActions onBack={wz.back} nextLabel="ذخیره و رفتن به تابلو" nextType="button" onNext={() => void saveAll()} pending={mut.saveSettings.isPending || mut.saveMap.isPending} testPrefix="att" />
+          <WizardActions onBack={wz.back} backLabel="قبلی" nextLabel="ذخیره و رفتن به تابلو" nextType="button" onNext={() => void saveAll()} pending={mut.saveSettings.isPending || mut.saveMap.isPending} testPrefix="att" />
         </div>
       )}
     </section>
