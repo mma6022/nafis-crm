@@ -12,6 +12,17 @@ import { ZK_PORT } from "./zk-protocol";
 export const ATTENDANCE_FLAG = "flag.attendance_v1";
 export const ATTENDANCE_MIGRATION = "attendance_v1";
 export const ATTENDANCE_EXCLUDED_USER_IDS = [29];
+/** t1207: admin «send names to device» (writes ONLY the name field of existing device users). Absent = OFF. */
+export const ATTENDANCE_NAME_PUSH_FLAG = "flag.attendance_name_push_v1";
+
+export function namePushOn(): boolean {
+  try {
+    return queryRow<{ value: string }>("SELECT value FROM call_queue_settings WHERE key=?", [ATTENDANCE_NAME_PUSH_FLAG])?.value === "1";
+  } catch { return false; }
+}
+
+/** t1207: one device session at a time (the 3-minute pull skips while a name push runs). */
+export const deviceLock = { busy: false };
 
 /** Placeholder defaults — not confirmed payroll rules. Friday off, 09:00–18:00, 15 min grace. */
 export const PLACEHOLDER_SHIFT_START = "09:00";
@@ -63,6 +74,17 @@ export function ensureAttendanceSchema(): void {
     UNIQUE(device_user_id, punched_at, punch_status)
   )`);
   execute(`CREATE INDEX IF NOT EXISTS attendance_logs_punched ON attendance_logs(punched_at)`);
+  // t1207 (additive): the name the admin wants shown on the device, and an audit trail of device actions.
+  const mapCols = queryRows<{ name: string }>("PRAGMA table_info(attendance_user_map)").map((c) => c.name);
+  if (!mapCols.includes("device_push_name")) execute("ALTER TABLE attendance_user_map ADD COLUMN device_push_name TEXT");
+  execute(`CREATE TABLE IF NOT EXISTS attendance_device_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    actor_user_id INTEGER,
+    action TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    detail TEXT
+  )`);
   if (!queryRow("SELECT 1 x FROM schema_migrations WHERE version=?", [ATTENDANCE_MIGRATION])) {
     execute("INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)", [ATTENDANCE_MIGRATION, new Date().toISOString()]);
   }
@@ -153,6 +175,19 @@ function rawSettings(): SettingsRow | undefined {
   return queryRow<SettingsRow>("SELECT * FROM attendance_settings WHERE id=1");
 }
 
+/** t1207: connection for the admin device tools (comm key opened in memory only). */
+export function deviceConnection(): { host: string; port: number; commKey: number } {
+  const r = rawSettings();
+  if (!r?.host) throw Object.assign(new Error("not_configured"), { status: 400, publicMessage: "اتصال دستگاه هنوز تنظیم نشده است." });
+  return { host: r.host, port: r.port || ZK_PORT, commKey: readCommKey() };
+}
+
+export function deviceAudit(actorUserId: number | null, action: string, outcome: string, detail?: unknown): void {
+  ensureAttendanceSchema();
+  execute("INSERT INTO attendance_device_audit(at, actor_user_id, action, outcome, detail) VALUES (?,?,?,?,?)",
+    [new Date().toISOString(), actorUserId, action, outcome, detail == null ? null : JSON.stringify(detail).slice(0, 8000)]);
+}
+
 function readCommKey(): number {
   const r = rawSettings();
   if (!r?.comm_key_ct) return 0;
@@ -236,11 +271,59 @@ export function listStaff(deviceUsers: { userId: string; name: string }[] = []):
   });
 }
 
-export function listMap(): { deviceUserId: string; deviceUserName: string | null; crmUserId: number }[] {
+export function listMap(): { deviceUserId: string; deviceUserName: string | null; crmUserId: number; devicePushName: string | null }[] {
   ensureAttendanceSchema();
-  return queryRows<{ device_user_id: string; device_user_name: string | null; crm_user_id: number }>(
-    "SELECT device_user_id, device_user_name, crm_user_id FROM attendance_user_map ORDER BY device_user_id",
-  ).map((r) => ({ deviceUserId: r.device_user_id, deviceUserName: r.device_user_name, crmUserId: r.crm_user_id }));
+  return queryRows<{ device_user_id: string; device_user_name: string | null; crm_user_id: number; device_push_name: string | null }>(
+    "SELECT device_user_id, device_user_name, crm_user_id, device_push_name FROM attendance_user_map ORDER BY device_user_id",
+  ).map((r) => ({ deviceUserId: r.device_user_id, deviceUserName: r.device_user_name, crmUserId: r.crm_user_id, devicePushName: r.device_push_name }));
+}
+
+const DEVICE_ID_RE = /^\d{1,9}$/;
+
+/**
+ * t1207: staff-first mapping («پرسنل و شناسه دستگاه»). One device ID per staff member, never the same ID on two staff.
+ * deviceUserId null/"" removes that staff member's mapping. Same table/semantics as saveMap (device_user_id is the key).
+ */
+export function saveStaffIds(entries: { crmUserId: number; deviceUserId: string | null; deviceUserName?: string | null; devicePushName?: string | null }[]): void {
+  ensureAttendanceSchema();
+  const clean = entries.map((e) => ({
+    crmUserId: Number(e.crmUserId),
+    deviceUserId: e.deviceUserId == null ? "" : String(e.deviceUserId).replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).trim(),
+    deviceUserName: e.deviceUserName ?? null,
+    devicePushName: e.devicePushName == null ? undefined : String(e.devicePushName).replace(/\s+/g, " ").trim().slice(0, 64) || null,
+  })).filter((e) => Number.isInteger(e.crmUserId) && !ATTENDANCE_EXCLUDED_USER_IDS.includes(e.crmUserId));
+  const seen = new Map<string, number>();
+  for (const e of clean) {
+    if (!e.deviceUserId) continue;
+    if (!DEVICE_ID_RE.test(e.deviceUserId)) throw Object.assign(new Error("bad_device_id"), { status: 400, publicMessage: "شناسه دستگاه باید فقط عدد باشد." });
+    const other = seen.get(e.deviceUserId);
+    if (other != null && other !== e.crmUserId) throw Object.assign(new Error("duplicate_device_id"), { status: 400, publicMessage: `شناسه ${e.deviceUserId} برای دو نفر وارد شده است.` });
+    seen.set(e.deviceUserId, e.crmUserId);
+  }
+  const ids = new Set(clean.map((e) => e.crmUserId));
+  for (const [pin, uid] of seen) {
+    const row = queryRow<{ crm_user_id: number }>("SELECT crm_user_id FROM attendance_user_map WHERE device_user_id=?", [pin]);
+    if (row && row.crm_user_id !== uid && !ids.has(row.crm_user_id)) {
+      throw Object.assign(new Error("device_id_taken"), { status: 409, publicMessage: `شناسه ${pin} قبلاً به نفر دیگری داده شده است.` });
+    }
+  }
+  const now = new Date().toISOString();
+  // free IDs first so swaps between two staff work in one save
+  for (const e of clean) {
+    executeChanges("DELETE FROM attendance_user_map WHERE crm_user_id=? AND device_user_id<>?", [e.crmUserId, e.deviceUserId || "\u0000"]);
+  }
+  for (const e of clean) {
+    if (!e.deviceUserId) continue;
+    const exists = queryRow("SELECT 1 x FROM users WHERE id=? AND active=1", [e.crmUserId]);
+    if (!exists) continue;
+    execute(
+      `INSERT INTO attendance_user_map(device_user_id, device_user_name, crm_user_id, updated_at, device_push_name) VALUES (?,?,?,?,?)
+       ON CONFLICT(device_user_id) DO UPDATE SET crm_user_id=excluded.crm_user_id, updated_at=excluded.updated_at,
+         device_user_name=COALESCE(excluded.device_user_name, attendance_user_map.device_user_name),
+         device_push_name=CASE WHEN ? THEN excluded.device_push_name ELSE attendance_user_map.device_push_name END`,
+      [e.deviceUserId, e.deviceUserName, e.crmUserId, now, e.devicePushName ?? null, e.devicePushName === undefined ? 0 : 1],
+    );
+  }
 }
 
 export function saveMap(entries: { deviceUserId: string; deviceUserName?: string | null; crmUserId: number | null }[]): void {
@@ -350,6 +433,7 @@ export async function pullLogs(): Promise<{ ok: boolean; error: string | null; i
   ensureAttendanceSchema();
   const cur = rawSettings();
   if (!cur?.host) return { ok: false, error: "not_configured", inserted: 0, total: 0 };
+  if (deviceLock.busy) return { ok: false, error: "busy", inserted: 0, total: queryRow<{ n: number }>("SELECT COUNT(*) n FROM attendance_logs")?.n ?? 0 };
   const now = new Date().toISOString();
   executeChanges("UPDATE attendance_settings SET last_sync_at=? WHERE id=1", [now]);
   try {
@@ -632,12 +716,15 @@ export function monthlyReport(jy: number, jm: number, now = new Date()): {
 let pullTimer: ReturnType<typeof setInterval> | null = null;
 let pullRunning = false;
 
+/** t1207: true while the background pull or a name push is talking to the device. */
+export function deviceBusy(): boolean { return pullRunning || deviceLock.busy; }
+
 export async function attendanceTick(): Promise<void> {
   if (!attendanceOn()) return;
   ensureAttendanceSchema();
   const s = getSettings();
   if (!s.configured) return;
-  if (pullRunning) return;
+  if (pullRunning || deviceLock.busy) return;
   pullRunning = true;
   try { await pullLogs(); }
   catch (e) {

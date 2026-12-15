@@ -6,6 +6,7 @@
 import net from "node:net";
 import dgram from "node:dgram";
 import {
+  CMD_FREE_DATA, CMD_PREPARE_BUFFER, CMD_READ_BUFFER, prepareBufferPayload, readBufferPayload,
   CMD_ACK_ERROR,
   CMD_ACK_OK, CMD_ACK_UNAUTH, CMD_ATTLOG_RRQ, CMD_AUTH, CMD_CONNECT, CMD_DATA,
   CMD_EXIT, CMD_OPTIONS_RRQ, CMD_PREPARE_DATA, CMD_USERTEMP_RRQ, CMD_VERSION,
@@ -161,6 +162,28 @@ class TcpSession {
     const out = await collectData(first, async () => decodePayload(await this.recv(this.dataTimeoutMs)));
     if (out.prepared) await this.drainTrailingAck();
     return out.data;
+  }
+  /** t1207: pyzk read_with_buffer — CMD_PREPARE_BUFFER, then CMD_READ_BUFFER chunks, then CMD_FREE_DATA. Read-only. */
+  async requestBuffered(command: number, fct: number, ext = 0): Promise<Buffer> {
+    this.replyId = nextReply(this.replyId);
+    this.sock.write(wrapTcp(encodePayload(CMD_PREPARE_BUFFER, this.sessionId, this.replyId, prepareBufferPayload(command, fct, ext))));
+    const first = decodePayload(await this.recv(this.dataTimeoutMs));
+    if (first.command === CMD_DATA) return first.data;
+    if (first.command === CMD_PREPARE_DATA) {
+      const out = await collectData(first, async () => decodePayload(await this.recv(this.dataTimeoutMs)));
+      if (out.prepared) await this.drainTrailingAck();
+      return out.data;
+    }
+    if (first.command !== CMD_ACK_OK || first.data.length < 5) throw new ZkError("protocol", "buffer_" + first.command);
+    const size = first.data.readUInt32LE(1);
+    const chunks: Buffer[] = [];
+    const MAX_CHUNK = 0xffc0;
+    for (let start = 0; start < size; start += MAX_CHUNK) {
+      const len = Math.min(MAX_CHUNK, size - start);
+      chunks.push(await this.requestData(CMD_READ_BUFFER, readBufferPayload(start, len)));
+    }
+    try { await this.request(CMD_FREE_DATA); } catch { /* best effort */ }
+    return Buffer.concat(chunks);
   }
   /** Real devices send CMD_ACK_OK after the last CMD_DATA chunk; consume it so it is not
    *  mistaken for the next command's reply. Bounded wait; a non-ACK packet is kept. */
@@ -326,4 +349,43 @@ export async function zkRead(opts: ZkClientOptions): Promise<ZkReadResult> {
     }
     throw new ZkError(code, e instanceof Error ? e.message : undefined);
   }
+}
+
+/** t1207: TCP-only session for the admin name push (no UDP fallback for anything that writes). */
+export type ZkTcpSession = {
+  request: (command: number, data?: Buffer) => Promise<ZkHeader>;
+  requestData: (command: number, data?: Buffer) => Promise<Buffer>;
+  requestBuffered: (command: number, fct: number, ext?: number) => Promise<Buffer>;
+};
+
+export async function withZkTcpSession<T>(opts: ZkClientOptions, fn: (s: ZkTcpSession) => Promise<T>): Promise<T> {
+  const host = String(opts.host || "").trim();
+  const port = Number(opts.port || ZK_PORT);
+  const commKey = Number(opts.commKey || 0) || 0;
+  const timeoutMs = Math.max(1000, Number(opts.timeoutMs || 8000));
+  const dataTimeoutMs = Math.max(timeoutMs, Number(opts.dataTimeoutMs || 30000));
+  const overallTimeoutMs = Math.max(dataTimeoutMs, Number(opts.overallTimeoutMs || 180000));
+  if (!host) throw new ZkError("bad_host");
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new ZkError("bad_port");
+  const s = new TcpSession(timeoutMs, dataTimeoutMs);
+  s.deadline = Date.now() + overallTimeoutMs;
+  await s.connect(host, port);
+  try {
+    await handshake(s, commKey);
+    try {
+      return await fn({
+        request: (c, d) => s.request(c, d),
+        requestData: (c, d) => s.requestData(c, d),
+        requestBuffered: (c, f, e) => s.requestBuffered(c, f, e),
+      });
+    } finally {
+      s.setSlow(true);
+      try { await s.request(CMD_EXIT); } catch { /* ignore */ }
+    }
+  } finally { s.close(); }
+}
+
+/** Raw 72-byte user data (size prefix stripped) — read-only. */
+export async function readRawUsers(s: ZkTcpSession): Promise<Buffer> {
+  return stripSizePrefix(await s.requestData(CMD_USERTEMP_RRQ), USER_SIZES);
 }

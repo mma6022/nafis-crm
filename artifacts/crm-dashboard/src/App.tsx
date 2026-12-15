@@ -19,7 +19,7 @@ import { VoipProvider } from '@/components/voip/VoipProvider';
 import { AfterCallPopup } from '@/components/voip/AfterCallPopup';
 import { NewsPopupHost } from '@/features/news-popup/NewsPopupHost'; // t1113 «خبر فوری» / «اعلام عمومی» popup queue (both flags OFF → renders nothing)
 import { S132bLayer } from '@/features/voip-call/S132bLayer'; // SIMOTEL-132 B: renders nothing unless flag.simotel132b is on
-import { AttendanceBoardPage, AttendanceReportPage, AttendanceSettingsPage } from '@/features/attendance/AttendancePages';
+import { AttendanceBoardPage, AttendanceReportPage, AttendanceSettingsPage, AttendanceStaffPage } from '@/features/attendance/AttendancePages';
 import { VoipDock } from '@/components/voip/VoipDock';
 import { PageLoaderBridge, PageLoaderSuspense } from '@/lib/page-loader/PageLoaderBridge';
 import { LockdownRedirect } from '@/features/expert-lockdown/LockdownRedirect';
@@ -412,6 +412,7 @@ function AppWithRoutes() {
                       <AdminOnlyRoute><Releases /></AdminOnlyRoute>
                     </Route>
                     <Route path="/attendance/settings"><PlainAdminRoute><AttendanceSettingsPage /></PlainAdminRoute></Route>
+                    <Route path="/attendance/staff"><PlainAdminRoute><AttendanceStaffPage /></PlainAdminRoute></Route>
                     <Route path="/attendance/report"><AdminOnlyRoute><AttendanceReportPage /></AdminOnlyRoute></Route>
                     <Route path="/attendance"><AdminOnlyRoute><AttendanceBoardPage /></AdminOnlyRoute></Route>
                     <Route component={NotFound} />

@@ -23,6 +23,13 @@ export const CMD_USERTEMP_RRQ = 9;
 export const CMD_ATTLOG_RRQ = 13;
 export const CMD_GET_FREE_SIZES = 50;
 export const CMD_GET_TIME = 201;
+/** t1207: name push only. CMD_USER_WRQ rewrites one existing user record (we always send a byte copy with only the name changed). */
+export const CMD_USER_WRQ = 8;
+export const CMD_REFRESHDATA = 1013;
+export const CMD_DB_RRQ = 7;
+export const CMD_PREPARE_BUFFER = 1503;
+export const CMD_READ_BUFFER = 1504;
+export const FCT_FINGERTMP = 2;
 
 export type ZkHeader = { command: number; checksum: number; sessionId: number; replyId: number; data: Buffer };
 
@@ -142,6 +149,11 @@ export function decodeZkTime(t: number): Date {
 
 const USER_REC = 72;
 const ATT_REC = 40;
+export const USER_REC_72 = USER_REC;
+/** 72-byte user record (pyzk '<HB8s24sIx7sx24s'): uid@0 u16, privilege@2, password@3..10, name@11..34, card@35..38, @39, group@40..46, @47, user_id@48..71. */
+export const USER_NAME_OFF = 11;
+export const USER_NAME_LEN = 24;
+export const USER_ID_OFF = 48;
 
 export type ZkUser = { uid: number; userId: string; name: string; privilege: number };
 export type ZkPunch = { userId: string; punchedAtDevice: Date; status: number; punch: number };
@@ -239,3 +251,113 @@ export function parseOptionReply(data: Buffer, name: string): string | null {
   return text.slice(i + prefix.length).split(/[\r\n]/)[0]?.trim() || null;
 }
 
+
+/** t1207: split raw user data (size prefix already stripped) into 72-byte records. Throws on any other layout. */
+export function rawUserRecords72(buf: Buffer): Buffer[] {
+  if (buf.length % USER_REC !== 0) throw new Error("unsupported_user_format");
+  const out: Buffer[] = [];
+  for (let o = 0; o + USER_REC <= buf.length; o += USER_REC) out.push(Buffer.from(buf.subarray(o, o + USER_REC)));
+  return out;
+}
+
+export function userRecordUid(rec: Buffer): number { return rec.readUInt16LE(0); }
+export function userRecordUserId(rec: Buffer): string { return cString(rec.subarray(USER_ID_OFF, USER_ID_OFF + 24)) || String(rec.readUInt16LE(0)); }
+export function userRecordName(rec: Buffer): string { return cString(rec.subarray(USER_NAME_OFF, USER_NAME_OFF + USER_NAME_LEN)); }
+
+/** Copy of a 72-byte record with ONLY bytes 11..34 replaced (name, NUL-padded). Every other byte is preserved. */
+export function replaceUserName(rec: Buffer, nameBytes: Buffer): Buffer {
+  if (rec.length !== USER_REC) throw new Error("unsupported_user_format");
+  if (nameBytes.length > USER_NAME_LEN) throw new Error("name_too_long");
+  const out = Buffer.from(rec);
+  out.fill(0, USER_NAME_OFF, USER_NAME_OFF + USER_NAME_LEN);
+  nameBytes.copy(out, USER_NAME_OFF);
+  return out;
+}
+
+export type DeviceNameEncoding = "latin" | "utf8";
+
+/**
+ * Bytes for the device name field. "latin": printable ASCII only (what every name on the office LX19W uses today).
+ * "utf8": experimental Persian; truncated on a character boundary to 24 bytes.
+ */
+export function encodeDeviceName(name: string, encoding: DeviceNameEncoding): Buffer {
+  const n = String(name || "").replace(/\s+/g, " ").trim();
+  if (!n) throw new Error("name_empty");
+  if (encoding === "latin") {
+    if (!/^[\x20-\x7e]+$/.test(n)) throw new Error("name_not_latin");
+    return Buffer.from(n.slice(0, USER_NAME_LEN), "ascii");
+  }
+  let out = Buffer.alloc(0);
+  for (const ch of n) {
+    const b = Buffer.from(ch, "utf8");
+    if (out.length + b.length > USER_NAME_LEN) break;
+    out = Buffer.concat([out, b]);
+  }
+  return out;
+}
+
+const FA_LATIN: Record<string, string> = {
+  "آ": "a", "ا": "a", "أ": "a", "إ": "e", "ب": "b", "پ": "p", "ت": "t", "ث": "s", "ج": "j", "چ": "ch", "ح": "h", "خ": "kh",
+  "د": "d", "ذ": "z", "ر": "r", "ز": "z", "ژ": "zh", "س": "s", "ش": "sh", "ص": "s", "ض": "z", "ط": "t", "ظ": "z", "ع": "",
+  "غ": "gh", "ف": "f", "ق": "gh", "ک": "k", "ك": "k", "گ": "g", "ل": "l", "م": "m", "ن": "n", "ه": "h", "ة": "e", "ء": "", "ئ": "y", "ؤ": "o",
+};
+
+/** Rough Persian → Latin (Finglish) suggestion for the device name; the admin can edit it before sending. */
+export function transliterateFa(name: string): string {
+  const words = String(name || "").replace(/\u200c/g, "").replace(/[يى]/g, "ی").split(/\s+/).filter(Boolean);
+  const out = words.map((w) => {
+    const chars = [...w];
+    let r = "";
+    chars.forEach((c, i) => {
+      const prev = chars[i - 1];
+      const next = chars[i + 1];
+      if (c === "و") r += i === 0 ? "v" : (prev === "ا" || prev === "آ" || next === "ا" ? "v" : "o");
+      else if (c === "ی") r += i === 0 ? "y" : (next === "ا" || next === "و" ? "y" : "i");
+      else if (c === "ه" && i === chars.length - 1 && i > 0) r += "eh";
+      else if (/[0-9A-Za-z]/.test(c)) r += c;
+      else if (/[۰-۹]/.test(c)) r += String("۰۱۲۳۴۵۶۷۸۹".indexOf(c));
+      else r += FA_LATIN[c] ?? "";
+    });
+    r = r.replace(/(.)\1{2,}/g, "$1$1");
+    return r ? r[0]!.toUpperCase() + r.slice(1) : "";
+  }).filter(Boolean);
+  return out.join(" ").slice(0, USER_NAME_LEN).trim();
+}
+
+/** CMD_GET_FREE_SIZES reply (pyzk read_sizes): 20 int32; users @4, fingers @6, records @8. */
+export function parseFreeSizes(data: Buffer): { users: number; fingers: number; records: number } | null {
+  if (data.length < 80) return null;
+  const f = (i: number) => data.readInt32LE(i * 4);
+  return { users: f(4), fingers: f(6), records: f(8) };
+}
+
+/** Fingerprint template blob (CMD_DB_RRQ/FCT_FINGERTMP, pyzk layout): uint32 total size, then records size(u16) uid(u16) fid(i8) valid(i8) template. */
+export function countTemplates(buf: Buffer): number {
+  if (buf.length < 4) return 0;
+  let data = buf.subarray(4);
+  let n = 0;
+  while (data.length >= 6) {
+    const size = data.readUInt16LE(0);
+    if (size < 6 || size > data.length) break;
+    n++;
+    data = data.subarray(size);
+  }
+  return n;
+}
+
+/** CMD_PREPARE_BUFFER payload (pyzk read_with_buffer): '<bhii' = 1, command, fct, ext. */
+export function prepareBufferPayload(command: number, fct: number, ext = 0): Buffer {
+  const b = Buffer.alloc(11);
+  b.writeInt8(1, 0);
+  b.writeInt16LE(command, 1);
+  b.writeInt32LE(fct, 3);
+  b.writeInt32LE(ext, 7);
+  return b;
+}
+
+export function readBufferPayload(start: number, size: number): Buffer {
+  const b = Buffer.alloc(8);
+  b.writeInt32LE(start, 0);
+  b.writeInt32LE(size, 4);
+  return b;
+}

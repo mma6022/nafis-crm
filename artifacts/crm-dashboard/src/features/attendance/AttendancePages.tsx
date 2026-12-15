@@ -3,7 +3,8 @@ import { Stepper, WizardActions, MoreFields, useWizard } from '@/components/wiza
 import { useEffect, useMemo, useState } from 'react';
 import {
   useAttendanceBoard, useAttendanceMe, useAttendanceMutations, useAttendanceReport, useAttendanceSettings,
-  type AttStaff, type AttTest,
+  useAttendanceStaffIds, useAttendanceStaffMutations,
+  type AttStaff, type AttTest, type AttDeviceUser, type AttNameEncoding, type AttPushItem, type AttPushResult,
 } from './api';
 import './attendance.css';
 
@@ -28,12 +29,13 @@ const WEEKDAYS: { n: number; label: string }[] = [
   { n: 3, label: 'چهارشنبه' }, { n: 4, label: 'پنجشنبه' }, { n: 5, label: 'جمعه' },
 ];
 
-function Tabs({ current }: { current: 'board' | 'report' | 'settings' }) {
+function Tabs({ current }: { current: 'board' | 'report' | 'settings' | 'staff' }) {
   const me = useAttendanceMe(true).data;
   return (
     <nav className="att-tabs" aria-label="بخش‌های حضور و غیاب">
       <Link href="/attendance" className={current === 'board' ? 'is-on' : ''} data-testid="att-tab-board">تابلوی امروز</Link>
       <Link href="/attendance/report" className={current === 'report' ? 'is-on' : ''} data-testid="att-tab-report">گزارش ماهانه</Link>
+      {me?.canManage ? <Link href="/attendance/staff" className={current === 'staff' ? 'is-on' : ''} data-testid="att-tab-staff">پرسنل و شناسه دستگاه</Link> : null}
       {me?.canManage ? <Link href="/attendance/settings" className={current === 'settings' ? 'is-on' : ''} data-testid="att-tab-settings">تنظیم اتصال</Link> : null}
     </nav>
   );
@@ -66,6 +68,9 @@ export function AttendanceReportPage() {
 }
 export function AttendanceSettingsPage() {
   return <Gate need="manage"><WizardInner /></Gate>;
+}
+export function AttendanceStaffPage() {
+  return <Gate need="manage"><StaffInner /></Gate>;
 }
 
 function BoardInner() {
@@ -293,7 +298,7 @@ function WizardInner() {
 
       {wz.step === 'map' && (
         <div className="att-step-body">
-          <p className="att-lead">هر شناسه روی دستگاه را به یکی از کارکنان سیستم وصل کنید. پیشنهادها از روی هم‌نامی آمده است.</p>
+          <p className="att-lead">هر شناسه روی دستگاه را به یکی از کارکنان سیستم وصل کنید. پیشنهادها از روی هم‌نامی آمده است. برای نوشتن شناسه کنار نام هر نفر، بخش <Link href="/attendance/staff">پرسنل و شناسه دستگاه</Link> را ببینید.</p>
           <div className="att-map" data-testid="att-map">
             {(test?.users ?? []).map((u) => (
               <div className="att-map-row" key={u.userId}>
@@ -331,6 +336,226 @@ function WizardInner() {
           <WizardActions onBack={wz.back} backLabel="قبلی" nextLabel="ذخیره و رفتن به تابلو" nextType="button" onNext={() => void saveAll()} pending={mut.saveSettings.isPending || mut.saveMap.isPending} testPrefix="att" />
         </div>
       )}
+    </section>
+  );
+}
+
+/* ===== t1207: «پرسنل و شناسه دستگاه» — staff → device ID, then (flagged) name push ===== */
+const STAFF_STEPS = [
+  { key: 'ids', title: 'شناسهٔ هر نفر' },
+  { key: 'names', title: 'نام روی دستگاه' },
+] as const;
+
+const PUSH_ERR_FA: Record<string, string> = {
+  ...ATT_ERR_FA, busy: 'دستگاه همین حالا مشغول همگام‌سازی است؛ چند لحظه بعد دوباره امتحان کنید',
+  write_refused: 'دستگاه تغییر را نپذیرفت', refresh_failed: 'دستگاه بعد از تغییر به‌روز نشد',
+  verify_failed: 'بازخوانی بعد از ارسال با انتظار یکی نبود', backup_failed: 'پشتیبان ساخته نشد؛ چیزی ارسال نشد',
+  unsupported_user_format: 'قالب کاربران این دستگاه پشتیبانی نمی‌شود',
+};
+const pushErrFa = (e: string | null | undefined) => (e ? (PUSH_ERR_FA[e] ?? e) : '');
+const ITEM_FA: Record<string, string> = {
+  will_update: 'نام عوض می‌شود', unchanged: 'همین نام روی دستگاه هست', not_on_device: 'شناسه روی دستگاه وجود ندارد', bad_name: 'نام قابل نوشتن نیست',
+  updated: 'ارسال و بازبینی شد', skipped: 'رد شد', failed: 'ناموفق', written: 'ارسال شد', verify_mismatch: 'بازخوانی متفاوت بود',
+};
+const BAD_NAME_FA: Record<string, string> = { name_not_latin: 'برای حالت لاتین فقط حروف انگلیسی', name_empty: 'نام خالی است', name_too_long: 'نام طولانی است' };
+const faDigitsToEn = (v: string) => v.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+
+function StaffInner() {
+  const q = useAttendanceStaffIds(true);
+  const mut = useAttendanceStaffMutations();
+  const [ids, setIds] = useState<Record<number, string>>({});
+  const [names, setNames] = useState<Record<number, string>>({});
+  const [device, setDevice] = useState<AttDeviceUser[] | null>(null);
+  const [encoding, setEncoding] = useState<AttNameEncoding>('latin');
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<AttPushItem[] | null>(null);
+  const [result, setResult] = useState<AttPushResult | null>(null);
+  const wz = useWizard<typeof STAFF_STEPS[number]['key'], { v: number }>({ id: 'attendance-staff-v1', steps: STAFF_STEPS, storage: 'session', initial: { v: 1 } });
+  const staff = q.data?.staff ?? [];
+  const pushOn = Boolean(q.data?.namePushEnabled);
+
+  useEffect(() => {
+    if (!q.data) return;
+    setIds((cur) => { const n = { ...cur }; for (const s of q.data!.staff) if (n[s.crmUserId] === undefined) n[s.crmUserId] = s.deviceUserId ?? ''; return n; });
+    setNames((cur) => { const n = { ...cur }; for (const s of q.data!.staff) if (n[s.crmUserId] === undefined) n[s.crmUserId] = s.devicePushName ?? s.suggestedPushName ?? ''; return n; });
+  }, [q.data]);
+
+  const dupes = useMemo(() => {
+    const count = new Map<string, number>();
+    for (const v of Object.values(ids)) { const t = v.trim(); if (t) count.set(t, (count.get(t) ?? 0) + 1); }
+    return new Set([...count].filter(([, c]) => c > 1).map(([k]) => k));
+  }, [ids]);
+  const badIds = Object.values(ids).some((v) => v.trim() && !/^\d{1,9}$/.test(v.trim()));
+  const mapped = staff.filter((s) => (ids[s.crmUserId] ?? '').trim());
+
+  const readDevice = async () => {
+    setErr(null); setMsg(null);
+    try {
+      const r = await mut.readDevice.mutateAsync();
+      if (!r.ok) { setErr('خواندن از دستگاه انجام نشد: ' + pushErrFa(r.error)); return; }
+      setDevice(r.users);
+      setMsg(faNum(r.users.length) + ' کاربر از دستگاه خوانده شد.');
+    } catch (e) { setErr((e as Error).message); }
+  };
+
+  const saveIds = async (andNext: boolean) => {
+    setErr(null); setMsg(null);
+    try {
+      await mut.saveIds.mutateAsync(staff.map((s) => {
+        const pin = (ids[s.crmUserId] ?? '').trim();
+        return { crmUserId: s.crmUserId, deviceUserId: pin || null, deviceUserName: device?.find((d) => d.userId === pin)?.name ?? null, devicePushName: (names[s.crmUserId] ?? '').trim() || null };
+      }));
+      setMsg('ذخیره شد. ترددهای هر شناسه به نام همان نفر ثبت می‌شود.');
+      if (andNext) wz.next();
+    } catch (e) { setErr((e as Error).message); }
+  };
+
+  const openConfirm = async () => {
+    setErr(null); setResult(null);
+    try {
+      await saveIds(false);
+      const p = await mut.preview.mutateAsync(encoding);
+      if (!p.ok) { setErr('خواندن از دستگاه انجام نشد: ' + pushErrFa(p.error)); return; }
+      setDevice(p.deviceUsers);
+      setConfirm(p.items);
+    } catch (e) { setErr((e as Error).message); }
+  };
+
+  const doPush = async () => {
+    setConfirm(null);
+    try {
+      const r = await mut.push.mutateAsync(encoding);
+      setResult(r);
+      if (!r.ok) setErr('ارسال کامل نشد: ' + pushErrFa(r.error));
+      else setMsg('نام‌ها روی دستگاه نوشته و دوباره خوانده شد.');
+    } catch (e) { setErr((e as Error).message); }
+  };
+
+  const statusFor = (pin: string): { cls: string; text: string } => {
+    const t = pin.trim();
+    if (!t) return { cls: 'muted', text: 'بدون شناسه' };
+    if (!/^\d{1,9}$/.test(t)) return { cls: 'bad', text: 'فقط عدد' };
+    if (dupes.has(t)) return { cls: 'bad', text: 'این شناسه برای نفر دیگری هم وارد شده' };
+    if (!device) return { cls: 'muted', text: 'برای دیدن وضعیت، کاربران دستگاه را بخوانید' };
+    const d = device.find((u) => u.userId === t);
+    return d ? { cls: 'ok', text: 'روی دستگاه: ' + (d.name || 'بدون نام') } : { cls: 'warn', text: 'شناسه روی دستگاه وجود ندارد' };
+  };
+
+  return (
+    <section className="att-page" dir="rtl" data-testid="page-attendance-staff">
+      <div className="att-head"><Tabs current="staff" /></div>
+      <p className="att-lead">برای هر نفر، شناسه‌ای را که اثر انگشتش روی دستگاه با آن ثبت شده بنویسید. ترددهای هر شناسه با نام همان نفر در تابلو و گزارش می‌آید.</p>
+      <Stepper steps={STAFF_STEPS} current={wz.step} onGo={wz.goTo} testPrefix="att-staff-step-" />
+      {err ? <div className="att-note bad" role="alert" data-testid="att-staff-error">{err}</div> : null}
+      {msg ? <div className="att-note ok" role="status">{msg}</div> : null}
+
+      {wz.step === 'ids' && (
+        <div className="att-step-body">
+          <div className="att-toolbar">
+            <button type="button" className="nf-btn nf-btn-ghost att-btn-outline" data-testid="att-read-device" disabled={mut.readDevice.isPending} onClick={() => void readDevice()}>
+              {mut.readDevice.isPending ? 'در حال خواندن…' : device ? 'خواندن دوباره از دستگاه' : 'خواندن کاربران دستگاه'}
+            </button>
+            <span className="att-hint">فقط خوانده می‌شود؛ چیزی روی دستگاه عوض نمی‌شود.</span>
+          </div>
+          <datalist id="att-dev-users">
+            {(device ?? []).map((d) => <option key={d.uid} value={d.userId}>{d.userId + ' · ' + (d.name || 'بدون نام')}</option>)}
+          </datalist>
+          <div className="att-staff-list" data-testid="att-staff-list">
+            {staff.map((s) => {
+              const pin = ids[s.crmUserId] ?? '';
+              const st = statusFor(pin);
+              return (
+                <div className="att-staff-row" key={s.crmUserId} data-testid={'att-staff-' + s.crmUserId}>
+                  <div className="att-staff-who"><b>{s.name}</b><span className="att-hint" dir="ltr">{s.username}</span></div>
+                  <label className="att-field att-staff-id">
+                    <span className="att-sr-only">شناسه دستگاه {s.name}</span>
+                    <input dir="ltr" inputMode="numeric" list="att-dev-users" placeholder="شناسه" value={pin} aria-invalid={st.cls === 'bad' || undefined}
+                      onChange={(e) => setIds((m) => ({ ...m, [s.crmUserId]: faDigitsToEn(e.target.value).replace(/[^\d]/g, '').slice(0, 9) }))} data-testid={'att-staff-id-' + s.crmUserId} />
+                  </label>
+                  <span className={'att-staff-status ' + st.cls} data-testid={'att-staff-status-' + s.crmUserId}>{st.text}</span>
+                </div>
+              );
+            })}
+          </div>
+          <WizardActions nextLabel="ذخیره و بعدی" nextType="button" onNext={() => void saveIds(true)} nextDisabled={dupes.size > 0 || badIds} pending={mut.saveIds.isPending} testPrefix="att-staff" />
+        </div>
+      )}
+
+      {wz.step === 'names' && (
+        <div className="att-step-body">
+          <p className="att-hint">نامی که اینجا می‌نویسید روی صفحهٔ دستگاه هنگام زدن انگشت نشان داده می‌شود. فقط نام عوض می‌شود؛ اثر انگشت، کارت، رمز و سطح دسترسی دست نمی‌خورد.</p>
+          <label className="att-field att-enc"><span>نوع نوشتن نام</span>
+            <select className="att-select" value={encoding} onChange={(e) => setEncoding(e.target.value as AttNameEncoding)} data-testid="att-encoding">
+              <option value="latin">حروف انگلیسی (پیشنهادی؛ مثل نام‌های فعلی دستگاه)</option>
+              <option value="utf8">فارسی (آزمایشی؛ شاید دستگاه نشان ندهد)</option>
+            </select>
+          </label>
+          {!pushOn ? <div className="att-note muted" data-testid="att-push-off">ارسال نام به دستگاه هنوز روشن نشده است. شناسه‌ها و نام‌ها ذخیره می‌شوند و بعد از روشن شدن می‌توانید بفرستید.</div> : null}
+          <div className="att-staff-list" data-testid="att-names-list">
+            {mapped.length === 0 ? <p className="att-hint">هنوز برای کسی شناسه وارد نشده است.</p> : null}
+            {mapped.map((s) => {
+              const pin = (ids[s.crmUserId] ?? '').trim();
+              const cur = device?.find((d) => d.userId === pin);
+              const nm = names[s.crmUserId] ?? '';
+              const latinBad = encoding === 'latin' && nm.trim() !== '' && !/^[\x20-\x7e]+$/.test(nm);
+              return (
+                <div className="att-staff-row att-name-row" key={s.crmUserId} data-testid={'att-name-' + s.crmUserId}>
+                  <div className="att-staff-who"><b>{s.name}</b><span className="att-hint">شناسه <span dir="ltr">{pin}</span>{device ? ' · ' + (cur ? 'روی دستگاه: ' + (cur.name || 'بدون نام') : 'روی دستگاه نیست') : ''}</span></div>
+                  <label className="att-field att-staff-name">
+                    <span className="att-sr-only">نام روی دستگاه برای {s.name}</span>
+                    <input dir={encoding === 'latin' ? 'ltr' : 'rtl'} maxLength={24} value={nm} aria-invalid={latinBad || undefined}
+                      onChange={(e) => setNames((m) => ({ ...m, [s.crmUserId]: e.target.value }))} data-testid={'att-name-input-' + s.crmUserId} />
+                  </label>
+                  <span className={'att-staff-status ' + (latinBad ? 'bad' : 'muted')}>{latinBad ? 'فقط حروف انگلیسی' : 'حداکثر ۲۴ حرف'}</span>
+                </div>
+              );
+            })}
+          </div>
+          <div className="att-actions-row">
+            <button type="button" className="nf-btn nf-btn-ghost att-btn-outline" onClick={() => void saveIds(false)} disabled={mut.saveIds.isPending} data-testid="att-save-names">ذخیرهٔ نام‌ها</button>
+            <button type="button" className="nf-btn nf-btn-primary" onClick={() => void openConfirm()} disabled={!pushOn || mapped.length === 0 || mut.preview.isPending || mut.push.isPending} data-testid="att-push-open">
+              {mut.push.isPending ? 'در حال ارسال به دستگاه…' : mut.preview.isPending ? 'در حال آماده‌سازی…' : 'ارسال نام‌ها به دستگاه'}
+            </button>
+            <button type="button" className="nf-btn nf-btn-ghost" onClick={wz.back} data-testid="button-att-staff-back">قبلی</button>
+          </div>
+          {result ? (
+            <div className="att-result" data-testid="att-push-result">
+              <h3>نتیجهٔ ارسال</h3>
+              {result.backupFile ? <p className="att-hint">پیش از ارسال، از کاربران و اثر انگشت‌ها پشتیبان گرفته شد.{result.templatesBefore != null ? ' تعداد اثر انگشت‌ها: ' + faNum(result.templatesBefore) + (result.templatesAfter != null ? ' → ' + faNum(result.templatesAfter) : '') : ''}</p> : null}
+              <ul className="att-result-list">
+                {result.items.map((i) => (
+                  <li key={i.crmUserId} className={i.result ?? ''}><b>{i.staffName}</b> <span dir="ltr">({i.deviceUserId})</span> — {ITEM_FA[i.result === 'skipped' ? (i.detail ?? '') : (i.result ?? '')] ?? i.result}{i.result === 'updated' ? ': ' : ''}{i.result === 'updated' ? <span dir="ltr">{i.newName}</span> : null}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {confirm ? (
+        <div className="att-modal-back" role="presentation" onClick={() => setConfirm(null)}>
+          <div className="att-modal" role="dialog" aria-modal="true" aria-labelledby="att-confirm-title" onClick={(e) => e.stopPropagation()} data-testid="att-push-confirm">
+            <h3 id="att-confirm-title">نام‌ها روی دستگاه نوشته شود؟</h3>
+            <p className="att-hint">فقط نامِ کاربرانی که روی دستگاه هستند عوض می‌شود. قبل از ارسال از همهٔ کاربران و اثر انگشت‌ها پشتیبان گرفته می‌شود.</p>
+            <ul className="att-result-list">
+              {confirm.map((i) => (
+                <li key={i.crmUserId} className={i.status}>
+                  <b>{i.staffName}</b> <span dir="ltr">({i.deviceUserId})</span> — {i.status === 'will_update'
+                    ? <><bdi dir="ltr">{i.currentName || '—'}</bdi> ← <bdi dir="ltr">{i.newName}</bdi></>
+                    : i.status === 'bad_name' ? (BAD_NAME_FA[i.error ?? ''] ?? ITEM_FA.bad_name) : ITEM_FA[i.status]}
+                </li>
+              ))}
+            </ul>
+            <div className="att-actions-row">
+              <button type="button" className="nf-btn nf-btn-primary" disabled={!confirm.some((i) => i.status === 'will_update')} onClick={() => void doPush()} data-testid="att-push-confirm-yes">
+                بله، {faNum(confirm.filter((i) => i.status === 'will_update').length)} نام ارسال شود
+              </button>
+              <button type="button" className="nf-btn nf-btn-ghost" onClick={() => setConfirm(null)} data-testid="att-push-confirm-no">انصراف</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

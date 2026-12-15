@@ -7,7 +7,18 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export type AttMe = { enabled: boolean; flag: string; isAdmin: boolean; canView: boolean; canManage: boolean };
+export type AttMe = { enabled: boolean; flag: string; isAdmin: boolean; canView: boolean; canManage: boolean; namePushEnabled?: boolean };
+
+/** t1207: «پرسنل و شناسه دستگاه». */
+export type AttStaffId = { crmUserId: number; name: string; username: string; deviceUserId: string | null; devicePushName: string | null; suggestedPushName: string };
+export type AttDeviceUser = { uid: number; userId: string; name: string };
+export type AttNameEncoding = 'latin' | 'utf8';
+export type AttPushItem = {
+  crmUserId: number; staffName: string; deviceUserId: string; currentName: string | null; newName: string;
+  status: 'will_update' | 'unchanged' | 'not_on_device' | 'bad_name'; error?: string;
+  result?: 'updated' | 'skipped' | 'failed'; detail?: string;
+};
+export type AttPushResult = { ok: boolean; error: string | null; backupFile: string | null; items: AttPushItem[]; templatesBefore: number | null; templatesAfter: number | null };
 
 export type AttSettings = {
   host: string; port: number; hasCommKey: boolean;
@@ -86,6 +97,37 @@ export function useAttendanceReport(enabled: boolean, year?: number, month?: num
     queryFn: () => req<AttReport>(`/attendance/report${s ? `?${s}` : ''}`),
     retry: false,
   });
+}
+
+export function useAttendanceStaffIds(enabled: boolean) {
+  return useQuery({
+    queryKey: ['attendance-staff-ids'],
+    enabled,
+    queryFn: () => req<{ staff: AttStaffId[]; namePushEnabled: boolean }>('/attendance/staff-ids'),
+    retry: false,
+  });
+}
+
+export function useAttendanceStaffMutations() {
+  const qc = useQueryClient();
+  const invalidate = () => { void qc.invalidateQueries({ queryKey: ['attendance-staff-ids'] }); void qc.invalidateQueries({ queryKey: ['attendance-board'] }); void qc.invalidateQueries({ queryKey: ['attendance-report'] }); };
+  return {
+    readDevice: useMutation({
+      mutationFn: () => req<{ ok: boolean; error: string | null; users: AttDeviceUser[] }>('/attendance/device-users', { method: 'POST', body: '{}' }),
+    }),
+    saveIds: useMutation({
+      mutationFn: (entries: { crmUserId: number; deviceUserId: string | null; deviceUserName?: string | null; devicePushName?: string | null }[]) =>
+        req<{ staff: AttStaffId[]; namePushEnabled: boolean }>('/attendance/staff-ids', { method: 'PUT', body: JSON.stringify({ entries }) }),
+      onSuccess: invalidate,
+    }),
+    preview: useMutation({
+      mutationFn: (encoding: AttNameEncoding) => req<{ ok: boolean; error: string | null; items: AttPushItem[]; deviceUsers: AttDeviceUser[] }>('/attendance/device-names/preview', { method: 'POST', body: JSON.stringify({ encoding }) }),
+    }),
+    push: useMutation({
+      mutationFn: (encoding: AttNameEncoding) => req<AttPushResult>('/attendance/device-names/push', { method: 'POST', body: JSON.stringify({ encoding }) }),
+      onSuccess: invalidate,
+    }),
+  };
 }
 
 export function useAttendanceMutations() {
