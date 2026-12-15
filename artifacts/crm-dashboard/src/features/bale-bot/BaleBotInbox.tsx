@@ -187,6 +187,32 @@ function Inbox({ me }: { me: BbMe }) {
     const chats = dropJustReadFromUnread(listQ.data.chats);
     return chats === listQ.data.chats ? listQ.data : { ...listQ.data, chats };
   }, [listQ.data, filter]);
+  // t1192 r2 (Armita): a row that leaves the unread list stays rendered for ~200ms with the fade class, then goes, so the list does not jump.
+  const unreadViewKey = [filter, q, expert, star, platform, JSON.stringify(tagFilter)].join('|');
+  const [leaving, setLeaving] = useState<{ row: BbChat; index: number }[]>([]);
+  const prevUnreadRows = useRef<{ key: string; rows: BbChat[] }>({ key: '', rows: [] });
+  const leaveTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => { leaveTimers.current.forEach(clearTimeout); }, []);
+  useEffect(() => {
+    const rows = filter === 'unread' && listData ? listData.chats : [];
+    const prev = prevUnreadRows.current;
+    prevUnreadRows.current = { key: unreadViewKey, rows };
+    if (filter !== 'unread' || prev.key !== unreadViewKey) { setLeaving([]); return; }
+    const ids = new Set(rows.map((c) => c.id));
+    const gone = prev.rows.map((row, index) => ({ row, index })).filter((x) => !ids.has(x.row.id));
+    if (!gone.length) return;
+    setLeaving((l) => [...l.filter((x) => !gone.some((g) => g.row.id === x.row.id)), ...gone]);
+    const goneIds = new Set(gone.map((g) => g.row.id));
+    leaveTimers.current.push(setTimeout(() => setLeaving((l) => l.filter((x) => !goneIds.has(x.row.id))), 220));
+  }, [listData, filter, unreadViewKey]);
+  const listShown = useMemo(() => {
+    if (!listData || filter !== 'unread' || !leaving.length) return listData;
+    const ids = new Set(listData.chats.map((c) => c.id));
+    const chats = [...listData.chats];
+    for (const x of [...leaving].sort((a, b) => a.index - b.index)) if (!ids.has(x.row.id)) chats.splice(Math.min(x.index, chats.length), 0, x.row);
+    return { ...listData, chats };
+  }, [listData, filter, leaving]);
+  const leavingIds = useMemo(() => new Set(leaving.map((x) => x.row.id)), [leaving]);
   const allEmpty = listData && listData.counts.all === 0 && !q && filter === 'all' && !expert && !tagFilter.none && !tagFilter.ids.length;
   const mob = sel != null ? 'chat' : 'list';
   useEffect(() => { document.title = 'گفتگوهای بله | نفیس وام'; }, []);
@@ -214,7 +240,7 @@ function Inbox({ me }: { me: BbMe }) {
     <style>{'@media (max-width:1023px){body:has(.bbt .pg.chv) .diag-floating{display:none!important}}'}</style>
     <main className={`pg bbpg${mob === 'chat' ? ' chv' : ''}`}>
       <div className={`bx${allEmpty || !sel ? ' np' : ''}`} data-m={mob}>
-        <ListPane platform={platform} setPlatform={setPlatform} me={me} data={listData} loading={listQ.isLoading} sel={sel} filter={filter} setFilter={setFilter} tagFilter={tagFilter} setTagFilter={setTagFilter} q={q} setQ={setQ} expert={expert} setExpert={setExpert} toast={toast} onMark={markUnread} />
+        <ListPane leavingIds={leavingIds} platform={platform} setPlatform={setPlatform} me={me} data={listShown} loading={listQ.isLoading} sel={sel} filter={filter} setFilter={setFilter} tagFilter={tagFilter} setTagFilter={setTagFilter} q={q} setQ={setQ} expert={expert} setExpert={setExpert} toast={toast} onMark={markUnread} />
         {sel != null && chat ? <>
           <ChatPane me={me} chat={chat} messages={chatQ.data!.messages} hasMore={chatQ.data!.hasMore} toast={toast} err={err} refresh={refresh} onAsk={askContact}
             onSearch={() => setModal({ k: 'search' })} onLead={() => setModal({ k: 'lead' })} onDelete={(m) => setModal({ k: 'del', m })} back={() => nav(inboxPath(null, prefs))}
@@ -242,7 +268,7 @@ function Inbox({ me }: { me: BbMe }) {
   </div></BwInboxCtx.Provider>;
 }
 
-function ListPane({ platform = '', setPlatform, me, data, loading, sel, filter, setFilter, tagFilter, setTagFilter, q, setQ, expert, setExpert, toast, onMark }: { platform?: string; setPlatform?: (p: string) => void; me: BbMe; data?: BbChats; loading: boolean; sel: number | null; filter: string; setFilter: (f: 'all' | 'unread' | 'unlinked' | 'pending') => void; tagFilter: TagFilterState; setTagFilter: (v: TagFilterState) => void; q: string; setQ: (s: string) => void; expert: number | ''; setExpert: (n: number | '') => void; toast: (t: string) => void; onMark: (id: number, on: boolean) => void }) {
+function ListPane({ leavingIds, platform = '', setPlatform, me, data, loading, sel, filter, setFilter, tagFilter, setTagFilter, q, setQ, expert, setExpert, toast, onMark }: { platform?: string; setPlatform?: (p: string) => void; me: BbMe; data?: BbChats; loading: boolean; sel: number | null; filter: string; setFilter: (f: 'all' | 'unread' | 'unlinked' | 'pending') => void; tagFilter: TagFilterState; setTagFilter: (v: TagFilterState) => void; q: string; setQ: (s: string) => void; expert: number | ''; setExpert: (n: number | '') => void; toast: (t: string) => void; onMark: (id: number, on: boolean) => void; leavingIds?: Set<number> }) {
   const [, nav] = useLocation();
   // t1068: row menu («علامت خوانده‌نشده» / «برداشتن علامت») on right-click / long-press and on the row's ⋮ button.
   const [rowMenu, setRowMenu] = useState<number | null>(null);
@@ -347,7 +373,7 @@ function ListPane({ platform = '', setPlatform, me, data, loading, sel, filter, 
         const open = (e?: React.MouseEvent) => { if (press.current.fired) { press.current.fired = false; e?.preventDefault(); return; } setRowMenu(null); nav(inboxPath(c.id)); };
         const startPress = () => { press.current.fired = false; if (press.current.t) clearTimeout(press.current.t); press.current.t = setTimeout(() => { press.current.fired = true; setRowMenu(c.id); }, 550); };
         const endPress = () => { if (press.current.t) { clearTimeout(press.current.t); press.current.t = null; } };
-        return <li key={c.id} className={`cv-r${c.unread > 0 ? ' un' : ''}${c.markedUnread ? ' mu' : ''}${isSel ? ' sel' : ''}${flash === c.id ? ' flash' : ''}`} aria-current={isSel ? true : undefined} onClick={(e) => open(e)}
+        return <li key={c.id} className={`cv-r${c.unread > 0 ? ' un' : ''}${c.markedUnread ? ' mu' : ''}${isSel ? ' sel' : ''}${flash === c.id ? ' flash' : ''}${leavingIds?.has(c.id) ? ' t1192-leaving' : ''}`} aria-current={isSel ? true : undefined} onClick={(e) => open(e)}
           onContextMenu={(e) => { e.preventDefault(); setRowMenu(c.id); }} onTouchStart={startPress} onTouchEnd={endPress} onTouchMove={endPress} data-testid={`bb-row-${c.id}`}>
           <a className="cv-hit" href={`#${c.id}`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(e); }} aria-label={`گفتگو با ${c.name}${c.unread ? `، ${fa(c.unread)} پیام خوانده‌نشده` : ''}${c.markedUnread ? `، علامت خوانده‌نشده${c.markedBy ? ` توسط ${c.markedBy}` : ''}` : ''}${c.bots ? `، در ${fa(c.bots.length)} ربات` : ''}`} />
           <Ava name={c.name} seed={c.id} /><span className="nmr"><Nm name={c.name} />{showCid ? <Cid id={c.customer!.id} toast={toast} /> : null}{c.stars ? <StarMark n={c.stars} small /> : null}</span><span className="tm">{bbListTime(c.lastAt)}</span>

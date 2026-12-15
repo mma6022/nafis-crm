@@ -42,3 +42,23 @@ html[data-theme="dark"] .bbt .czoff.czvo>.i{color:var(--nfd-nf-brand-700-fg,#94b
 html[data-theme="dark"] .bbt .cvl .cv-r .bc-row-more .bc-own{
   background:var(--nfd-nf-surface-2-bg,#1e2647)!important;color:var(--nfd-nf-ink-soft-fg,#bcc5dc)!important;
   border:1px solid var(--nfd-nf-line-border,#2c3659)!important;border-radius:999px;padding:1px 10px}
+
+/* t1192 r2 (Armita): the filter chip row is cut mid-word at its left edge (1280). The existing edge fade was too short/soft; make it wider and solid up to ~45% so a cut chip fades out instead of ending abruptly. */
+.bbt .bfh-hs::before,.bbt .bfh-hs::after{width:64px}
+.bbt .bfh-hs::before{background:linear-gradient(to right,#fff 45%,rgba(255,255,255,0))}
+.bbt .bfh-hs::after{background:linear-gradient(to left,#fff 45%,rgba(255,255,255,0))}
+html[data-theme="dark"] .bbt .bfh-hs::before{background:linear-gradient(to right,#1c2232 45%,rgba(28,34,50,0))}
+html[data-theme="dark"] .bbt .bfh-hs::after{background:linear-gradient(to left,#1c2232 45%,rgba(28,34,50,0))}
+
+/* t1192 r2 (Armita): the 2px navy «open bracket» of t1068 joins the SELECTED list row to the chat column. When the URL names a chat that is not in the list
+   («این گفتگو پیدا نشد», no selected row) the bracket framed the middle column on three sides like a focus ring. Only then, use the normal 1px separator. */
+@media (min-width:1024px){
+  .app-main .bbt.bw-on .pg.bbpg .bx:not(.np):not(:has(.cv-r.sel))>.pane.ch{border-color:transparent;border-inline-start:1px solid var(--nf-line,#E4E7F0)}
+  .app-main .bbt.bw-on .pg.bbpg .bx:not(.np):not(:has(.cv-r.sel))>.pane.lst::after{display:none}
+  html[data-theme="dark"] .app-main .bbt.bw-on .pg.bbpg .bx:not(.np):not(:has(.cv-r.sel))>.pane.ch{border-inline-start-color:rgba(255,255,255,.08)}
+}
+
+/* t1192 r2 (Armita): a chat that leaves «خوانده‌نشده» fades out (~200ms) instead of jumping away. */
+.bbt .cvl .cv-r.t1192-leaving{animation:t1192-leave .2s ease forwards;pointer-events:none;overflow:hidden}
+@keyframes t1192-leave{from{opacity:1;max-height:220px}to{opacity:0;max-height:0;padding-top:0;padding-bottom:0;border-top-width:0;border-bottom-width:0}}
+@media (prefers-reduced-motion:reduce){.bbt .cvl .cv-r.t1192-leaving{animation-duration:1ms}}

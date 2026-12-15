@@ -242,3 +242,8 @@ html[data-theme='dark'] .xd-more.sheet { --xd-more-fade-c: rgba(16,22,50,.92); }
 html[data-xdock='collapsed'] { --xd-pad-b: 24px; }
 html[data-xdock='collapsed'] .bbt.bw-on { --bws-dock-clear: 12px !important; }
 html[data-xdock='collapsed'] .dci, html[data-xdock='collapsed'] .dci-page { --dci-end-pad: 24px; } /* «امروز»: set on the padded elements themselves (a body:has() custom property is not re-evaluated when only html[data-xdock] flips) */
+
+/* ===== t1192 r2 (Armita optional polish) =====
+ * 1) Collapsed dock = 44x72 handle at the bottom-right, over the chat list column: give the list scroll area 72px bottom padding so its last row scrolls clear of the handle. */
+html[data-xdock='collapsed'] .bbt .bfh-lbody,
+html[data-xdock='collapsed'] .bbt .lst.pane { padding-bottom: 72px; }
