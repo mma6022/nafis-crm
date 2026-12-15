@@ -290,7 +290,9 @@ export function saveStaffIds(entries: { crmUserId: number; deviceUserId: string 
     crmUserId: Number(e.crmUserId),
     deviceUserId: e.deviceUserId == null ? "" : String(e.deviceUserId).replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).trim(),
     deviceUserName: e.deviceUserName ?? null,
-    devicePushName: e.devicePushName == null ? undefined : String(e.devicePushName).replace(/\s+/g, " ").trim().slice(0, 64) || null,
+    // r2 (Armita): titles «آقای»/«خانم»/«آقا» are never written to the device — strip them from the start of the name.
+    devicePushName: e.devicePushName == null ? undefined
+      : String(e.devicePushName).replace(/\s+/g, " ").trim().replace(/^(?:(?:آقای|خانم|خانوم|آقا)\s+)+/u, "").trim().slice(0, 64) || null,
   })).filter((e) => Number.isInteger(e.crmUserId) && !ATTENDANCE_EXCLUDED_USER_IDS.includes(e.crmUserId));
   const seen = new Map<string, number>();
   for (const e of clean) {

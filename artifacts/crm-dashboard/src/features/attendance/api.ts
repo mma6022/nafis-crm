@@ -10,7 +10,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 export type AttMe = { enabled: boolean; flag: string; isAdmin: boolean; canView: boolean; canManage: boolean; namePushEnabled?: boolean };
 
 /** t1207: «پرسنل و شناسه دستگاه». */
-export type AttStaffId = { crmUserId: number; name: string; username: string; deviceUserId: string | null; devicePushName: string | null; suggestedPushName: string };
+export type AttStaffId = { crmUserId: number; name: string; username: string; deviceUserId: string | null; devicePushName: string | null };
 export type AttDeviceUser = { uid: number; userId: string; name: string };
 export type AttNameEncoding = 'latin' | 'utf8';
 export type AttPushItem = {

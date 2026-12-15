@@ -156,3 +156,32 @@ html[data-theme="dark"] .att-result-list li.updated, html[data-theme="dark"] .at
 html[data-theme="dark"] .att-result-list li.failed, html[data-theme="dark"] .att-result-list li.bad_name { background-color: var(--nfd-nf-danger-50-bg); }
 html[data-theme="dark"] .att-result-list li.not_on_device { background-color: var(--nfd-nf-warning-50-bg); }
 html[data-theme="dark"] .att-modal-back { background: rgba(0, 0, 0, 0.6); }
+
+/* ===== t1207 r2 (Armita review) ===== */
+.att-staff-page { padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px)); }
+.att-staff-row { grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr); }
+.att-staff-idwrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.att-staff-idwrap .att-staff-id { flex: 0 0 170px; }
+.att-staff-idwrap .att-staff-status { flex: 1 1 auto; min-width: 0; }
+.att-staff-id input[list]::-webkit-calendar-picker-indicator { display: none !important; -webkit-appearance: none; opacity: 0; }
+.att-staff-id input[list] { appearance: none; -webkit-appearance: none; padding-left: 34px; background-repeat: no-repeat; background-position: left 12px center; background-size: 14px 14px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23172950' stroke-opacity='.7' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+html[data-theme="dark"] .att-staff-id input[list] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238599DE' stroke-opacity='.7' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+.att-enc { margin-bottom: 0; }
+.att-enc-desc { margin: 16px 0 14px; }
+.att-staff-actions { flex-direction: row; justify-content: space-between; }
+.att-actions-left { display: flex; flex-direction: row-reverse; gap: 10px; align-items: center; }
+.att-cf-who { font-size: 0.98rem; }
+.att-cf-line { font-size: 0.9rem; opacity: 0.95; }
+.att-tpl.same { font-weight: 600; }
+.att-tpl.warn { font-weight: 700; color: #9a3412; background: #fff7ed; border-radius: 6px; padding: 0 6px; }
+html[data-theme="dark"] .att-tpl.warn { color: #f0a872; background-color: var(--nfd-nf-warning-50-bg); }
+@media (max-width: 760px) {
+  .att-staff-row { grid-template-columns: minmax(0, 1fr); }
+  .att-staff-idwrap { flex-wrap: wrap; }
+  .att-staff-idwrap .att-staff-id { flex: 0 0 140px; }
+}
+@media (max-width: 520px) {
+  .att-staff-actions { flex-direction: column-reverse; align-items: stretch; }
+  .att-actions-left { flex-direction: column; align-items: stretch; }
+}

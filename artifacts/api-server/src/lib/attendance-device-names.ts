@@ -14,7 +14,7 @@ import {
 import { ZkError, readRawUsers, withZkTcpSession, zkErrorCode, type ZkTcpSession } from "./zk-client";
 import {
   CMD_ACK_OK, CMD_DB_RRQ, CMD_GET_FREE_SIZES, CMD_REFRESHDATA, CMD_USER_WRQ, FCT_FINGERTMP, USER_NAME_LEN, USER_NAME_OFF,
-  countTemplates, encodeDeviceName, parseFreeSizes, rawUserRecords72, replaceUserName, transliterateFa,
+  countTemplates, encodeDeviceName, parseFreeSizes, rawUserRecords72, replaceUserName,
   userRecordName, userRecordUid, userRecordUserId, type DeviceNameEncoding,
 } from "./zk-protocol";
 
@@ -44,7 +44,7 @@ function toDeviceUser(rec: Buffer): DeviceUser {
 
 export type StaffIdRow = {
   crmUserId: number; name: string; username: string;
-  deviceUserId: string | null; devicePushName: string | null; suggestedPushName: string;
+  deviceUserId: string | null; devicePushName: string | null;
 };
 
 /** Staff list for the page: every active CRM user (user 29 excluded) with its device ID and the name to push. */
@@ -57,7 +57,6 @@ export function listStaffIds(): StaffIdRow[] {
       crmUserId: s.id, name: s.name, username: s.username,
       deviceUserId: m?.deviceUserId ?? null,
       devicePushName: m?.devicePushName ?? null,
-      suggestedPushName: transliterateFa(s.name) || s.username.replace(/[^\x20-\x7e]/g, "").slice(0, USER_NAME_LEN),
     };
   });
 }
@@ -76,10 +75,12 @@ function planFor(records: Buffer[], encoding: DeviceNameEncoding, onlyIds?: numb
     if (!s.deviceUserId) continue;
     if (onlyIds && !onlyIds.includes(s.crmUserId)) continue;
     if (ATTENDANCE_EXCLUDED_USER_IDS.includes(s.crmUserId)) continue;
-    const newName = (s.devicePushName || s.suggestedPushName || "").trim();
+    // r2 (Armita): never fall back to an automatic/transliterated name — only a name saved on this page is sent.
+    const newName = (s.devicePushName || "").trim();
     const rec = records.find((r) => userRecordUserId(r) === s.deviceUserId);
     const item: PushPlanItem = { crmUserId: s.crmUserId, staffName: s.name, deviceUserId: s.deviceUserId, currentName: rec ? userRecordName(rec) : null, newName, status: "will_update" };
     if (!rec) { item.status = "not_on_device"; items.push(item); continue; }
+    if (!newName) { item.status = "unchanged"; items.push(item); continue; } // empty field = keep the device's name
     let bytes: Buffer;
     try { bytes = encodeDeviceName(newName, encoding); }
     catch (e) { item.status = "bad_name"; item.error = (e as Error).message; items.push(item); continue; }
