@@ -147,9 +147,9 @@ export function VoiceMini({ src, duration }: { src: string; duration?: number | 
       onTimeUpdate={(e) => { setCur(e.currentTarget.currentTime); takeDur(e.currentTarget); }}
       onLoadedMetadata={(e) => { takeDur(e.currentTarget); t1210Apply(e.currentTarget, t1210Get()); }}
       onDurationChange={(e) => takeDur(e.currentTarget)} />
-    <button type="button" className={'t1210-spd' + (speed !== 1 ? ' on' : '')} data-testid="bb-voice-speed" aria-label="سرعت پخش" title={'سرعت پخش: ' + t1210Fa(speed) + ' برابر'}
+    <button type="button" className={'t1210-spd' + (speed !== 1 ? ' on' : '')} data-testid="bb-voice-speed" aria-label={'سرعت پخش: ' + t1210Fa(speed) + ' برابر'} title={'سرعت پخش: ' + t1210Fa(speed) + ' برابر'}
       onClick={(e) => { e.stopPropagation(); nextSpeed(); }} onKeyDown={(e) => e.stopPropagation()}>
-      <span aria-hidden="true">{t1210Label(speed)}</span><span className="t1210-sr">{'، ' + t1210Fa(speed) + ' برابر'}</span></button>
+      {t1210Label(speed)}</button>
   </div>;
 }
 
