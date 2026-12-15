@@ -63,9 +63,16 @@ export function decodePayload(buf: Buffer): ZkHeader {
   };
 }
 
+/**
+ * ZK TCP framing: 0x5050, 0x7d82 as little-endian 16-bit words (wire bytes 50 50 82 7d),
+ * then uint32LE payload length. (Writing TCP_MAGIC with writeUInt32LE reversed the bytes,
+ * which real devices silently ignore.)
+ */
+export const TCP_MAGIC_BYTES = Buffer.from([0x50, 0x50, 0x82, 0x7d]);
+
 export function wrapTcp(payload: Buffer): Buffer {
   const prefix = Buffer.alloc(8);
-  prefix.writeUInt32LE(TCP_MAGIC, 0);
+  TCP_MAGIC_BYTES.copy(prefix, 0);
   prefix.writeUInt32LE(payload.length, 4);
   return Buffer.concat([prefix, payload]);
 }
@@ -77,8 +84,7 @@ export class TcpAssembler {
     this.buf = Buffer.concat([this.buf, chunk]);
     const out: Buffer[] = [];
     while (this.buf.length >= 8) {
-      const magic = this.buf.readUInt32LE(0);
-      if (magic !== TCP_MAGIC) {
+      if (!this.buf.subarray(0, 4).equals(TCP_MAGIC_BYTES)) {
         // resync: drop a byte
         this.buf = this.buf.subarray(1);
         continue;
@@ -182,7 +188,9 @@ export function encodePunch(p: ZkPunch): Buffer {
 
 export function decodePunches(buf: Buffer): ZkPunch[] {
   const out: ZkPunch[] = [];
-  const recSize = buf.length % ATT_REC === 0 && buf.length >= ATT_REC ? ATT_REC
+  // 22-byte records: LX19W (fw 6.60) — uid u16 @0, user-id string @2 (9 bytes), status @11, verify @12, time u32 @13.
+  const recSize = buf.length >= 22 && buf.length % 22 === 0 && buf.length % ATT_REC !== 0 && buf.length % 16 !== 0 ? 22
+    : buf.length % ATT_REC === 0 && buf.length >= ATT_REC ? ATT_REC
     : buf.length % 16 === 0 ? 16 : ATT_REC;
   for (let off = 0; off + recSize <= buf.length; off += recSize) {
     const rec = buf.subarray(off, off + recSize);
@@ -194,6 +202,16 @@ export function decodePunches(buf: Buffer): ZkPunch[] {
         punchedAtDevice: decodeZkTime(rec.readUInt32LE(24)),
         status: rec.readUInt8(28),
         punch: rec.readUInt8(29),
+      });
+    } else if (recSize === 22) {
+      const uid = rec.readUInt16LE(0);
+      const userId = cString(rec.subarray(2, 11));
+      if (!uid && !userId) continue;
+      out.push({
+        userId: userId || String(uid),
+        punchedAtDevice: decodeZkTime(rec.readUInt32LE(13)),
+        status: rec.readUInt8(11),
+        punch: rec.readUInt8(12),
       });
     } else {
       const uid = rec.readUInt16LE(0);
