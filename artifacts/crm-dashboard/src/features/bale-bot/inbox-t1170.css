@@ -11,6 +11,14 @@
   .app-shell.glass-ui.gl-dock .bbt.bw-on.bw-fh .bx>.lst.pane{
     margin-bottom:calc(var(--xd-gap,16px) + var(--xd-h,84px) + var(--xd-safe-b,0px) + 8px);height:auto}
 }
+/* t1192: collapsed expert dock = only the 44×72 handle on the right edge → the columns run to the bottom of the viewport again (same as the sidebar shells, t1105 r2). */
+@media (min-width:1024px){
+  html[data-xdock='collapsed'] .app-shell.glass-ui.gl-dock .app-main .bbt.bw-on.bw-fh .pg.bbpg .bx>.pane,
+  html[data-xdock='collapsed'] .app-shell.glass-ui.gl-dock .bbt.bw-on.bw-fh .bx>.pane,
+  html[data-xdock='collapsed'] .app-shell.glass-ui.gl-dock .bbt.bw-on.bw-fh .bx>.pane.ch,
+  html[data-xdock='collapsed'] .app-shell.glass-ui.gl-dock .bbt.bw-on.bw-fh .bx>.bws-ctx.pane,
+  html[data-xdock='collapsed'] .app-shell.glass-ui.gl-dock .bbt.bw-on.bw-fh .bx>.lst.pane{margin-bottom:0;height:100%}
+}
 /* 2. «فقط مشاهده» is informational (another expert's bot): grey/navy with the lock icon. Red stays for «ربات قطع است» (.czoff). */
 .bbt .czoff.czvo{color:var(--nf-ink-soft,#3D4A6B);background:var(--nf-surface-2,#EFF1F8);border:1px solid var(--nf-line,#E3E6F0);border-radius:12px;padding:6px 12px;margin:0;line-height:1.7;flex-wrap:wrap}
 .bbt .czoff.czvo>.i{color:var(--nf-brand-700,#212C85);flex:none}

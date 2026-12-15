@@ -40,9 +40,59 @@ export function syncMeUnreadFromList(qc: QueryClient) {
   if (best) qc.setQueryData(['bale-bot-me'], (old: BbMe | null | undefined) => (old && old.unread !== best!.n ? { ...old, unread: best!.n } : old));
 }
 
-/** Instantly turn the list row white (drop `.un`/`.mu`) for this viewer; other staff pick it up on the next list poll. */
+/** t1192: chats this viewer has just read here (list row id -> lastAt at that moment). While the «خوانده‌نشده» filter is on they must not
+ *  come back from a poll that was already in flight, so the unread list drops them at once and only shows them again when a newer message
+ *  arrives or the viewer marks them unread. Per tab, in memory. */
+const justRead = new Map<number, string>();
+export function noteBbChatRead(rowId: number, lastAt: string | null | undefined) { justRead.set(rowId, lastAt ?? ''); }
+export function forgetBbChatRead(rowId: number) { justRead.delete(rowId); }
+export function resetBbChatReadNotes() { justRead.clear(); }
+/** Pure: the «خوانده‌نشده» list without the rows that were just read here (a newer message or «علامت خوانده‌نشده» brings a row back). Same array when nothing to drop. */
+export function dropJustReadFromUnread<T extends { id: number; lastAt: string | null; markedUnread?: boolean }>(chats: T[]): T[] {
+  if (!justRead.size) return chats;
+  const out = chats.filter((c) => {
+    const at = justRead.get(c.id);
+    if (at === undefined) return true;
+    if (c.markedUnread || (c.lastAt ?? '') > at) { justRead.delete(c.id); return true; }
+    return false;
+  });
+  return out.length === chats.length ? chats : out;
+}
+
+/** Pure list patch: a chat got a newer message (incoming in the open thread, or just sent). The row takes the new time / preview and moves up
+ *  to its place by last-message time (inside its star level when «فضای کار بله» stars are on), so «همه» is ordered right without waiting for the 5s poll. */
+export function bbChatsBumped(old: BbChats | undefined, chatId: number, patch: { lastAt: string; lastPreview?: string | null; lastOut?: boolean }): BbChats | undefined {
+  if (!old) return old;
+  const i = old.chats.findIndex((c) => c.id === chatId || !!c.bots?.some((b) => b.id === chatId));
+  if (i < 0) return old;
+  const cur = old.chats[i]!;
+  if ((cur.lastAt ?? '') > patch.lastAt) return old; // never move a row back
+  const row: BbChat = { ...cur, lastAt: patch.lastAt, ...(patch.lastPreview !== undefined ? { lastPreview: patch.lastPreview } : {}), ...(patch.lastOut !== undefined ? { lastOut: patch.lastOut } : {}) };
+  const rest = old.chats.filter((_, k) => k !== i);
+  const stars = (c: BbChat) => c.stars ?? 0;
+  let at = rest.findIndex((c) => stars(c) < stars(row) || (stars(c) === stars(row) && (c.lastAt ?? '') <= patch.lastAt));
+  if (at < 0) at = rest.length;
+  return { ...old, chats: [...rest.slice(0, at), row, ...rest.slice(at)] };
+}
+export function bumpBbChatLocal(qc: QueryClient, chatId: number, patch: { lastAt: string; lastPreview?: string | null; lastOut?: boolean }) {
+  for (const [, d] of qc.getQueriesData<BbChats>({ queryKey: ['bb-chats'] })) {
+    const row = d?.chats.find((c) => c.id === chatId || !!c.bots?.some((b) => b.id === chatId));
+    if (row && justRead.has(row.id) && patch.lastAt > (justRead.get(row.id) ?? '')) justRead.set(row.id, patch.lastAt); // the open (already read) chat stays out of the unread list
+  }
+  qc.setQueriesData<BbChats>({ queryKey: ['bb-chats'] }, (old) => bbChatsBumped(old, chatId, patch));
+}
+
+/** Instantly turn the list row white (drop .un / .mu) for this viewer; other staff pick it up on the next list poll. */
 export function markBbChatReadLocal(qc: QueryClient, chatId: number) {
   if (chatId == null || !Number.isFinite(chatId)) return;
+  // t1192: remember it before the cache is patched, so the unread filter drops the row in the same render.
+  const thread = qc.getQueryData<ChatPage>(['bb-chat', chatId]);
+  let noted = false;
+  for (const [, d] of qc.getQueriesData<BbChats>({ queryKey: ['bb-chats'] })) {
+    const row = d?.chats.find((c) => c.id === chatId || !!c.bots?.some((b) => b.id === chatId));
+    if (row) { noteBbChatRead(row.id, row.lastAt); noted = true; }
+  }
+  if (!noted && thread) noteBbChatRead(chatId, thread.chat.lastAt);
   qc.setQueriesData<BbChats>({ queryKey: ['bb-chats'] }, (old) => bbChatsMarkedRead(old, chatId));
   qc.setQueryData(['bb-chat', chatId], (old: ChatPage | undefined) => (old && old.chat.unread ? { ...old, chat: { ...old.chat, unread: 0 } } : old));
   syncMeUnreadFromList(qc);
@@ -58,6 +108,7 @@ export function bbChatsMarkedUnread(old: BbChats | undefined, chatId: number, on
   return { ...old, chats, counts: { ...old.counts, unread: Math.max(0, (old.counts.unread ?? 0) + d) } };
 }
 export function markBbChatUnreadLocal(qc: QueryClient, chatId: number, on: boolean) {
+  if (on) { forgetBbChatRead(chatId); for (const [, d] of qc.getQueriesData<BbChats>({ queryKey: ['bb-chats'] })) { const row = d?.chats.find((c) => c.id === chatId || !!c.bots?.some((b) => b.id === chatId)); if (row) forgetBbChatRead(row.id); } }
   qc.setQueriesData<BbChats>({ queryKey: ['bb-chats'] }, (old) => bbChatsMarkedUnread(old, chatId, on, qc.getQueryData<{ name?: string }>(['bale-bot-me'])?.name));
   syncMeUnreadFromList(qc);
 }

@@ -230,3 +230,15 @@ html[data-theme='dark'] .xd-more.sheet { --xd-more-fade-c: rgba(16,22,50,.92); }
   .xd-more.sheet::after { opacity: var(--xd-more-fade-o); }
   @keyframes xd-more-fade-out { from { --xd-more-fade-o: 1; } to { --xd-more-fade-o: 0; } }
 }
+
+/* ===== t1192 (Mohammad 2026-12-14): two layout fixes under the expert dock =====
+ * 1) «گفتگوی ربات‌ها» (Bale workspace, .bbt.bw-on) is a three-column workbench that must use the whole width. The generic dock page frame
+ *    above caps every direct child of .app-main at 1240px and centres it, which left wide empty bands left and right (340px each at 1920).
+ *    Only this workbench is exempt; every other page keeps the 1240 frame.
+ * 2) Collapsed = a 44×72 handle on the right edge, not a bar. The bottom clearance of the page flow and of the full-height workbench / «امروز»
+ *    page used to stay ≈98px (just 14px less than open), so content never grew into the freed space. Fixed bars that must sit above the
+ *    handle (.bws-tabs, .clx-mbar via --xd-clear) are untouched. */
+.glass-ui.gl-dock .app-main > .bbt.bw-on { max-width: none; margin-inline: 0; }
+html[data-xdock='collapsed'] { --xd-pad-b: 24px; }
+html[data-xdock='collapsed'] .bbt.bw-on { --bws-dock-clear: 12px !important; }
+html[data-xdock='collapsed'] .dci, html[data-xdock='collapsed'] .dci-page { --dci-end-pad: 24px; } /* «امروز»: set on the padded elements themselves (a body:has() custom property is not re-evaluated when only html[data-xdock] flips) */

@@ -109,8 +109,9 @@ ok("Inbox reads prefs on mount, writes on change, and navigates through inboxPat
   assert.match(inbox, /writeInboxPrefs\(n\)/);
   assert.match(inbox, /nav\(inboxPath\(c\.id\)\)/);
   assert.match(inbox, /nav\(inboxPath\(null, prefs\)\)/);
-  assert.match(inbox, /mergeStickyChats/);
-  assert.match(inbox, /stickyBag/);
+  // t1192: a just-read chat now LEAVES the unread list at once (the filter itself still persists) - see t1192-inbox-read-order-fixture.mjs
+  assert.doesNotMatch(inbox, /mergeStickyChats|stickyBag/);
+  assert.match(inbox, /dropJustReadFromUnread/);
   assert.match(inbox, /filter !== 'unread'/);
   assert.doesNotMatch(inbox, /useState<'all' \| 'unread' \| 'unlinked' \| 'pending'>\('all'\)/);
 });

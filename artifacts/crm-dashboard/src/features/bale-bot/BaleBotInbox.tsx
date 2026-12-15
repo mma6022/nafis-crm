@@ -21,8 +21,8 @@ import { DocPanel, DocPanelSheet, DocStrip, DocTagSheet, DocTagUnder, jumpToMess
 import { sameRoleName, FailedOutbox, VoiceMini, deliverOutbox, discardFailedStored, failLine, useHiddenStored } from './FailedOutbox';
 import { newClientKey, useOutbox, type OutboxItem } from './send-outbox';
 import { bbChatAfterCursor, hasBbChatPending, mergeBbChatAfter, mergeBbChatChanged, replaceBbChatMessage } from './merge-bb-chat-after';
-import { markBbChatReadLocal, markBbChatUnreadLocal, syncMeUnreadFromList } from './mark-bb-chat-read';
-import { inboxPath, mergeStickyChats, readInboxPrefs, stickyBag, writeInboxPrefs, type InboxFilter, type InboxPrefs } from './inbox-prefs';
+import { bumpBbChatLocal, dropJustReadFromUnread, markBbChatReadLocal, markBbChatUnreadLocal, syncMeUnreadFromList } from './mark-bb-chat-read';
+import { inboxPath, readInboxPrefs, writeInboxPrefs, type InboxFilter, type InboxPrefs } from './inbox-prefs';
 import { BaleTagFilter, BaleTagSummary, BaleChatTags, TagChips, tagQuery, type TagFilterState } from '@/features/consult-tags';
 import { CustomerNameEdit } from '@/features/customer-name-edit/CustomerNameEdit';
 // «فضای کار بله» v1.0 (flag.bale_workspace_v1, OFF by default): every hook below is inert while me.workspace is absent.
@@ -150,6 +150,11 @@ function Inbox({ me }: { me: BbMe }) {
       void bbFetch<Page>(`/bale-bot/chats/${sel}?merged=1&after=${after}${since ? `&since=${encodeURIComponent(since)}` : ''}`).then((d) => {
         if (!on) return;
         qc.setQueryData(['bb-chat', sel], (old: Page | undefined) => mergeBbChatChanged(mergeBbChatAfter(old, d), d.changed));
+        // t1192: a message that just arrived in the open thread moves its list row to the top now (no wait for the 5s list poll).
+        const known = new Set((cur?.messages ?? []).map((m) => m.id));
+        const fresh = d.messages.filter((m) => !known.has(m.id) && m.dir !== 'sys' && !m.campaign);
+        const newest = fresh[fresh.length - 1];
+        if (newest) bumpBbChatLocal(qc, sel, { lastAt: newest.at, lastPreview: newest.text, lastOut: newest.dir === 'out' });
         if (d.now) since = d.now;
       }).catch(() => undefined).finally(() => {
         inFlight = false;
@@ -175,24 +180,13 @@ function Inbox({ me }: { me: BbMe }) {
   useEffect(() => { if (listQ.data && !expert) syncMeUnreadFromList(qc); }, [listQ.data, expert, qc]);
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['bb-chats'] }); void qc.invalidateQueries({ queryKey: ['bb-chat', sel] }); void qc.invalidateQueries({ queryKey: ['bale-bot-me'] }); };
   const chat = chatQ.data?.chat ?? null;
-  // Keep a just-read (or otherwise dropped) chat visible in the current filter until the expert changes it, so the row does not jump away.
-  const stickyKey = `${filter}\0${q}\0${expert}\0${star}\0${JSON.stringify(tagFilter)}`;
-  const stickyMap = stickyBag<BbChat>(stickyKey);
-  const [stickyN, setStickyN] = useState(0);
-  useEffect(() => {
-    if (filter !== 'unread' || sel == null) return;
-    const row = (chat && chat.id === sel ? chat : null) ?? listQ.data?.chats.find((c) => c.id === sel);
-    if (!row) return;
-    const prev = stickyMap.get(sel);
-    if (prev && prev.unread === row.unread && prev.lastAt === row.lastAt) return;
-    stickyMap.set(sel, row);
-    setStickyN((n) => n + 1);
-  }, [filter, sel, chat, listQ.data, stickyMap]);
+  // t1192 (Mohammad): a chat that is read (opened) under «خوانده‌نشده» leaves that list at once, without a refresh (this replaces the t1017 «keep a just-read chat visible»).
+  // The filter itself still persists across opening a chat (t1017 prefs). In «همه» the row is placed by last-message time (bumpBbChatLocal / server order).
   const listData = useMemo(() => {
     if (!listQ.data || filter !== 'unread') return listQ.data;
-    const chats = mergeStickyChats(listQ.data.chats, stickyMap.values());
+    const chats = dropJustReadFromUnread(listQ.data.chats);
     return chats === listQ.data.chats ? listQ.data : { ...listQ.data, chats };
-  }, [listQ.data, filter, stickyN, stickyMap]);
+  }, [listQ.data, filter]);
   const allEmpty = listData && listData.counts.all === 0 && !q && filter === 'all' && !expert && !tagFilter.none && !tagFilter.ids.length;
   const mob = sel != null ? 'chat' : 'list';
   useEffect(() => { document.title = 'گفتگوهای بله | نفیس وام'; }, []);
@@ -721,6 +715,7 @@ function Composer({ me, chat, reply, edit, clear, toast, err, refresh }: { me: B
     if (!edit) { setText(''); setFile(null); clear(); }
     try {
       if (!edit) markBbChatReadLocal(qc, chat.id);
+      if (!edit) bumpBbChatLocal(qc, chat.id, { lastAt: new Date().toISOString(), lastPreview: sentText || null, lastOut: true }); // t1192: the reply puts this chat at the top of the list at once
       if (!edit) {
         /* t1169: a new text / voice / file goes through the local outbox with a client key. If the request gets no answer
            (internet dropped) the item stays in the thread as «ارسال نشد» with «ارسال دوباره» / «حذف»; the voice blob is kept in IndexedDB. */

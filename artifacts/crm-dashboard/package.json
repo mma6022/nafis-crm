@@ -63,7 +63,8 @@
     "test:t1038-no-dnd": "node --experimental-strip-types scripts/t1038-no-dnd-fixture.mjs",
     "test:t1115-contract-fields": "node --experimental-strip-types scripts/t1115-contract-fields-fixture.mjs",
     "test:t1113-r2-ui": "node --experimental-strip-types scripts/t1113-r2-ui-fixture.mjs",
-    "test:t1113-r3-ui": "node --experimental-strip-types scripts/t1113-r3-ui-fixture.mjs"
+    "test:t1113-r3-ui": "node --experimental-strip-types scripts/t1113-r3-ui-fixture.mjs",
+    "test:t1192-inbox-read-order": "node --experimental-strip-types scripts/t1192-inbox-read-order-fixture.mjs"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",
