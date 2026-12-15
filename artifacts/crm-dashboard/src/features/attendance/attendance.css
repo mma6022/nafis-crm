@@ -35,3 +35,34 @@
 .att-map-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; background: #fff; border: 1px solid var(--nf-line, #e7e5e4); border-radius: 12px; padding: 10px 12px; }
 @media (max-width: 640px) { .att-map-row { grid-template-columns: 1fr; } }
 .att-off { opacity: 0.55; }
+
+/* t1201: dark theme for the attendance pages (board / report / settings). Scoped to html[data-theme="dark"]; light theme untouched.
+   background-color (not the shorthand) so nothing else on these elements is reset. */
+html[data-theme="dark"] .att-page { color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-page h1, html[data-theme="dark"] .att-page h2, html[data-theme="dark"] .att-page h3, html[data-theme="dark"] .att-field span, html[data-theme="dark"] .att-card b { color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-lead, html[data-theme="dark"] .att-hint, html[data-theme="dark"] .att-card .meta { color: var(--nfd-nf-ink-muted-fg); }
+html[data-theme="dark"] .att-tabs a, html[data-theme="dark"] .att-tabs button { background-color: var(--nfd-nf-white-bg); border-color: var(--nfd-nf-line-border); color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-tabs a.is-on, html[data-theme="dark"] .att-tabs button.is-on { background-color: var(--nfd-nf-brand-600-bg); border-color: var(--nfd-nf-brand-600-border); color: #fff; }
+html[data-theme="dark"] .att-note { color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-note.warn { background-color: var(--nfd-nf-warning-50-bg); border-color: var(--nfd-nf-warning-border); color: var(--nfd-nf-warning-50-fg); }
+html[data-theme="dark"] .att-note.ok { background-color: var(--nfd-nf-success-50-bg); border-color: var(--nfd-nf-success-border); color: var(--nfd-nf-success-50-fg); }
+html[data-theme="dark"] .att-note.bad { background-color: var(--nfd-nf-danger-50-bg); border-color: var(--nfd-nf-danger-border); color: var(--nfd-nf-danger-50-fg); }
+html[data-theme="dark"] .att-note.muted { background-color: var(--nfd-nf-surface-2-bg); border-color: var(--nfd-nf-line-border); color: var(--nfd-nf-ink-soft-fg); }
+html[data-theme="dark"] .att-field input, html[data-theme="dark"] .att-field select { background-color: var(--nfd-nf-surface-bg); border-color: var(--nfd-nf-line-border); color: var(--nfd-nf-ink-fg); color-scheme: dark; }
+html[data-theme="dark"] .att-field input::placeholder { color: var(--nfd-nf-ink-faint-fg); }
+html[data-theme="dark"] .att-field input:disabled, html[data-theme="dark"] .att-field select:disabled { background-color: var(--nfd-nf-surface-2-bg); color: var(--nfd-nf-ink-muted-fg); }
+html[data-theme="dark"] .att-card, html[data-theme="dark"] .att-map-row, html[data-theme="dark"] .att-table-wrap { background-color: var(--nfd-nf-white-bg); border-color: var(--nfd-nf-line-border); color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-table th { background-color: var(--nfd-nf-surface-2-bg); color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-table th, html[data-theme="dark"] .att-table td { border-bottom-color: var(--nfd-nf-line-soft-bg); }
+html[data-theme="dark"] .att-pill.present { background-color: var(--nfd-nf-success-50-bg); color: #7fd4a5; }
+html[data-theme="dark"] .att-pill.left { background-color: var(--nfd-nf-brand-100-bg); color: var(--nfd-nf-brand-200-fg); }
+html[data-theme="dark"] .att-pill.absent { background-color: var(--nfd-nf-danger-50-bg); color: #f3a0a3; }
+html[data-theme="dark"] .att-pill.not_yet { background-color: var(--nfd-nf-warning-50-bg); color: #e6c37a; }
+html[data-theme="dark"] .att-pill.off, html[data-theme="dark"] .att-pill.unmapped { background-color: var(--nfd-nf-surface-2-bg); color: var(--nfd-nf-ink-soft-fg); }
+html[data-theme="dark"] .att-pill.late { background-color: #3a2414; color: #f0a872; }
+
+html[data-theme="dark"] .att-map-row select, html[data-theme="dark"] .att-page select, html[data-theme="dark"] .att-page input[type="text"], html[data-theme="dark"] .att-page input:not([type]) { background-color: var(--nfd-nf-surface-bg); border-color: var(--nfd-nf-line-border); color: var(--nfd-nf-ink-fg); color-scheme: dark; }
+html[data-theme="dark"] .att-map-row .att-hint, html[data-theme="dark"] .att-map-row span, html[data-theme="dark"] .att-map-row div { color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-page option { background-color: var(--nfd-nf-surface-bg); color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-page input[type="checkbox"] { accent-color: var(--nfd-nf-brand-600-bg); }
+html[data-theme="dark"] .att-tabs a:hover, html[data-theme="dark"] .att-tabs button:hover { border-color: var(--nfd-nf-brand-400-border); }
