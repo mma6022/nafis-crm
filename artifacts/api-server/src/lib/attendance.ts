@@ -292,21 +292,21 @@ export function saveStaffIds(entries: { crmUserId: number; deviceUserId: string 
     deviceUserName: e.deviceUserName ?? null,
     // r2 (Armita): titles «آقای»/«خانم»/«آقا» are never written to the device — strip them from the start of the name.
     devicePushName: e.devicePushName == null ? undefined
-      : String(e.devicePushName).replace(/\s+/g, " ").trim().replace(/^(?:(?:آقای|خانم|خانوم|آقا)\s+)+/u, "").trim().slice(0, 64) || null,
+      : String(e.devicePushName).replace(/\s+/g, " ").trim().replace(/^(?:(?:آقای|خانم|خانوم|آقا)\s+)+/u, "").replace(/^(?:(?:aghaye|aghai|agha|khanom|khanum|khanm)\s+)+/i, "").trim().slice(0, 64) || null,
   })).filter((e) => Number.isInteger(e.crmUserId) && !ATTENDANCE_EXCLUDED_USER_IDS.includes(e.crmUserId));
   const seen = new Map<string, number>();
   for (const e of clean) {
     if (!e.deviceUserId) continue;
     if (!DEVICE_ID_RE.test(e.deviceUserId)) throw Object.assign(new Error("bad_device_id"), { status: 400, publicMessage: "شناسه دستگاه باید فقط عدد باشد." });
     const other = seen.get(e.deviceUserId);
-    if (other != null && other !== e.crmUserId) throw Object.assign(new Error("duplicate_device_id"), { status: 400, publicMessage: `شناسه ${e.deviceUserId} برای دو نفر وارد شده است.` });
+    if (other != null && other !== e.crmUserId) throw Object.assign(new Error("duplicate_device_id"), { status: 400, publicMessage: `شناسه ${String(e.deviceUserId).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)])} برای دو نفر وارد شده است.` });
     seen.set(e.deviceUserId, e.crmUserId);
   }
   const ids = new Set(clean.map((e) => e.crmUserId));
   for (const [pin, uid] of seen) {
     const row = queryRow<{ crm_user_id: number }>("SELECT crm_user_id FROM attendance_user_map WHERE device_user_id=?", [pin]);
     if (row && row.crm_user_id !== uid && !ids.has(row.crm_user_id)) {
-      throw Object.assign(new Error("device_id_taken"), { status: 409, publicMessage: `شناسه ${pin} قبلاً به نفر دیگری داده شده است.` });
+      throw Object.assign(new Error("device_id_taken"), { status: 409, publicMessage: `شناسه ${String(pin).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)])} قبلاً به نفر دیگری داده شده است.` });
     }
   }
   const now = new Date().toISOString();
