@@ -35,3 +35,73 @@
 .att-map-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; background: #fff; border: 1px solid var(--nf-line, #e7e5e4); border-radius: 12px; padding: 10px 12px; }
 @media (max-width: 640px) { .att-map-row { grid-template-columns: 1fr; } }
 .att-off { opacity: 0.55; }
+
+/* t1201: dark theme for the attendance pages (board / report / settings). Scoped to html[data-theme="dark"]; light theme untouched.
+   background-color (not the shorthand) so nothing else on these elements is reset. */
+html[data-theme="dark"] .att-page { color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-page h1, html[data-theme="dark"] .att-page h2, html[data-theme="dark"] .att-page h3, html[data-theme="dark"] .att-field span, html[data-theme="dark"] .att-card b { color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-lead, html[data-theme="dark"] .att-hint, html[data-theme="dark"] .att-card .meta { color: var(--nfd-nf-ink-muted-fg); }
+html[data-theme="dark"] .att-tabs a, html[data-theme="dark"] .att-tabs button { background-color: var(--nfd-nf-white-bg); border-color: var(--nfd-nf-line-border); color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-tabs a.is-on, html[data-theme="dark"] .att-tabs button.is-on { background-color: var(--nfd-nf-brand-600-bg); border-color: var(--nfd-nf-brand-600-border); color: #fff; }
+html[data-theme="dark"] .att-note { color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-note.warn { background-color: var(--nfd-nf-warning-50-bg); border-color: var(--nfd-nf-warning-border); color: var(--nfd-nf-warning-50-fg); }
+html[data-theme="dark"] .att-note.ok { background-color: var(--nfd-nf-success-50-bg); border-color: var(--nfd-nf-success-border); color: var(--nfd-nf-success-50-fg); }
+html[data-theme="dark"] .att-note.bad { background-color: var(--nfd-nf-danger-50-bg); border-color: var(--nfd-nf-danger-border); color: var(--nfd-nf-danger-50-fg); }
+html[data-theme="dark"] .att-note.muted { background-color: var(--nfd-nf-surface-2-bg); border-color: var(--nfd-nf-line-border); color: var(--nfd-nf-ink-soft-fg); }
+html[data-theme="dark"] .att-field input, html[data-theme="dark"] .att-field select { background-color: var(--nfd-nf-surface-bg); border-color: var(--nfd-nf-line-border); color: var(--nfd-nf-ink-fg); color-scheme: dark; }
+html[data-theme="dark"] .att-field input::placeholder { color: var(--nfd-nf-ink-faint-fg); }
+html[data-theme="dark"] .att-field input:disabled, html[data-theme="dark"] .att-field select:disabled { background-color: var(--nfd-nf-surface-2-bg); color: var(--nfd-nf-ink-muted-fg); }
+html[data-theme="dark"] .att-card, html[data-theme="dark"] .att-map-row, html[data-theme="dark"] .att-table-wrap { background-color: var(--nfd-nf-white-bg); border-color: var(--nfd-nf-line-border); color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-table th { background-color: var(--nfd-nf-surface-2-bg); color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-table th, html[data-theme="dark"] .att-table td { border-bottom-color: var(--nfd-nf-line-soft-bg); }
+html[data-theme="dark"] .att-pill.present { background-color: var(--nfd-nf-success-50-bg); color: #7fd4a5; }
+html[data-theme="dark"] .att-pill.left { background-color: var(--nfd-nf-brand-100-bg); color: var(--nfd-nf-brand-200-fg); }
+html[data-theme="dark"] .att-pill.absent { background-color: var(--nfd-nf-danger-50-bg); color: #f3a0a3; }
+html[data-theme="dark"] .att-pill.not_yet { background-color: var(--nfd-nf-warning-50-bg); color: #e6c37a; }
+html[data-theme="dark"] .att-pill.off, html[data-theme="dark"] .att-pill.unmapped { background-color: var(--nfd-nf-surface-2-bg); color: var(--nfd-nf-ink-soft-fg); }
+html[data-theme="dark"] .att-pill.late { background-color: #3a2414; color: #f0a872; }
+
+html[data-theme="dark"] .att-map-row select, html[data-theme="dark"] .att-page select, html[data-theme="dark"] .att-page input[type="text"], html[data-theme="dark"] .att-page input:not([type]) { background-color: var(--nfd-nf-surface-bg); border-color: var(--nfd-nf-line-border); color: var(--nfd-nf-ink-fg); color-scheme: dark; }
+html[data-theme="dark"] .att-map-row .att-hint, html[data-theme="dark"] .att-map-row span, html[data-theme="dark"] .att-map-row div { color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-page option { background-color: var(--nfd-nf-surface-bg); color: var(--nfd-nf-ink-fg); }
+html[data-theme="dark"] .att-page input[type="checkbox"] { accent-color: var(--nfd-nf-brand-600-bg); }
+html[data-theme="dark"] .att-tabs a:hover, html[data-theme="dark"] .att-tabs button:hover { border-color: var(--nfd-nf-brand-400-border); }
+
+/* ===== t1201 r2 (Armita design review) — both themes unless scoped to dark ===== */
+/* 5) full width: same exemption pattern as t1192 (.bbt.bw-on), scoped to the attendance page only */
+.glass-ui.gl-dock .app-main > :has(> .att-page), .glass-ui.gl-dock .app-main .att-page { max-width: none; }
+.att-page { max-width: none; margin-inline: 0; width: 100%; box-sizing: border-box; padding-inline: 24px; }
+.att-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.att-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 18px; }
+.att-head .att-tabs { margin: 0; }
+.att-tz { color: var(--nf-mute, #57534e); font-size: 0.9rem; }
+.att-board { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+/* 6) gap between the stepper and the step content */
+.att-page .att-step-body { margin-top: 24px; }
+/* 7) port ~140px, comm key takes the rest */
+.att-row.att-row-port { grid-template-columns: 140px minmax(0, 1fr); }
+.att-field input[dir="ltr"] { text-align: left; }
+/* 1) staff-mapping selects */
+.att-map-row select.att-select { appearance: none; -webkit-appearance: none; cursor: pointer; font: inherit; width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px 12px 8px 36px; border: 1px solid var(--nf-line, #e7e5e4); border-radius: 10px; background-color: #fff; color: var(--nf-ink, #1c1917); background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: left 16px center, left 11px center; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+/* 8) absent pill: soft rose (red stays for errors); pill text 12.5px */
+.att-pill { font-size: 12.5px; }
+.att-pill.absent { background: #fce7f3; color: #9d174d; }
+
+/* dark overrides for the new/changed pieces */
+html[data-theme="dark"] .att-tz { color: var(--nfd-nf-ink-muted-fg); }
+html[data-theme="dark"] .att-map-row select.att-select { background-color: var(--nfd-nf-surface-bg); border-color: var(--nfd-nf-line-border); color: var(--nfd-nf-ink-fg); color-scheme: dark; }
+html[data-theme="dark"] .att-pill.absent { background-color: #3b1f2e; color: #f4a8c8; }
+
+/* r2: at most 3 board columns on wide screens (Armita: 2–3), 1 on mobile */
+@media (min-width: 1100px) { .att-board { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 641px) and (max-width: 1099px) { .att-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .att-board { grid-template-columns: minmax(0, 1fr); } .att-page { padding-inline: 16px; } }
+@media (max-width: 520px) { .att-row.att-row-port { grid-template-columns: minmax(0, 1fr); } }
+
+/* ===== t1201 r3 (Armita optional polish) ===== */
+/* 1) staff-mapping select: one 14px downward chevron (same as the t1194 console dropdowns), field text colour at .7, on the left (RTL) */
+.att-map-row select.att-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23172950' stroke-opacity='.7' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-position: left 12px center; background-size: 14px 14px; background-repeat: no-repeat; }
+html[data-theme="dark"] .att-map-row select.att-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238599DE' stroke-opacity='.7' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-position: left 12px center; background-size: 14px 14px; background-repeat: no-repeat; }
+/* 2) light theme active tab: brand navy like the primary button (dark theme rule above still wins there) */
+.att-tabs a.is-on, .att-tabs button.is-on { background-color: var(--nf-brand-600); border-color: var(--nf-brand-600); color: #fff; }
+
