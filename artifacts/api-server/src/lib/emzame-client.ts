@@ -1,3 +1,4 @@
+import { emzameLoginCredentials, EmzameAuthError } from "./emzame-login-settings";
 let cachedToken: { value: string; expires: number } | undefined;
 
 function providerBase(): string {
@@ -16,20 +17,34 @@ async function timedFetch(url: string, init: RequestInit, timeoutMs = 20_000): P
 
 export async function emzameAuth(base = providerBase(), force = false): Promise<string> {
   if (!force && cachedToken && cachedToken.expires > Date.now() + 30_000) return cachedToken.value;
-  const nationalCode = process.env.EMZAME_NATIONAL_CODE;
-  const password = process.env.EMZAME_PASSWORD;
+  // t1217: admin settings first, env fallback for each of the three login values.
+  const { nationalCode, password, mobile } = emzameLoginCredentials();
   if (!nationalCode || !password) throw new Error("provider_configuration");
+  // t1213: Emzami login requires the account mobile. Admin setting first, then env EMZAME_MOBILE.
+  if (!mobile) throw new EmzameAuthError("provider_login_mobile_missing");
+  // The panel client (panel.emzame.ir) names this field phoneNumber; Emzami's error code is REQUIRED_MOBILE.
   const response = await timedFetch(`${base}/login`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ nationalCode, password }),
+    body: JSON.stringify({ nationalCode, password, phoneNumber: mobile }),
   });
   const body = await response.json().catch(() => ({})) as any;
   const token = body.accessToken ?? body.data?.accessToken ?? body.token;
-  if (!response.ok || typeof token !== "string") throw new Error("provider_auth_failed");
+  if (!response.ok || typeof token !== "string") {
+    const text = (v: unknown) => typeof v === "string" && v.trim() ? v.trim().slice(0, 300) : undefined;
+    throw new EmzameAuthError("provider_auth_failed", {
+      providerStatus: response.status,
+      providerCode: text(body?.message) ?? (body?.errorCode != null ? String(body.errorCode) : undefined),
+      providerPersianMessage: text(body?.persianMessage),
+      providerMessage: text(body?.persianMessage) ?? text(body?.message),
+    });
+  }
   cachedToken = { value: token, expires: Date.now() + 10 * 60_000 };
   return token;
 }
+
+/** Drop the cached login token (used after the admin changes the login mobile). */
+export function resetEmzameTokenCache(): void { cachedToken = undefined; }
 
 export async function emzameRequest(
   resource: string,

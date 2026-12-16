@@ -25,7 +25,7 @@ const secret = randomBytes(32).toString("hex");
 for (const k of Object.keys(process.env)) if (/IPPANEL|TELEGRAM|SMS|RELAY/i.test(k)) delete process.env[k];
 Object.assign(process.env, { CRM_DATABASE_PATH: file, CONTRACTS_STORAGE_DIR: path.join(temp, "contracts"), SESSION_SECRET: secret, NODE_ENV: "production",
   LOG_LEVEL: "warn", AI_INTEGRATIONS_OPENAI_BASE_URL: "https://fixture.invalid/ai", AI_INTEGRATIONS_OPENAI_API_KEY: "fixture",
-  SAPI_API_BASE_URL: "https://fixture.invalid", SAPI_API_TOKEN: "fixture", EMZAME_BASE_URL: "https://fixture.invalid/emzame", EMZAME_NATIONAL_CODE: "fixture", EMZAME_PASSWORD: "fixture" });
+  SAPI_API_BASE_URL: "https://fixture.invalid", SAPI_API_TOKEN: "fixture", EMZAME_BASE_URL: "https://fixture.invalid/emzame", EMZAME_NATIONAL_CODE: "fixture", EMZAME_PASSWORD: "fixture", EMZAME_MOBILE: "09120000000" });
 delete process.env.SAPI_RELAY_URL;
 const nativeFetch = globalThis.fetch;
 const refused = [];

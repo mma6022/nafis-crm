@@ -16,7 +16,7 @@ try {
   process.env.CONTRACTS_STORAGE_DIR = path.join(temp, "contracts");
   process.env.EMZAME_BUSINESS_ID = "isolated-business";
   process.env.EMZAME_NATIONAL_CODE = "0000000000";
-  process.env.EMZAME_PASSWORD = "isolated-password";
+  process.env.EMZAME_PASSWORD = "isolated-password"; process.env.EMZAME_MOBILE = "09120000000";
   const bundle = path.join(temp, "documents.mjs");
   await build({
     entryPoints: ["src/lib/goods-documents.ts"], outfile: bundle, platform: "node", format: "esm", bundle: true,

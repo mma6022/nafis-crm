@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
-import { isCertificatePreflightRetry, isInterruptedDeliveryRetry } from "../lib/contract-preflight-retry";
+import { isCertificatePreflightRetry, isInterruptedDeliveryRetry, isPreUploadFailureRetry } from "../lib/contract-preflight-retry";
+import { emzameLoginSettingsStatus, saveEmzameLoginSettings, EMZAME_LOGIN_MOBILE_MISSING_MESSAGE } from "../lib/emzame-login-settings";
 import { emzameProviderId as providerId } from "../lib/emzame-response";
 import multer from "multer";
 import JSZip from "jszip";
@@ -15,7 +16,8 @@ import { requirePermission } from "../lib/access-control";
 import type { AuthUser } from "../lib/auth";
 import { classifyProviderState, isStrictSignedProviderState, providerContractState } from "../lib/emzame-signature";
 import { groupContractNumber, isContractMoneyMapping, ungroupContractNumber } from "../lib/contract-number-format";
-import { emzameAuth, emzameRequest } from "../lib/emzame-client";
+import { emzameAuth, emzameRequest, resetEmzameTokenCache } from "../lib/emzame-client";
+import { emzameTestRateLimit, testEmzameLogin } from "../lib/emzame-login-test";
 import { rejectedDeliveryReusesFile } from "../lib/rejected-contract-resend";
 import { propagateContractTemplateChange, registerContractHandlers } from "../lib/contract-template-updates";
 import { appendApprovedInstallments, canRebuildUnsentInstallments } from "../lib/approved-contract-installments";
@@ -539,7 +541,9 @@ function preapprovedGenerationMatches(application: any, generation: any, expecte
   // Interrupted uploads may resume only their already saved delivery identity;
   // this issuance-only allowance never skips the scope/terms/PDF checks below.
   const certificateRetry = allowCertificateRetry &&
-    (isCertificatePreflightRetry(generation) || isInterruptedDeliveryRetry(generation));
+    (isCertificatePreflightRetry(generation) || isInterruptedDeliveryRetry(generation) ||
+      // t1213: failed before upload (e.g. provider_auth_failed), nothing at Emzami: reuse/resend the same PDF.
+      isPreUploadFailureRetry(generation));
   if (!snapshot || !templateId || Number(generation.loan_application_id) !== Number(application.id) ||
       Number(generation.customer_id) !== Number(application.customer_id) || Number(generation.loan_plan_id) !== planId ||
       Number(generation.template_id) !== templateId || generation.deleted_at || generation.superseded_at ||
@@ -845,7 +849,12 @@ const generateContractHandler = async (req: Request, res: Response): Promise<voi
       if (previous && (legacyTomanReplacement
         ? !tomanReplacementDocumentTermsMatch(application, previous, tomanReplacementConsent!, true)
         : primaryApplicationGeneration && !preapprovedGenerationMatches(application, previous, applicationPrincipalAmount, true))) {
-        res.status(409).json({ error: "application_primary_generation_mismatch" }); return;
+        // t1213: a previous version whose send failed and that never reached Emzami is not a terms mismatch.
+        // Only when scope and terms still match (the sole blocker is the failed status) is it a previous send failure, not a mismatch.
+        const previousSendFailed = String(previous.status) === "failed" && !previous.provider_contract_id && !previous.sent_at
+          && (!primaryApplicationGeneration || legacyTomanReplacement ? false
+            : preapprovedGenerationMatches(application, { ...previous, status: "generated" }, applicationPrincipalAmount, true));
+        res.status(409).json({ error: previousSendFailed ? "previous_contract_send_failed" : "application_primary_generation_mismatch" }); return;
       }
       if (previous) { res.status(200).json({ id: previous.id, status: previous.status, contractNumber: previous.contract_number,
         docxUrl: downloadUrl(Number(previous.id), "docx"), pdfUrl: previous.pdf_path ? downloadUrl(Number(previous.id), "pdf") : null,
@@ -1562,20 +1571,31 @@ const sendGenerationHandler = async (req: Request, res: Response): Promise<void>
       "provider_configuration", "provider_auth_failed", "provider_certificate_check_failed",
       "provider_file_upload_failed", "provider_contract_send_failed", "collaborator_required",
       "collaborator_invalid", "artifact_integrity", "certificate_inactive", "provider_state_persist_failed",
-      "loan_plan_required",
+      "loan_plan_required", "provider_login_mobile_missing",
     ];
     let code = e instanceof Error && knownCodes.includes(e.message) ? e.message : "provider_delivery_failed";
     if (e instanceof Error && e.name === "AbortError") code = "provider_timeout";
     else if (e instanceof TypeError) code = "provider_unavailable";
-    req.log.error({ err: e, generationId: id, stage: deliveryStage, providerHttpStatus, providerResponseKeys, providerMessage, code }, "contract delivery failed");
-    crmDb.prepare("UPDATE contract_generations SET status='failed',error_message=?,send_claim_id=NULL,send_claim_expires_at=NULL,updated_at=? WHERE id=? AND send_claim_id=?").run(code, now(), id, claimId);
+    // t1213: keep Emzami's own auth error (status, code, persianMessage) in the log and the stored error.
+    const authDetail = e instanceof Error ? (e as Error & { providerStatus?: number; providerCode?: string; providerPersianMessage?: string; providerMessage?: string }) : null;
+    const authFailure = code === "provider_auth_failed" || code === "provider_login_mobile_missing";
+    if (authFailure && authDetail) {
+      if (providerHttpStatus == null && authDetail.providerStatus != null) providerHttpStatus = authDetail.providerStatus;
+      if (!providerMessage && authDetail.providerMessage) providerMessage = authDetail.providerMessage;
+    }
+    const storedError = authFailure && code === "provider_auth_failed" && (authDetail?.providerPersianMessage || authDetail?.providerCode)
+      ? (code + ": " + [authDetail?.providerCode, authDetail?.providerPersianMessage].filter((v, i, a) => v && a.indexOf(v) === i).join(" | ")).slice(0, 500)
+      : code;
+    req.log.error({ err: e, generationId: id, stage: deliveryStage, providerHttpStatus, providerResponseKeys, providerMessage, providerCode: authDetail?.providerCode, providerPersianMessage: authDetail?.providerPersianMessage, code }, "contract delivery failed");
+    crmDb.prepare("UPDATE contract_generations SET status='failed',error_message=?,send_claim_id=NULL,send_claim_expires_at=NULL,updated_at=? WHERE id=? AND send_claim_id=?").run(storedError, now(), id, claimId);
     const status = code === "certificate_inactive" || code === "collaborator_required" || code === "collaborator_invalid"
       ? 422
       : code === "artifact_integrity" || code === "provider_state_persist_failed" || code === "loan_plan_required"
         ? 409
-        : code === "provider_configuration"
+        : code === "provider_configuration" || code === "provider_login_mobile_missing"
           ? 503
           : 502;
+    if (code === "provider_login_mobile_missing") { res.status(503).json({ error: code, message: EMZAME_LOGIN_MOBILE_MISSING_MESSAGE }); return; }
     res.status(status).json({ error: code, ...(providerMessage ? { message: providerMessage } : {}) });
   }
 };
@@ -1628,3 +1648,42 @@ function activeTomanReplacementConsent(application: any): TomanReplacementConsen
       !template || !isAttestedTomanTemplate(template.id, template.storage_path, templateDir, template.sha256)) return null;
   return consent;
 }
+
+// t1213: admin-only Emzami login mobile («موبایل ورود امضامی»). Never returns the stored value, only a masked form.
+function emzameSettingsAdmin(res: any): boolean {
+  const u = res.locals.authUser as AuthUser | undefined;
+  if (!u || u.role !== "admin") { res.status(403).json({ error: "forbidden" }); return false; }
+  return true;
+}
+router.get("/contracts/emzame-login-settings", requirePermission("contracts.view"), (_req, res) => {
+  if (!emzameSettingsAdmin(res)) return;
+  res.setHeader("cache-control", "no-store");
+  res.json(emzameLoginSettingsStatus());
+});
+router.put("/contracts/emzame-login-settings", requirePermission("contracts.view"), (req, res) => {
+  if (!emzameSettingsAdmin(res)) return;
+  const u = res.locals.authUser as AuthUser;
+  const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {};
+  const result = saveEmzameLoginSettings(body, Number(u.id));
+  if (!result.ok) { res.status(result.error === "settings_key_missing" ? 503 : 400).json({ error: result.error, message: result.message }); return; }
+  resetEmzameTokenCache();
+  res.setHeader("cache-control", "no-store");
+  res.json(emzameLoginSettingsStatus());
+});
+// t1220 «تست اتصال»: admin-only. Only the Emzami login is attempted; nothing is uploaded, created or sent.
+router.post("/contracts/emzame-login-settings/test", requirePermission("contracts.view"), async (req, res) => {
+  if (!emzameSettingsAdmin(res)) return;
+  const u = res.locals.authUser as AuthUser;
+  res.setHeader("cache-control", "no-store");
+  const wait = emzameTestRateLimit(Number(u.id));
+  if (wait > 0) {
+    req.log.info({ adminId: u.id, retryAfterSec: wait }, "emzame connection test rate limited");
+    res.setHeader("retry-after", String(wait));
+    res.status(429).json({ ok: false, error: "rate_limited", retryAfterSec: wait, message: `برای جلوگیری از قفل شدن حساب امضامی، کمی صبر کنید و دوباره تست کنید (${wait} ثانیه).` });
+    return;
+  }
+  const result = await testEmzameLogin();
+  req.log.info({ adminId: u.id, ok: result.ok, code: result.code, providerStatus: result.providerStatus,
+    providerCode: result.providerCode, providerPersianMessage: result.persianMessage, otpRequired: result.otpRequired }, "emzame connection test");
+  res.json(result);
+});

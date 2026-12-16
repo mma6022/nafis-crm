@@ -131,7 +131,7 @@ try {
   await assert.rejects(() => docs.generateGoodsDocument(broken, "invoice", 1), /invoice_total_mismatch/);
   const failedNumbers = db.prepare("SELECT invoice_number FROM goods_purchase_documents WHERE purchase_id=7 ORDER BY version").all();
   assert.deepEqual(failedNumbers.map(row => row.invoice_number.slice(-3)), ["005", "006"], "Failed document numbers are never recycled");
-  Object.assign(process.env, { EMZAME_NATIONAL_CODE: "0000000000", EMZAME_PASSWORD: "synthetic-password", EMZAME_BUSINESS_ID: "synthetic-business" });
+  Object.assign(process.env, { EMZAME_NATIONAL_CODE: "0000000000", EMZAME_PASSWORD: "synthetic-password", EMZAME_MOBILE: "09120000000", EMZAME_BUSINESS_ID: "synthetic-business" });
   let uploads = 0, sends = 0, failUpload = false;
   globalThis.fetch = async (url, init) => {
     const pathname = new URL(url).pathname;

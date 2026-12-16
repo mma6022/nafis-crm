@@ -206,7 +206,7 @@ const api = spawn(process.execPath, ["--enable-source-maps", "./dist/index.mjs"]
     SESSION_SECRET: sessionSecret,
     EMZAME_BASE_URL: `http://127.0.0.1:${providerPort}`,
     EMZAME_NATIONAL_CODE: "0013546789",
-    EMZAME_PASSWORD: "fixture-password",
+    EMZAME_PASSWORD: "fixture-password", EMZAME_MOBILE: "09120000000",
     EMZAME_BUSINESS_ID: "fixture-business",
   },
   stdio: ["ignore", "pipe", "pipe"],
