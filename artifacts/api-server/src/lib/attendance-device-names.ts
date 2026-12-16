@@ -3,7 +3,11 @@
  * rewrite ONLY the name field (bytes 11..34 of the 72-byte record) of users that already exist on the device.
  * Before any write: full raw user list + fingerprint templates + free sizes are backed up to a 0600 file.
  * After: CMD_REFRESHDATA, read back, verify every other byte of every user is unchanged and the template count is unchanged.
- * Never creates users, never deletes/clears/sets time/reboots/enables/disables.
+ * Never creates users, never deletes/clears/sets time/reboots.
+ * t1250 (Mohammad 2026-12-16 15:11 Tehran «مجاز است، اصلاح را منتشر کن و یک بار تست کن»): the office LX19W only answers
+ * CMD_USER_WRQ while the device is disabled, so the write is wrapped in CMD_DISABLEDEVICE → CMD_USER_WRQ →
+ * CMD_REFRESHDATA → CMD_ENABLEDEVICE. The enable is guaranteed: always attempted (finally), on a fresh connection when the
+ * write session timed out or was dropped, with bounded attempts; the audit row records whether the re-enable succeeded.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -13,7 +17,7 @@ import {
 } from "./attendance";
 import { ZkError, readRawUsers, withZkTcpSession, zkErrorCode, type ZkTcpSession } from "./zk-client";
 import {
-  CMD_ACK_OK, CMD_DB_RRQ, CMD_GET_FREE_SIZES, CMD_REFRESHDATA, CMD_USER_WRQ, FCT_FINGERTMP, USER_NAME_LEN, USER_NAME_OFF,
+  CMD_ACK_OK, CMD_DB_RRQ, CMD_DISABLEDEVICE, CMD_ENABLEDEVICE, CMD_GET_FREE_SIZES, CMD_REFRESHDATA, CMD_USER_WRQ, FCT_FINGERTMP, USER_NAME_LEN, USER_NAME_OFF,
   countTemplates, encodeDeviceName, parseFreeSizes, rawUserRecords72, replaceUserName,
   userRecordName, userRecordUid, userRecordUserId, type DeviceNameEncoding,
 } from "./zk-protocol";
@@ -116,6 +120,22 @@ export type TemplateBackupStatus = "ok" | "skipped_timeout" | "skipped_error" | 
 export type PushResult = {
   ok: boolean; error: string | null; backupFile: string | null; items: PushResultItem[];
   templatesBefore: number | null; templatesAfter: number | null; templateBackup?: TemplateBackupStatus;
+  /** t1250: null = the device was never disabled (nothing to re-enable); true/false = re-enable confirmed or not. */
+  deviceReenabled?: boolean | null;
+};
+
+/** t1250: short bounds for the disable / refresh / enable replies and for the name write (the disabled window). */
+const envMs = (name: string, dflt: number) => (Number(process.env[name]) > 0 ? Number(process.env[name]) : dflt);
+export const deviceCmdTimeoutMs = () => envMs("ATTENDANCE_DEVICE_CMD_TIMEOUT_MS", 3000);
+export const nameWriteTimeoutMs = () => envMs("ATTENDANCE_NAME_WRITE_TIMEOUT_MS", 5000);
+export const REENABLE_ATTEMPTS = 3;
+const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** t1250: what happened to the device's enabled state during one push. */
+export type DeviceGuard = {
+  disableSent: boolean; disableReply: number | string | null;
+  enabled: boolean; enableAttempts: { how: "same_session" | "fresh_session"; result: number | string }[];
+  disabledMs: number | null;
 };
 
 /** t1227: bound for the optional fingerprint-template read (the LX19W never answers it; ≈60 s before). */
@@ -179,7 +199,11 @@ export async function pushNames(opts: { actorUserId: number | null; encoding: De
   let templatesAfter: number | null = null;
   let templateBackup: TemplateBackupStatus | undefined;
   let templateAfterStatus: TemplateBackupStatus | undefined;
+  const guard: DeviceGuard = { disableSent: false, disableReply: null, enabled: false, enableAttempts: [], disabledMs: null };
+  let disabledAt = 0;
   try {
+    let result: Outcome;
+    try {
     // Phase A: snapshot + optional template read (+ write + verify when templates answered normally).
     const phaseA = await withZkTcpSession({ ...connOpts(), overallTimeoutMs: 240000 }, async (s) => {
       const usersRaw = await readRawUsers(s);
@@ -198,7 +222,6 @@ export async function pushNames(opts: { actorUserId: number | null; encoding: De
       const done = await writeAndVerify(s, { usersRaw, records, sizesBefore, tpl });
       return { usersRaw, records, sizesBefore, tpl, done };
     });
-    let result: Outcome;
     if (phaseA.done) {
       result = phaseA.done;
     } else {
@@ -209,15 +232,34 @@ export async function pushNames(opts: { actorUserId: number | null; encoding: De
         return writeAndVerify(s, { usersRaw: phaseA.usersRaw, records: phaseA.records, sizesBefore: phaseA.sizesBefore, tpl: phaseA.tpl });
       });
     }
+    } catch (e) {
+      result = { ok: false, error: zkErrorCode(e) };
+    }
+    // t1250: guaranteed re-enable. The write session is closed by now; if the device was (possibly) disabled and the
+    // enable was not confirmed on that session, send CMD_ENABLEDEVICE on a fresh connection, bounded attempts.
+    if (guard.disableSent && !guard.enabled) {
+      for (let attempt = 1; attempt <= REENABLE_ATTEMPTS && !guard.enabled; attempt++) {
+        await sleepMs(500 * attempt);
+        try {
+          const t = deviceCmdTimeoutMs();
+          const en = await withZkTcpSession({ ...connOpts(), timeoutMs: t, dataTimeoutMs: t, overallTimeoutMs: 4 * t }, (s) =>
+            s.request(CMD_ENABLEDEVICE, undefined, { timeoutMs: t }));
+          guard.enableAttempts.push({ how: "fresh_session", result: en.command });
+          if (en.command === CMD_ACK_OK) guard.enabled = true;
+        } catch (e) {
+          guard.enableAttempts.push({ how: "fresh_session", result: zkErrorCode(e) });
+        }
+      }
+      if (guard.disabledMs == null || guard.enabled) guard.disabledMs = Date.now() - disabledAt;
+      if (!guard.enabled && result.ok) result = { ok: false, error: "enable_unconfirmed" };
+    }
+    const deviceReenabled = guard.disableSent ? guard.enabled : null;
     deviceAudit(opts.actorUserId, "name_push", result.ok ? "ok" : (result.error ?? "failed"), {
       encoding, backupFile, templatesBefore, templatesAfter, templateBackup, templateAfter: templateAfterStatus,
+      device: { ...guard, reenabled: deviceReenabled },
       items: items.map((i) => ({ crmUserId: i.crmUserId, deviceUserId: i.deviceUserId, result: i.result, detail: i.detail, newName: i.newName, oldName: i.currentName })),
     });
-    return { ok: result.ok, error: result.error, backupFile, items, templatesBefore, templatesAfter, templateBackup };
-  } catch (e) {
-    const code = zkErrorCode(e);
-    deviceAudit(opts.actorUserId, "name_push", code, { encoding, backupFile, templateBackup, items: items.map((i) => ({ crmUserId: i.crmUserId, result: i.result, detail: i.detail })) });
-    return { ok: false, error: code, backupFile, items, templatesBefore, templatesAfter, templateBackup };
+    return { ok: result.ok, error: result.error, backupFile, items, templatesBefore, templatesAfter, templateBackup, deviceReenabled };
   } finally { deviceLock.busy = false; }
 
   async function writeAndVerify(s: ZkTcpSession, snap: Snapshot): Promise<Outcome> {
@@ -245,15 +287,45 @@ export async function pushNames(opts: { actorUserId: number | null; encoding: De
     }), { mode: 0o600, flag: "wx" });
     const check = fs.readFileSync(backupFile, "utf8");
     if (!check.includes(usersRaw.toString("base64"))) throw new ZkError("backup_failed");
-    // Name-only writes
-    for (const t of plan.targets) {
-      const r = await s.request(CMD_USER_WRQ, t.next);
-      const it = items.find((x) => x.crmUserId === t.item.crmUserId)!;
-      if (r.command !== CMD_ACK_OK) { it.result = "failed"; it.detail = "write_refused_" + r.command; return { ok: false, error: "write_refused" }; }
-      it.result = "updated"; it.detail = "written";
+    // t1250: disable → name-only writes → refresh → enable (finally). Short reply bounds keep the disabled window minimal.
+    let stop: Outcome | null = null;
+    guard.disableSent = true;
+    disabledAt = Date.now();
+    try {
+      const d = await s.request(CMD_DISABLEDEVICE, undefined, { timeoutMs: deviceCmdTimeoutMs() });
+      guard.disableReply = d.command;
+      if (d.command !== CMD_ACK_OK) stop = { ok: false, error: "disable_refused" };
+      if (!stop) {
+        for (const t of plan.targets) {
+          const it = items.find((x) => x.crmUserId === t.item.crmUserId)!;
+          it.detail = "write_sent";
+          const r = await s.request(CMD_USER_WRQ, t.next, { timeoutMs: nameWriteTimeoutMs() });
+          if (r.command !== CMD_ACK_OK) { it.result = "failed"; it.detail = "write_refused_" + r.command; stop = { ok: false, error: "write_refused" }; break; }
+          it.result = "updated"; it.detail = "written";
+        }
+      }
+      if (!stop) {
+        const rf = await s.request(CMD_REFRESHDATA, undefined, { timeoutMs: deviceCmdTimeoutMs() });
+        if (rf.command !== CMD_ACK_OK) stop = { ok: false, error: "refresh_failed" };
+      }
+    } catch (e) {
+      if (guard.disableReply == null) guard.disableReply = zkErrorCode(e);
+      throw e;
+    } finally {
+      // Same session first when it can still answer; otherwise pushNames re-enables on a fresh connection.
+      if (!s.timedOut()) {
+        try {
+          const en = await s.request(CMD_ENABLEDEVICE, undefined, { timeoutMs: deviceCmdTimeoutMs() });
+          guard.enableAttempts.push({ how: "same_session", result: en.command });
+          if (en.command === CMD_ACK_OK) guard.enabled = true;
+        } catch (e) {
+          guard.enableAttempts.push({ how: "same_session", result: zkErrorCode(e) });
+        }
+      }
+      if (guard.enabled) guard.disabledMs = Date.now() - disabledAt;
     }
-    const rf = await s.request(CMD_REFRESHDATA);
-    if (rf.command !== CMD_ACK_OK) return { ok: false, error: "refresh_failed" };
+    if (stop) return stop;
+    if (!guard.enabled) return { ok: false, error: "enable_unconfirmed" };
     // Verify: same users, every record byte-identical except the name bytes of the targets.
     const after = rawUserRecords72(await readRawUsers(s));
     const sizesAfter = await readFreeSizes(s);

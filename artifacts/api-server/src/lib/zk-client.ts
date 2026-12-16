@@ -117,6 +117,7 @@ class TcpSession {
       const t = setTimeout(() => { this.sock.destroy(); reject(new ZkError("timeout")); }, this.timeoutMs);
       this.sock.once("error", (e) => { clearTimeout(t); reject(e); });
       this.sock.connect(port, host, () => { clearTimeout(t); this.sock.on("error", () => { /* drained in recv */ }); resolve(); });
+      this.sock.on("close", () => { this.closedFlag = true; for (const f of [...this.closeWaiters]) f(); });
       this.sock.on("data", (chunk) => {
         try {
           for (const p of this.asm.push(chunk as Buffer)) {
@@ -130,27 +131,38 @@ class TcpSession {
   }
   private recv(timeoutMs = this.timeoutMs, expectReply = true): Promise<Buffer> {
     if (this.queue.length) return Promise.resolve(this.queue.shift()!);
+    // t1250: a connection the device dropped can never answer; fail at once instead of waiting for the timeout.
+    // Opt-in (withZkTcpSession only) so the 3-minute sync (zkRead) keeps its exact behaviour.
+    if (this.failOnClose && this.closedFlag) return Promise.reject(new ZkError("connection_closed"));
     return new Promise((resolve, reject) => {
+      const done = () => { clearTimeout(t); this.closeWaiters.delete(onClose); const i = this.waiters.indexOf(w); if (i >= 0) this.waiters.splice(i, 1); };
       const t = setTimeout(() => {
-        const i = this.waiters.indexOf(w);
-        if (i >= 0) this.waiters.splice(i, 1);
+        done();
         if (expectReply) this.timedOutFlag = true;
         reject(new ZkError("timeout"));
       }, Math.max(1, Math.min(timeoutMs, this.deadline - Date.now())));
-      const w = (b: Buffer) => { clearTimeout(t); resolve(b); };
+      const onClose = () => { done(); reject(new ZkError("connection_closed")); };
+      const w = (b: Buffer) => { clearTimeout(t); this.closeWaiters.delete(onClose); resolve(b); };
       this.waiters.push(w);
+      if (this.failOnClose) this.closeWaiters.add(onClose);
     });
   }
+  /** t1250: set once the TCP connection closed (by the device or the network). */
+  closedFlag = false;
+  failOnClose = false;
+  private closeWaiters = new Set<() => void>();
   private slow = false;
   setSlow(slow: boolean) { this.slow = slow; }
   deadline = Number.POSITIVE_INFINITY;
   /** Put a payload back at the front of the queue (used to keep a non-ACK packet for the next request). */
   prepend(b: Buffer) { this.queue.unshift(b); }
-  async request(command: number, data: Buffer = Buffer.alloc(0)) {
+  async request(command: number, data: Buffer = Buffer.alloc(0), opts?: { timeoutMs?: number }) {
     this.replyId = nextReply(this.replyId);
     const payload = encodePayload(command, this.sessionId, this.replyId, data);
     this.sock.write(wrapTcp(payload));
-    const raw = await this.recv(this.slow ? this.dataTimeoutMs : this.timeoutMs);
+    // t1250: opts.timeoutMs = a short per-request bound (disable / name write / enable).
+    const bound = Number(opts?.timeoutMs) > 0 ? Number(opts!.timeoutMs) : (this.slow ? this.dataTimeoutMs : this.timeoutMs);
+    const raw = await this.recv(bound);
     const hdr = decodePayload(raw);
     if (command === CMD_CONNECT) this.sessionId = hdr.sessionId;
     return hdr;
@@ -166,7 +178,8 @@ class TcpSession {
   }
   /** t1227: set when a reply timed out; the session is then closed without CMD_EXIT (see withZkTcpSession). */
   timedOutFlag = false;
-  timedOut() { return this.timedOutFlag; }
+  /** t1250: also true once the connection closed (withZkTcpSession) — nothing more can be sent or answered on it. */
+  timedOut() { return this.timedOutFlag || (this.failOnClose && this.closedFlag); }
   /** t1207: pyzk read_with_buffer — CMD_PREPARE_BUFFER, then CMD_READ_BUFFER chunks, then CMD_FREE_DATA. Read-only. */
   async requestBuffered(command: number, fct: number, ext = 0, opts?: { timeoutMs?: number }): Promise<Buffer> {
     const bound = Number(opts?.timeoutMs) > 0 ? Number(opts!.timeoutMs) : 0;
@@ -370,7 +383,7 @@ export async function zkRead(opts: ZkClientOptions): Promise<ZkReadResult> {
 
 /** t1207: TCP-only session for the admin name push (no UDP fallback for anything that writes). */
 export type ZkTcpSession = {
-  request: (command: number, data?: Buffer) => Promise<ZkHeader>;
+  request: (command: number, data?: Buffer, opts?: { timeoutMs?: number }) => Promise<ZkHeader>;
   requestData: (command: number, data?: Buffer) => Promise<Buffer>;
   /** t1227: opts.timeoutMs bounds the whole buffered read (optional reads such as fingerprint templates). */
   requestBuffered: (command: number, fct: number, ext?: number, opts?: { timeoutMs?: number }) => Promise<Buffer>;
@@ -388,13 +401,14 @@ export async function withZkTcpSession<T>(opts: ZkClientOptions, fn: (s: ZkTcpSe
   if (!host) throw new ZkError("bad_host");
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new ZkError("bad_port");
   const s = new TcpSession(timeoutMs, dataTimeoutMs);
+  s.failOnClose = true;
   s.deadline = Date.now() + overallTimeoutMs;
   await s.connect(host, port);
   try {
     await handshake(s, commKey);
     try {
       return await fn({
-        request: (c, d) => s.request(c, d),
+        request: (c, d, o) => s.request(c, d, o),
         requestData: (c, d) => s.requestData(c, d),
         requestBuffered: (c, f, e, o) => s.requestBuffered(c, f, e, o),
         timedOut: () => s.timedOut(),

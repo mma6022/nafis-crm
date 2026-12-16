@@ -26,6 +26,9 @@ export const CMD_GET_TIME = 201;
 /** t1207: name push only. CMD_USER_WRQ rewrites one existing user record (we always send a byte copy with only the name changed). */
 export const CMD_USER_WRQ = 8;
 export const CMD_REFRESHDATA = 1013;
+/** t1250: name push only — the office LX19W accepts CMD_USER_WRQ only while the device is disabled (pyzk/zkteco-js do the same). */
+export const CMD_ENABLEDEVICE = 1002;
+export const CMD_DISABLEDEVICE = 1003;
 export const CMD_DB_RRQ = 7;
 export const CMD_PREPARE_BUFFER = 1503;
 export const CMD_READ_BUFFER = 1504;
