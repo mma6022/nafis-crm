@@ -116,7 +116,8 @@
     "test:t1171-docs-for-other": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1171-docs-for-other-fixture.mjs",
     "test:t1113-plan-news": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1113-plan-news-fixture.mjs",
     "test:t1113-r2-gate": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1113-r2-gate-fixture.mjs",
-    "test:t869-attendance": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t869-attendance-fixture.mjs"
+    "test:t869-attendance": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t869-attendance-fixture.mjs",
+    "test:t1227-user-monitoring": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1227-user-monitoring-fixture.mjs"
   },
   "dependencies": {
     "@google-cloud/storage": "^8.3.0",

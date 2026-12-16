@@ -57,7 +57,7 @@ export const DEFAULT_GROUPS: Array<{ id: string; label: string; icon: string; hr
   { id: "comms", label: "ارتباطات و بله", icon: "chat", hrefs: ["/bale-bot", "/bale-bot/admin", "/bale-broadcast", "/internal-chat", "/chat", "/bale/autoreply", "/settings/bale", "/phone", "/social-hub", "/announcements"] },
   { id: "finance", label: "مالی", icon: "money", hrefs: ["/sales-commissions", "/my-performance", "/my-wallet", "/wallet-management", "/bank-accounts", "/accounting"] },
   { id: "reports", label: "گزارش‌ها", icon: "chart", hrefs: ["/sales-reports", "/customer-segments", "/sales-kpi", "/sales-performance", "/my-work", "/site-analytics", "/call-center", "/call-queue-events", "/call-queue-discipline", "/social-monitor-reports", "/voice-notes-usage"] },
-  { id: "manage", label: "مدیریت", icon: "gear", hrefs: ["/users", "/sales-admin", "/sales-teams", "/sales-team-admin", "/settings/assistants", "/settings/default-owner", "/settings/call-queue", "/manual-verifications", "/credit-rank-overrides", "/settings/links", "/settings/notifications", "/settings/releases", MENU_ADMIN_HREF] },
+  { id: "manage", label: "مدیریت", icon: "gear", hrefs: ["/users", "/user-monitoring", "/sales-admin", "/sales-teams", "/sales-team-admin", "/settings/assistants", "/settings/default-owner", "/settings/call-queue", "/manual-verifications", "/credit-rank-overrides", "/settings/links", "/settings/notifications", "/settings/releases", MENU_ADMIN_HREF] },
 ];
 /** Removed from every menu by Mohammad (17 Azar 1405); never accepted back into the layout. */
 export const REMOVED_HREFS = ["/instagram-inbox", "/lead-annotator", "/messengers", "/mobile-calls"];
