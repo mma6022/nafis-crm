@@ -247,3 +247,44 @@ html[data-xdock='collapsed'] .dci, html[data-xdock='collapsed'] .dci-page { --dc
  * 1) Collapsed dock = 44x72 handle at the bottom-right, over the chat list column: give the list scroll area 72px bottom padding so its last row scrolls clear of the handle. */
 html[data-xdock='collapsed'] .bbt .bfh-lbody,
 html[data-xdock='collapsed'] .bbt .lst.pane { padding-bottom: 72px; }
+
+/* ===== t1215 (Mohammad t1215u): sales pages under the expert dock fill the whole width =====
+ * The generic dock frame above caps every direct child of .app-main at 1240px and centres it, which left empty bands on both sides
+ * (340px each at 1920). Under the dock (.gl-dock = salesperson only) pages now use the full width with the 24px desktop / 16px mobile
+ * side padding of .app-main. Admin / sidebar shells have no .gl-dock and keep their frame. */
+.glass-ui.gl-dock .app-main > :not(.topbar) { max-width: none; margin-inline: 0; width: 100%; }
+/* «امروز» / «کارهای امروز من»: the wrapper .dci is the capped direct child; .dci-page has its own 1240 cap below 1366. */
+.glass-ui.gl-dock .app-main .dci,
+.glass-ui.gl-dock .app-main .dci-page,
+.glass-ui.gl-dock .app-main main.pg.dci-page { max-width: none; }
+.glass-ui.gl-dock .app-main .dci { width: 100%; }
+/* «امروز»: dci.css sets flex:0 0 auto on .app-main (meant for the column sales shell v2, where it sizes the HEIGHT). Under the dock the
+ * shell is a flex ROW, so it sized the WIDTH to the content (1288px) and pushed the whole page, header included, to the right,
+ * leaving a 632px empty band on the left at 1920. Let .app-main fill the row again; height stays content-sized (document scroll). */
+@media (min-width: 1024px) {
+  body:has([data-testid="dci-page"]) .app-shell.glass-ui.gl-dock .app-main { flex: 1 1 0%; min-width: 0; width: auto; }
+}
+/* «گفتگو با مشتریان» / «گفتگوی داخلی»: .app-main is a flex column there, and margin-inline:auto on the flex item stopped it stretching,
+ * so the chat shrank to ~508px (list 320 + a sliver of conversation). width:100% above restores the full width. */
+/* Inner frames that stayed narrow inside the page */
+.glass-ui.gl-dock .app-main .sw { max-width: none; }
+.glass-ui.gl-dock .app-main .st-page { max-width: none; }
+/* «یادآورها»: one 880px column of cards; on wide screens use the extra width for more columns instead of longer lines. */
+/* The list holds one section per group («سررسیده», …), so the cards of each group become the grid items. */
+.glass-ui.gl-dock .app-main .rv-list { max-width: none; }
+@media (min-width: 1500px) {
+  .glass-ui.gl-dock .app-main .rv-grp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .glass-ui.gl-dock .app-main .rv-grp > .rv-gh { grid-column: 1 / -1; }
+}
+@media (min-width: 2200px) {
+  .glass-ui.gl-dock .app-main .rv-grp { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* «مشتری‌های من»: suggested-customer cards 3 → 4 columns on wide screens */
+@media (min-width: 1700px) {
+  .glass-ui.gl-dock .app-main .sa-g { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+/* Mobile side padding 14 → 16px */
+@media (max-width: 640px) {
+  .glass-ui.gl-dock .app-main { padding-left: 16px; padding-right: 16px; }
+  .glass-ui.gl-dock .app-main > .topbar { margin-inline: -16px; padding-inline: 16px; }
+}
