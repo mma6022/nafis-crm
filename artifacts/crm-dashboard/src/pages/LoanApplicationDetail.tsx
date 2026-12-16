@@ -1678,6 +1678,7 @@ function ContractSection({ appId, docs = [], currentPrimaryGenerationId, tomanRe
   const [issuingPrimary, setIssuingPrimary] = useState(false);
   const [primaryIssueStep, setPrimaryIssueStep] = useState('');
   const [primaryIssueError, setPrimaryIssueError] = useState('');
+  const [primaryIssueInfo, setPrimaryIssueInfo] = useState(''); // t1228 «در انتظار ارسال نهایی»
   const [certificateErrorOpen, setCertificateErrorOpen] = useState(false);
   const [issueOpen, setIssueOpen] = useState(false);
   const [issueValues, setIssueValues] = useState<Record<string, string>>({});
@@ -1710,11 +1711,15 @@ function ContractSection({ appId, docs = [], currentPrimaryGenerationId, tomanRe
       if (!generation.id) throw new Error('شناسه قرارداد دریافت نشد.');
       step = 'ارسال قرارداد برای امضا';
       setPrimaryIssueStep(step);
-      await sendPrimary.mutateAsync({ id: generation.id });
+      const sendResult = await sendPrimary.mutateAsync({ id: generation.id });
+      // t1228: 202 «در انتظار ارسال نهایی» — linked to the case, but the signature step waits for the manager's final send.
+      const queuedForFinalSend = (sendResult as { queued?: boolean } | undefined)?.queued === true;
       step = 'ثبت قرارداد در پرونده';
       setPrimaryIssueStep(step);
       await linkMut.mutateAsync({ id: appId, data: { kind: 'primary', contractGenerationId: generation.id } });
-      if (!isReplacement) {
+      if (queuedForFinalSend) {
+        setPrimaryIssueInfo('قرارداد در انتظار ارسال نهایی است: مدیر فروش یا مدیر سیستم آن را با کد پیامکی امضامی به امضامی می‌فرستد. بعد از ارسال، «تلاش دوباره برای ورود به بررسی امضا» را بزنید.');
+      } else if (!isReplacement) {
         step = 'ارسال پرونده برای بررسی امضا';
         setPrimaryIssueStep(step);
         await submitMut.mutateAsync({ id: appId });
@@ -1832,6 +1837,7 @@ function ContractSection({ appId, docs = [], currentPrimaryGenerationId, tomanRe
       </div>
       {canSubmit && !canIssuePrimary && !primaryDoc && <p className="funding-guidance">صدور قرارداد اصلی نیازمند دسترسی صدور قرارداد برای کارشناس فروش است.</p>}
       {primaryIssueError && !certificateErrorOpen && <p className="form-error" role="alert" data-testid="error-issue-primary-contract">{primaryIssueError}</p>}
+      {primaryIssueInfo && !primaryIssueError && <p role="status" data-testid="info-final-send-queued" style={{ margin: '8px 0 0', padding: '10px 12px', borderRadius: 12, background: 'rgba(227,166,47,.14)', color: 'inherit', fontSize: 13, lineHeight: 1.8 }}>{primaryIssueInfo}</p>}
       {submitMut.isError && <p className="form-error" role="alert">ورود به مرحله بررسی امضا انجام نشد. دوباره تلاش کنید.</p>}
       {confirmSignedMut.isError && <p className="form-error" role="alert">این قرارداد برای ادامه پرونده قابل تأیید نیست. وضعیت امضا و مطابقت شرایط قرارداد با پرونده را بررسی کنید.</p>}
 

@@ -590,8 +590,8 @@ export default function Contracts() {
                         </span>
                       </td>
                       <td>
-                        <span className={`status-pill ${getStatusStyle(gen.status, gen.providerStatus)}`}>
-                          {formatStatus(gen.status, gen.providerStatus)}
+                        <span className={`status-pill ${(gen as { finalSendQueue?: unknown }).finalSendQueue ? 'status-new' : getStatusStyle(gen.status, gen.providerStatus)}`} data-testid={`generation-status-${gen.id}`}>
+                          {(gen as { finalSendQueue?: unknown }).finalSendQueue ? 'در انتظار ارسال نهایی' : formatStatus(gen.status, gen.providerStatus)}
                         </span>
                       </td>
                       <td>
@@ -1160,8 +1160,12 @@ function SendContractButton({ generation, onError }: { generation: ContractGener
 
   const send = useSendContractGeneration({
     mutation: {
-      onSuccess: () => {
-        toast({ title: 'ارسال شد', description: 'قرارداد جهت امضای دیجیتال ارسال شد.' });
+      onSuccess: (result) => {
+        // t1228: 202 «در انتظار ارسال نهایی» — the manager does the final send with the Emzami SMS code.
+        const queued = (result as { queued?: boolean; message?: string } | undefined)?.queued === true;
+        toast(queued
+          ? { title: 'در انتظار ارسال نهایی', description: (result as { message?: string }).message ?? 'مدیر فروش یا مدیر سیستم قرارداد را با کد پیامکی امضامی ارسال می‌کند.' }
+          : { title: 'ارسال شد', description: 'قرارداد جهت امضای دیجیتال ارسال شد.' });
         queryClient.invalidateQueries({ queryKey: getListContractGenerationsQueryKey() });
         if (generation.loanApplicationId) queryClient.invalidateQueries({ queryKey: getGetLoanApplicationQueryKey(generation.loanApplicationId) });
         setShowConfirm(false);
@@ -1178,6 +1182,7 @@ function SendContractButton({ generation, onError }: { generation: ContractGener
   const isRejected = generation.status === 'sent' && providerReportsRejected(generation.providerStatus) && !generation.supersededAt;
   const isSendingOrSent = isSigned || (generation.status === 'sent' && !isRejected) || generation.status === 'sending';
   const isFailed = generation.status === 'failed';
+  const isQueued = Boolean((generation as { finalSendQueue?: unknown }).finalSendQueue); // t1228
   const confirmSend = async () => {
     if (preparing || send.isPending) return;
     if (isRejected) {
@@ -1202,10 +1207,10 @@ function SendContractButton({ generation, onError }: { generation: ContractGener
         className="btn btn-ghost"
         style={{ minHeight: 30, fontSize: 11, padding: '0 10px', background: isSendingOrSent ? '#f8fafc' : '#fff', color: isSendingOrSent ? '#94a3b8' : 'var(--nafiss-blue)', borderColor: isSendingOrSent ? '#e2e8f0' : 'var(--nafiss-light)' }}
         onClick={() => setShowConfirm(true)}
-        disabled={isSendingOrSent || preparing || send.isPending || Boolean(generation.supersededAt)}
+        disabled={isSendingOrSent || isQueued || preparing || send.isPending || Boolean(generation.supersededAt)}
       >
         <Send size={14} />
-        {isSigned ? 'امضا شده' : isRejected ? 'ارسال مجدد قرارداد ردشده' : isSendingOrSent ? 'ارسال شده' : isFailed ? 'تلاش مجدد ارسال' : 'ارسال برای امضا'}
+        {isQueued ? 'در انتظار ارسال نهایی' : isSigned ? 'امضا شده' : isRejected ? 'ارسال مجدد قرارداد ردشده' : isSendingOrSent ? 'ارسال شده' : isFailed ? 'تلاش مجدد ارسال' : 'ارسال برای امضا'}
       </button>
 
       {showConfirm && (

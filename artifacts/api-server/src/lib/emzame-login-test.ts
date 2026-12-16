@@ -4,6 +4,7 @@
  * creates or sends a contract or file, never touches a case, and never returns the token or a credential.
  */
 import { emzameLoginCredentials } from "./emzame-login-settings";
+import { markEmzameOtpRequired } from "./emzame-otp";
 
 export const EMZAME_TEST_MIN_INTERVAL_MS = 10_000;
 export const EMZAME_TEST_HOURLY_CAP = 20;
@@ -64,6 +65,8 @@ export async function testEmzameLogin(): Promise<EmzameTestResult> {
   const providerCode = text(body?.message) ?? (body?.errorCode != null ? String(body.errorCode).slice(0, 60) : undefined);
   const persian = text(body?.persianMessage);
   const otpRequired = otpFlag || (response.ok && typeof token !== "string") || OTP_RE.test(`${providerCode ?? ""} ${persian ?? ""} ${text(body?.error) ?? ""}`);
+  // t1228: queue mode turns on automatically while Emzami asks for the SMS code.
+  if (otpRequired) markEmzameOtpRequired({ providerStatus: response.status, providerCode, providerPersianMessage: persian, providerMessage: persian ?? providerCode });
   return {
     ok: false, code: "provider_auth_failed", providerStatus: response.status,
     ...(providerCode ? { providerCode } : {}), ...(persian ? { persianMessage: persian } : {}),

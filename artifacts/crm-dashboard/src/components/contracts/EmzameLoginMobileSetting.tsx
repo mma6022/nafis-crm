@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useRef } from 'react';
-import { AlertTriangle, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, MessageSquareText, Eye, EyeOff, KeyRound, Loader2 } from 'lucide-react';
+import { OtpCodeStep, OtpRequestStep, StepProgress, faTime } from '@/features/emzame-final-send/otp';
+import '@/features/emzame-final-send/final-send.css';
 
 type FieldStatus = { saved: boolean; source: 'settings' | 'env' | null; last2?: string | null };
 type Status = { canSave: boolean; nationalCode: FieldStatus; password: FieldStatus; mobile: FieldStatus };
 type Field = 'nationalCode' | 'password' | 'mobile';
-type TestResult = { ok: boolean; text: string; hint?: string };
-const OTP_HINT = 'به نظر می‌رسد امضامی برای ورود، کد پیامکی (کد تأیید) می‌خواهد. این CRM فعلاً کد پیامکی را ارسال نمی‌کند؛ اگر تست اتصال این پیام را نشان داد، به تیم فنی اطلاع دهید.';
+type TestResult = { ok: boolean; text: string; hint?: string; otp?: boolean };
+const OTP_HINT = 'امضامی برای ورود، کد پیامکی (رمز یک‌بار مصرف) می‌خواهد. با «ادامه با کد پیامکی» کد را بگیرید و وارد کنید تا اتصال کامل تست شود؛ هیچ قراردادی ارسال نمی‌شود.';
+const OTP_STEPS = ['دریافت کد', 'وارد کردن کد', 'نتیجه'];
 
 const FIELDS: Array<{ key: Field; label: string; placeholder: string; inputMode: 'numeric' | 'tel' | 'text' }> = [
   { key: 'nationalCode', label: 'کد ملی', placeholder: 'کد ملی ۱۰ رقمی', inputMode: 'numeric' },
@@ -32,6 +35,9 @@ export function EmzameLoginMobileSetting() {
   const [showPassword, setShowPassword] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
+  // t1228: «تست اتصال» → SMS-code step (proves the OTP login end to end; no contract is sent).
+  const [otpStep, setOtpStep] = useState<number | null>(null);
+  const [otpDoneUntil, setOtpDoneUntil] = useState<string | null | undefined>(undefined);
   const resultRef = useRef<HTMLDivElement | null>(null);
   // t1220 r4: keep the result (and the OTP hint) visible above the mobile bottom menu.
   useEffect(() => {
@@ -50,7 +56,7 @@ export function EmzameLoginMobileSetting() {
 
   // t1220 «تست اتصال»: tests the saved credentials (with env fallback), not unsaved typing.
   const testConnection = async () => {
-    setTesting(true); setTestResult(null);
+    setTesting(true); setTestResult(null); setOtpStep(null); setOtpDoneUntil(undefined);
     try {
       const res = await fetch('/api/contracts/emzame-login-settings/test', { method: 'POST', credentials: 'include' });
       const data = await res.json().catch(() => ({} as Record<string, unknown>));
@@ -60,7 +66,8 @@ export function EmzameLoginMobileSetting() {
         : typeof data?.providerCode === 'string' && data.providerCode ? data.providerCode : 'پاسخ نامشخص از سرور';
       if (data?.otpRequired === true && !data?.persianMessage) reason = 'امضامی کد پیامکی (کد تأیید) خواسته است';
       const otp = data?.otpRequired === true || /otp|کد\s*(تایید|تأیید|یکبار)/i.test(`${data?.providerCode ?? ''} ${reason}`);
-      setTestResult({ ok: false, text: `اتصال ناموفق: ${reason}`, ...(otp ? { hint: OTP_HINT } : {}) });
+      // t1228 r2 (Armita): Emzami asking for the SMS code is not an error -> amber info box, not the red box.
+      setTestResult({ ok: false, text: otp ? 'امضامی کد پیامکی خواست؛ کد را وارد کنید' : `اتصال ناموفق: ${reason}`, ...(otp ? { hint: OTP_HINT, otp: true } : {}) });
     } catch { setTestResult({ ok: false, text: 'اتصال ناموفق: ارتباط با سرور برقرار نشد.' }); }
     finally { setTesting(false); }
   };
@@ -142,6 +149,11 @@ export function EmzameLoginMobileSetting() {
         html[data-theme="dark"] .emzame-login-test-result .otp-hint,.dark .emzame-login-test-result .otp-hint{color:#fbbf24}
         html[data-theme="dark"] .emzame-login-test-note,.dark .emzame-login-test-note{color:#94a3b8}
         .emzame-login-success:empty{margin:0}
+        .emzame-login-alert.is-otp{border-color:#fcd34d;background:#fffbeb;color:#92400e}
+        .emzame-login-alert.is-otp svg{color:#d97706}
+        html[data-theme="dark"] .emzame-login-alert.is-otp,.dark .emzame-login-alert.is-otp{background:#2b2410;border-color:#a16207;color:#fde68a}
+        html[data-theme="dark"] .emzame-login-alert.is-otp svg,.dark .emzame-login-alert.is-otp svg{color:#fbbf24}
+        html[data-theme="dark"] .emzame-login-alert.is-otp .fail,.dark .emzame-login-alert.is-otp .fail{color:#fde68a !important}
         html[data-theme="dark"] .emzame-login-setting .emzame-login-actions .btn.btn-primary:disabled,.dark .emzame-login-setting .emzame-login-actions .btn.btn-primary:disabled{border:1px solid #64748b;background:#1e293b;color:#94a3b8;opacity:1}
         html[data-theme="dark"] .emzame-login-setting .emzame-login-actions .btn.btn-primary:not(:disabled),.dark .emzame-login-setting .emzame-login-actions .btn.btn-primary:not(:disabled){background:#3b4bb8;color:#fff}
         .emzame-login-setting .emzame-login-actions button.emzame-login-test{min-height:44px;height:44px;border:1px solid #64748b !important;background:#fff !important;color:#1e293b !important;border-radius:8px}
@@ -171,7 +183,7 @@ export function EmzameLoginMobileSetting() {
               {status ? stateText(key, status[key]) : '…'}
             </span>
             <div className={key === 'password' ? 'emzame-login-password' : undefined}>
-              <input id={`emzame-login-${key}`} className="mon-mask" data-mon-mask="" type={key === 'password' && showPassword ? 'text' : 'password'} inputMode={inputMode} dir="ltr"
+              <input id={`emzame-login-${key}`} className="mon-mask" data-mon-mask="" type={key === 'mobile' ? 'tel' : key === 'password' && showPassword ? 'text' : 'password'} inputMode={inputMode} dir="ltr"
                 autoComplete={key === 'password' ? 'new-password' : 'off'}
                 maxLength={key === 'password' ? 200 : 20} placeholder={placeholder}
                 value={values[key]} onChange={(e) => setValues({ ...values, [key]: e.target.value })}
@@ -203,12 +215,32 @@ export function EmzameLoginMobileSetting() {
       <div ref={resultRef} role="status" aria-live="polite" className="emzame-login-test-result" data-testid="emzame-login-test-result">
         {testResult?.ok && <span className="ok">{testResult.text}</span>}
         {testResult && !testResult.ok && (
-          <div role="alert" className="emzame-login-alert" data-testid="emzame-login-test-alert">
-            <AlertTriangle size={18} aria-hidden="true" />
+          <div role={testResult.otp ? 'status' : 'alert'} className={'emzame-login-alert' + (testResult.otp ? ' is-otp' : '')} data-testid="emzame-login-test-alert">
+            {testResult.otp ? <MessageSquareText size={18} aria-hidden="true" /> : <AlertTriangle size={18} aria-hidden="true" />}
             <div>
               <span className="fail">{testResult.text}</span>
               {testResult.hint && <span className="otp-hint" data-testid="emzame-login-test-otp-hint">{testResult.hint}</span>}
+              {testResult.hint && otpStep === null && (
+                <button type="button" className="efs-btn efs-btn-primary emzame-otp-start" onClick={() => setOtpStep(0)} data-testid="button-emzame-test-otp-start">
+                  <KeyRound size={18} aria-hidden="true" />ادامه با کد پیامکی
+                </button>
+              )}
             </div>
+          </div>
+        )}
+        {otpStep !== null && (
+          <div className="efs-sheet efs-inline" data-testid="emzame-test-otp-wizard">
+            <StepProgress steps={OTP_STEPS} current={otpStep} />
+            {otpStep === 0 && <OtpRequestStep requestPath="/contracts/emzame-login-settings/test/otp/request" mobileLast2={status?.mobile?.last2 ?? null} onSent={() => setOtpStep(1)} onCancel={() => setOtpStep(null)} />}
+            {otpStep === 1 && <OtpCodeStep requestPath="/contracts/emzame-login-settings/test/otp/request" verifyPath="/contracts/emzame-login-settings/test/otp/verify" mobileLast2={status?.mobile?.last2 ?? null}
+              onVerified={(exp) => { setOtpDoneUntil(exp); setOtpStep(2); }} onBack={() => setOtpStep(0)} />}
+            {otpStep === 2 && (
+              <div className="efs-step-body" data-testid="emzame-test-otp-done">
+                <p className="efs-lead" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><CheckCircle2 size={20} color="#16a34a" aria-hidden="true" />ورود با کد پیامکی موفق بود؛ اتصال به امضامی برقرار است.</p>
+                <p className="efs-sub">{'هیچ قراردادی ارسال نشد. ورود امضامی' + (otpDoneUntil ? ' تا حدود ساعت ' + faTime(otpDoneUntil) : '') + ' فعال می‌ماند و ارسال‌ها در این مدت کد جدید نمی‌خواهند.'}</p>
+                <div className="efs-actions"><button type="button" className="efs-btn efs-btn-ghost" onClick={() => setOtpStep(null)}>بستن</button></div>
+              </div>
+            )}
           </div>
         )}
       </div>

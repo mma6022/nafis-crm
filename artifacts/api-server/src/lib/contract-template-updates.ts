@@ -211,7 +211,8 @@ export async function sendUpdatedLoanContract(applicationId: number, actor: Auth
   } catch (e) { crmDb.exec("ROLLBACK"); throw e; }
   resolveNotice("loan", applicationId, actor.id);
   const sent = await invokeHandler(handlers.send, { params: { id: String(g2Id) } }, actor, log);
-  return { generationId: g2Id, sent: sent.status < 300, error: sent.status < 300 ? null : String(sent.body?.error ?? "send_failed") };
+  // t1228: 202 = queued for «ارسال نهایی قراردادها» (Emzami SMS code); reported as queued, not as sent.
+  return { generationId: g2Id, sent: sent.status < 300 && sent.body?.queued !== true, queued: sent.body?.queued === true, error: sent.status < 300 ? null : String(sent.body?.error ?? "send_failed") };
 }
 
 export async function sendUpdatedGoodsAcknowledgement(purchaseId: number, actor: AuthUser, manual: Record<string, string>) {
