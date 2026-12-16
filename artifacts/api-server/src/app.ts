@@ -89,6 +89,8 @@ app.use("/api/smart-filing-runner", smartFilingRunnerRouter);
 app.use("/api/assistant-runner", assistantRunnerRouter);
 // Bale sidecar → API inbound messages: loopback + internal token, own JSON limit, outside /api (no CRM session).
 app.use(baleInternalRouter);
+// t1227 «مانیتورینگ کاربران»: rrweb snapshots can exceed 100 KB, so this endpoint parses with its own larger limit before the global parser.
+app.use("/api/user-monitoring/events", express.json({ limit: "12mb" }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());

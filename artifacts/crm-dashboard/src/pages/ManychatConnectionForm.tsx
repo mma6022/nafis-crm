@@ -178,7 +178,7 @@ export default function ManychatConnectionForm({ status, onUpdated }: { status: 
       </label> : null}
       <label>کلید مستقل ارتباط با CRM
         <span className="manychat-secret-row">
-          <input type={showSecret ? 'text' : 'password'} dir="ltr" value={bridgeSecret} onChange={(event) => { setBridgeSecret(event.target.value); setMessage(''); setError(''); }} placeholder="حداقل ۲۴ کاراکتر" required minLength={24} autoComplete="new-password" data-testid="input-manychat-bridge" />
+          <input className="mon-mask" data-mon-mask="" type={showSecret ? 'text' : 'password'} dir="ltr" value={bridgeSecret} onChange={(event) => { setBridgeSecret(event.target.value); setMessage(''); setError(''); }} placeholder="حداقل ۲۴ کاراکتر" required minLength={24} autoComplete="new-password" data-testid="input-manychat-bridge" />
           <button type="button" onClick={() => setShowSecret((value) => !value)} aria-label={showSecret ? 'پنهان کردن کلید' : 'نمایش کلید'}>{showSecret ? <EyeOff size={16} /> : <Eye size={16} />}</button>
           <button type="button" onClick={() => void copySecret()} disabled={!bridgeSecret || pending} aria-label="کپی کلید مستقل" data-testid="button-copy-manychat-bridge"><Copy size={16} /> کپی</button>
         </span>

@@ -395,7 +395,7 @@ function Apply({ profile, planId, months = '' }: { profile: Profile; planId: num
       {checks.isError && retryRow(checks.error, () => void checks.refetch())}
       {checks.isSuccess && (pendingCredit ? <>
         <div className="nf-field"><label className="nf-label" htmlFor="credit-otp">کد تأیید اعتبارسنجی</label>
-          <input id="credit-otp" className="nf-input nf-input--ltr" inputMode="numeric" autoComplete="one-time-code" dir="ltr" value={creditOtp} onChange={e => setCreditOtp(e.target.value)} data-testid="input-credit-otp" />
+          <input id="credit-otp" className="nf-input nf-input--ltr mon-mask" data-mon-mask="" inputMode="numeric" autoComplete="one-time-code" dir="ltr" value={creditOtp} onChange={e => setCreditOtp(e.target.value)} data-testid="input-credit-otp" />
           <span className="nf-hint">کد پیامک‌شده برای اعتبارسنجی را بنویسید.</span></div>
         <button type="button" className="nf-btn nf-btn--primary nf-btn--block" disabled={validateCredit.isPending || !/^\d{4,8}$/.test(digits(creditOtp))} onClick={() => validateCredit.mutate()} data-testid="button-validate-credit-otp">{validateCredit.isPending ? <><Icon icon={RefreshCw} small />در حال بررسی…</> : 'تأیید کد'}</button>
         <button type="button" className="nf-btn nf-btn--text" disabled={renewCredit.isPending} onClick={() => renewCredit.mutate()} data-testid="button-renew-credit-otp">ارسال دوباره‌ی کد</button></>

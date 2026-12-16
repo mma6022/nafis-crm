@@ -185,3 +185,18 @@ html[data-theme="dark"] .att-tpl.warn { color: #f0a872; background-color: var(--
   .att-staff-actions { flex-direction: column-reverse; align-items: stretch; }
   .att-actions-left { flex-direction: column; align-items: stretch; }
 }
+
+/* ===== t1227: per-row «ارسال این نام» ===== */
+.att-staff-row.att-name-row { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) 120px auto; }
+.att-row-send { min-height: 44px; height: 44px; white-space: nowrap; justify-self: start; padding: 0 16px; font-size: 14.5px; }
+.att-row-send.is-sending:disabled { opacity: .85; cursor: progress; }
+.att-spin { animation: att-spin 0.9s linear infinite; }
+@keyframes att-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .att-spin { animation: none; } }
+.att-row-sent { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: var(--nf-radius, 12px); font-weight: 700; font-size: 14.5px; color: #166534; background: #f0fdf4; border: 1px solid #bbf7d0; white-space: nowrap; justify-self: start; }
+html[data-theme="dark"] .att-row-sent { color: #7fd4a5; background-color: var(--nfd-nf-success-50-bg); border-color: transparent; }
+@media (max-width: 760px) {
+  .att-staff-row.att-name-row { grid-template-columns: minmax(0, 1fr); }
+  .att-row-send { width: 100%; justify-self: stretch; }
+  .att-row-sent { width: 100%; justify-self: stretch; }
+}

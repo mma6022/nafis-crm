@@ -183,7 +183,7 @@ export function EmzameLoginMobileSetting() {
               {status ? stateText(key, status[key]) : '…'}
             </span>
             <div className={key === 'password' ? 'emzame-login-password' : undefined}>
-              <input id={`emzame-login-${key}`} type={key === 'mobile' ? 'tel' : key === 'password' && showPassword ? 'text' : 'password'} inputMode={inputMode} dir="ltr"
+              <input id={`emzame-login-${key}`} className="mon-mask" data-mon-mask="" type={key === 'mobile' ? 'tel' : key === 'password' && showPassword ? 'text' : 'password'} inputMode={inputMode} dir="ltr"
                 autoComplete={key === 'password' ? 'new-password' : 'off'}
                 maxLength={key === 'password' ? 200 : 20} placeholder={placeholder}
                 value={values[key]} onChange={(e) => setValues({ ...values, [key]: e.target.value })}

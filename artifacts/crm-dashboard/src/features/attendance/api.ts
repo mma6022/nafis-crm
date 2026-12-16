@@ -18,7 +18,7 @@ export type AttPushItem = {
   status: 'will_update' | 'unchanged' | 'not_on_device' | 'bad_name'; error?: string;
   result?: 'updated' | 'skipped' | 'failed'; detail?: string;
 };
-export type AttPushResult = { ok: boolean; error: string | null; backupFile: string | null; items: AttPushItem[]; templatesBefore: number | null; templatesAfter: number | null };
+export type AttPushResult = { ok: boolean; error: string | null; backupFile: string | null; items: AttPushItem[]; templatesBefore: number | null; templatesAfter: number | null; templateBackup?: 'ok' | 'skipped_timeout' | 'skipped_error' };
 
 export type AttSettings = {
   host: string; port: number; hasCommKey: boolean;
@@ -124,7 +124,9 @@ export function useAttendanceStaffMutations() {
       mutationFn: (encoding: AttNameEncoding) => req<{ ok: boolean; error: string | null; items: AttPushItem[]; deviceUsers: AttDeviceUser[] }>('/attendance/device-names/preview', { method: 'POST', body: JSON.stringify({ encoding }) }),
     }),
     push: useMutation({
-      mutationFn: (encoding: AttNameEncoding) => req<AttPushResult>('/attendance/device-names/push', { method: 'POST', body: JSON.stringify({ encoding }) }),
+      // t1227: crmUserIds limits the push to those staff (per-row «ارسال این نام»); omitted = all mapped staff.
+      mutationFn: ({ encoding, crmUserIds }: { encoding: AttNameEncoding; crmUserIds?: number[] }) =>
+        req<AttPushResult>('/attendance/device-names/push', { method: 'POST', body: JSON.stringify(crmUserIds ? { encoding, crmUserIds } : { encoding }) }),
       onSuccess: invalidate,
     }),
   };

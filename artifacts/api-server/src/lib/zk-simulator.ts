@@ -27,10 +27,14 @@ export type SimDevice = {
   sizePrefix?: boolean;
   /** t1207: answer CMD_USER_WRQ with ACK_ERROR. */
   rejectWrites?: boolean;
+  /** t1227: never answer the fingerprint-template buffered read (like the office LX19W). */
+  hangTemplates?: boolean;
+  /** t1227: test hook — mutate the stored record after a write (simulate a non-name change). */
+  afterWrite?: ((rec: Buffer) => Buffer) | undefined;
 };
 
 /** t1207: shared mutable device state, visible to tests. */
-export type SimState = { usersRaw: Buffer[]; commands: number[]; writes: Buffer[]; created: number[]; refreshed: number; templates: { uid: number; fid: number; data: Buffer }[] };
+export type SimState = { usersRaw: Buffer[]; commands: number[]; writes: Buffer[]; created: number[]; refreshed: number; closed: number; connections: number; templates: { uid: number; fid: number; data: Buffer }[] };
 
 export type ZkSimulator = {
   port: number;
@@ -50,7 +54,7 @@ function templateBlob(t: SimState["templates"]): Buffer {
   return Buffer.concat([pre, body]);
 }
 
-function handle(state: Required<Omit<SimDevice, "rawUsers" | "templates">> & { sessionId: number; dev: SimState; pendingBuffer: Buffer | null }, req: ReturnType<typeof decodePayload>): Buffer[] {
+function handle(state: Required<Omit<SimDevice, "rawUsers" | "templates" | "afterWrite">> & Pick<SimDevice, "afterWrite"> & { sessionId: number; dev: SimState; pendingBuffer: Buffer | null }, req: ReturnType<typeof decodePayload>): Buffer[] {
   const sid = req.command === CMD_CONNECT ? (state.sessionId = Math.max(1, (state.sessionId + 1) & USHRT_MAX)) : state.sessionId;
   state.dev.commands.push(req.command);
   const dataReply = (body: Buffer) => {
@@ -63,7 +67,8 @@ function handle(state: Required<Omit<SimDevice, "rawUsers" | "templates">> & { s
     state.dev.writes.push(rec);
     const uid = rec.readUInt16LE(0);
     const i = state.dev.usersRaw.findIndex((r) => r.readUInt16LE(0) === uid);
-    if (i >= 0) state.dev.usersRaw[i] = rec; else { state.dev.usersRaw.push(rec); state.dev.created.push(uid); }
+    const stored = state.afterWrite ? state.afterWrite(Buffer.from(rec)) : rec;
+    if (i >= 0) state.dev.usersRaw[i] = stored; else { state.dev.usersRaw.push(stored); state.dev.created.push(uid); }
     return [reply(sid, req.replyId, CMD_ACK_OK)];
   }
   if (req.command === CMD_REFRESHDATA) { state.dev.refreshed++; return [reply(sid, req.replyId, CMD_ACK_OK)]; }
@@ -76,6 +81,7 @@ function handle(state: Required<Omit<SimDevice, "rawUsers" | "templates">> & { s
     const cmd = req.data.readInt16LE(1);
     const fct = req.data.readInt32LE(3);
     if (cmd !== CMD_DB_RRQ || fct !== FCT_FINGERTMP) return [reply(sid, req.replyId, 2001)];
+    if (state.hangTemplates) return [];
     state.pendingBuffer = templateBlob(state.dev.templates);
     const d = Buffer.alloc(9); d.writeUInt32LE(state.pendingBuffer.length, 1);
     return [reply(sid, req.replyId, CMD_ACK_OK, d)];
@@ -126,16 +132,21 @@ export async function startZkSimulator(cfg: SimDevice = {}, port = 0): Promise<Z
     punches: cfg.punches || [],
     sizePrefix: Boolean(cfg.sizePrefix),
     rejectWrites: Boolean(cfg.rejectWrites),
+    hangTemplates: Boolean(cfg.hangTemplates),
+    afterWrite: cfg.afterWrite,
     sessionId: 1000,
     pendingBuffer: null as Buffer | null,
     dev: {
       usersRaw: (cfg.rawUsers ?? (cfg.users || []).map(encodeUser)).map((b) => Buffer.from(b)),
       commands: [] as number[], writes: [] as Buffer[], created: [] as number[], refreshed: 0,
+      closed: 0, connections: 0,
       templates: cfg.templates || [],
     } as SimState,
   };
 
   const tcp = net.createServer((sock) => {
+    state.dev.connections++;
+    sock.on("close", () => { state.dev.closed++; });
     const asm = new TcpAssembler();
     const sess = { ...state, sessionId: state.sessionId };
     sock.on("data", (chunk) => {

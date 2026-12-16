@@ -460,7 +460,7 @@ function BotEditWizard({
               <label className={c('bot-fld')}>
                 <span className={c('lbl')}>{hasSavedToken ? 'توکن تازه (اختیاری)' : 'توکن ربات (از @botfather)'}</span>
                 <input
-                  className={c('inp mask')}
+                  className={c('inp mask') + ' mon-mask'} data-mon-mask=""
                   type="text"
                   inputMode="text"
                   autoComplete="off"

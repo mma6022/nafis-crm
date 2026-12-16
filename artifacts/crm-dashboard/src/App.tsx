@@ -7,6 +7,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import { MergedRedirect, SalesAdminGate } from '@/features/sales-manager-console/MergedRedirect';
 import { CrmShell } from '@/components/CrmShell';
+import { MonitoringAgent } from '@/features/user-monitoring/MonitoringAgent'; // t1227 «مانیتورینگ کاربران»
 import { TransferNotice } from '@/features/nonp1/TransferNotice';
 import LoginPage from '@/pages/Login';
 import { baleNavVisible } from '@/features/bale/api';
@@ -72,6 +73,7 @@ const CallbackRequests = lazy(() => import('@/pages/CallbackRequests'));
 const LoanPlans = lazy(() => import('@/pages/LoanPlans'));
 const FinalSendPage = lazy(() => import('@/features/emzame-final-send/FinalSendPage')); // t1228 «ارسال نهایی قراردادها» (admin + sales manager; server checks the role)
 const AnnouncementsPage = lazy(() => import('@/features/news-popup/AnnouncementsPage')); // t1113 «اعلام عمومی» (flag.crm_announcements_v1, announcements.publish)
+const MonitoringPage = lazy(() => import('@/features/user-monitoring/MonitoringPage')); // t1227 «مانیتورینگ کاربران» (flag.user_monitoring_v1, users.monitor)
 const DocumentCatalogPage = lazy(() => import('@/features/document-catalog/CatalogPage')); // t1050 (flag.bale_doc_tagging_v1)
 const LoanApplications = lazy(() => import('@/pages/LoanApplications'));
 const LoanApplicationDetail = lazy(() => import('@/pages/LoanApplicationDetail'));
@@ -306,6 +308,7 @@ function AppWithRoutes() {
             <Route>
               <ProtectedRoute>
                 <NewsPopupHost />
+                <MonitoringAgent />
                 <RoutedErrorBoundary>
                   <CrmShell>
                     <Switch>
@@ -328,6 +331,7 @@ function AppWithRoutes() {
                       <Route path="/callback-requests"><PermissionRoute permission="callbacks.view"><CallbackRequests /></PermissionRoute></Route>
                     <Route path="/loan-plans"><PermissionRoute permission="loan_plans.view"><LoanPlans /></PermissionRoute></Route>
                     <Route path="/announcements"><PermissionRoute permission="announcements.publish"><AnnouncementsPage /></PermissionRoute></Route>
+                    <Route path="/user-monitoring"><MonitoringPage /></Route>
                     <Route path="/document-catalog"><AdminOnlyRoute><DocumentCatalogPage /></AdminOnlyRoute></Route>
                     <Route path="/loan-applications"><PermissionRoute permission="loan_applications.view"><FilesGate><LoanApplications /></FilesGate></PermissionRoute></Route>
                     <Route path="/loan-applications/:id"><PermissionRoute permission="loan_applications.view"><LoanApplicationDetail /></PermissionRoute></Route>
