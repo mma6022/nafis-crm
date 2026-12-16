@@ -124,7 +124,7 @@ export function OtpCodeStep({ verifyPath, requestPath, mobileLast2, onVerified, 
       <label className="efs-lead" htmlFor="efs-otp-input">کد ۴ رقمی پیامک‌شده را وارد کنید</label>
       <p className="efs-sub">{mobileLast2 ? <>پیامک به موبایل <b dir="ltr">‎…{fa(mobileLast2)}</b> رفته است.</> : null}</p>
       <input id="efs-otp-input" ref={input} className="efs-otp-input" dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={8} pattern="[0-9۰-۹٠-٩]*" name="one-time-code"
-        value={code} onChange={(e) => setCode(toLatinDigits(e.target.value).slice(0, 4))} placeholder="– – – –" aria-describedby="efs-otp-help" data-testid="input-efs-otp" />
+        value={fa(code)} onChange={(e) => setCode(toLatinDigits(e.target.value).slice(0, 4))} placeholder="– – – –" aria-describedby="efs-otp-help" data-testid="input-efs-otp" />
       <span id="efs-otp-help" className="efs-note">کد فقط برای همین ورود استفاده می‌شود و جایی ذخیره نمی‌شود.</span>
       {error && <p className="efs-error" role="alert">{error}</p>}
       {info && <p className="efs-ok" role="status">{info}</p>}

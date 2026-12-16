@@ -153,6 +153,7 @@ export function EmzameLoginMobileSetting() {
         .emzame-login-alert.is-otp svg{color:#d97706}
         html[data-theme="dark"] .emzame-login-alert.is-otp,.dark .emzame-login-alert.is-otp{background:#2b2410;border-color:#a16207;color:#fde68a}
         html[data-theme="dark"] .emzame-login-alert.is-otp svg,.dark .emzame-login-alert.is-otp svg{color:#fbbf24}
+        html[data-theme="dark"] .emzame-login-alert.is-otp .fail,.dark .emzame-login-alert.is-otp .fail{color:#fde68a !important}
         html[data-theme="dark"] .emzame-login-setting .emzame-login-actions .btn.btn-primary:disabled,.dark .emzame-login-setting .emzame-login-actions .btn.btn-primary:disabled{border:1px solid #64748b;background:#1e293b;color:#94a3b8;opacity:1}
         html[data-theme="dark"] .emzame-login-setting .emzame-login-actions .btn.btn-primary:not(:disabled),.dark .emzame-login-setting .emzame-login-actions .btn.btn-primary:not(:disabled){background:#3b4bb8;color:#fff}
         .emzame-login-setting .emzame-login-actions button.emzame-login-test{min-height:44px;height:44px;border:1px solid #64748b !important;background:#fff !important;color:#1e293b !important;border-radius:8px}

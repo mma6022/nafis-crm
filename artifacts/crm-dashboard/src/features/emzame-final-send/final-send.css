@@ -55,7 +55,7 @@
 .efs-sub{margin:0;font-size:13.5px;color:var(--efs-mut);line-height:1.8}
 .efs-note{font-size:12px;color:var(--efs-mut)}
 .efs-otp-icon{width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:rgba(36,54,154,.1);color:var(--efs-pri)}
-.efs-otp-input{width:100%;max-width:240px;box-sizing:border-box;min-height:56px;border-radius:var(--gl-r-input,14px);border:1px solid #94a3b8;background:var(--gl-card-solid,#fff);color:var(--efs-ink);font:inherit;font-size:28px;font-weight:800;letter-spacing:.5em;text-align:center;padding:0 12px 0 calc(12px - .5em)}
+.efs-otp-input{width:100%;max-width:240px;box-sizing:border-box;min-height:56px;border-radius:var(--gl-r-input,14px);border:1px solid #94a3b8;background:var(--gl-card-solid,#fff);color:var(--efs-ink);font:inherit;font-size:28px;font-weight:800;letter-spacing:.3em;text-align:center;padding:0 12px 0 calc(12px - .3em)}
 .efs-otp-input::placeholder{letter-spacing:.2em;font-size:20px;color:#94a3b8}
 .efs-error{margin:0;padding:10px 12px;border-radius:12px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;font-size:13.5px;line-height:1.8}
 .efs-ok{margin:0;color:#15803d;font-size:13.5px}
