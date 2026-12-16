@@ -1,7 +1,7 @@
 import { Link, useLocation } from 'wouter';
 import { Stepper, WizardActions, MoreFields, useWizard } from '@/components/wizard/Wizard';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
 import {
   useAttendanceBoard, useAttendanceMe, useAttendanceMutations, useAttendanceReport, useAttendanceSettings,
   useAttendanceStaffIds, useAttendanceStaffMutations,
@@ -374,6 +374,11 @@ function StaffInner() {
   const [confirm, setConfirm] = useState<AttPushItem[] | null>(null);
   // t1227: per-row «ارسال این نام» — null = all mapped staff (the existing «ارسال نام‌ها به دستگاه»).
   const [confirmOne, setConfirmOne] = useState<number | null>(null);
+  // t1227 r2 (Armita): the row whose send is running (spinner only there) and rows that just succeeded («✓ ارسال شد», a few seconds).
+  const [sendingOne, setSendingOne] = useState<number | null>(null);
+  const [sentRows, setSentRows] = useState<Record<number, string>>({});
+  const sentTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  useEffect(() => () => { for (const t of Object.values(sentTimers.current)) clearTimeout(t); }, []);
   const [result, setResult] = useState<AttPushResult | null>(null);
   const autoRead = useRef(false);
   const nameEdits = useRef<Set<number>>(new Set());
@@ -453,13 +458,28 @@ function StaffInner() {
   };
 
   const doPush = async () => {
+    const one = confirmOne;
     setConfirm(null);
+    setSendingOne(one ?? -1);
     try {
-      const r = await mut.push.mutateAsync(confirmOne == null ? { encoding } : { encoding, crmUserIds: [confirmOne] });
+      const r = await mut.push.mutateAsync(one == null ? { encoding } : { encoding, crmUserIds: [one] });
       setResult(r);
       if (!r.ok) setErr('ارسال کامل نشد: ' + pushErrFa(r.error));
-      else setMsg(confirmOne == null ? 'نام‌ها روی دستگاه نوشته و دوباره خوانده شد.' : 'نام روی دستگاه نوشته و دوباره خوانده شد.');
+      else setMsg(one == null ? 'نام‌ها روی دستگاه نوشته و دوباره خوانده شد.' : 'نام روی دستگاه نوشته و دوباره خوانده شد.');
+      // r2: reflect the names the device now reports (after its read-back) in «روی دستگاه:», and mark succeeded rows.
+      const updated = r.items.filter((i) => i.result === 'updated');
+      if (updated.length) {
+        setDevice((cur) => cur ? cur.map((d) => { const u = updated.find((i) => i.deviceUserId === d.userId); return u ? { ...d, name: u.newName } : d; }) : cur);
+      }
+      if (r.ok && updated.length) {
+        setSentRows((cur) => { const n = { ...cur }; for (const u of updated) n[u.crmUserId] = u.newName; return n; });
+        for (const u of updated) {
+          if (sentTimers.current[u.crmUserId]) clearTimeout(sentTimers.current[u.crmUserId]);
+          sentTimers.current[u.crmUserId] = setTimeout(() => setSentRows((cur) => { const n = { ...cur }; delete n[u.crmUserId]; return n; }), 5000);
+        }
+      }
     } catch (e) { setErr((e as Error).message); }
+    finally { setSendingOne(null); }
   };
 
   const statusFor = (pin: string, forId: number): { cls: string; text: string } => {
@@ -533,6 +553,11 @@ function StaffInner() {
               const pin = (ids[s.crmUserId] ?? '').trim();
               const cur = device?.find((d) => d.userId === pin);
               const nm = names[s.crmUserId] ?? '';
+              // r2 (Armita): a row can be sent only when its name is non-empty and differs from the current name on the device.
+              const sameAsDevice = Boolean(device && cur && (cur.name || '').trim() === nm.trim());
+              const busyAll = mut.preview.isPending || mut.push.isPending || mut.saveIds.isPending || sendingOne != null;
+              const rowSending = sendingOne === s.crmUserId;
+              const justSent = sentRows[s.crmUserId] !== undefined;
               const latinBad = encoding === 'latin' && nm.trim() !== '' && !/^[\x20-\x7e]+$/.test(nm);
               return (
                 <div className="att-staff-row att-name-row" key={s.crmUserId} data-testid={'att-name-' + s.crmUserId}>
@@ -544,11 +569,17 @@ function StaffInner() {
                        onChange={(e) => { nameEdits.current.add(s.crmUserId); const v = e.target.value; setNames((m) => ({ ...m, [s.crmUserId]: v })); }} data-testid={'att-name-input-' + s.crmUserId} />
                   </label>
                   <span className={'att-staff-status ' + (latinBad ? 'bad' : 'muted')}>{latinBad ? 'فقط حروف انگلیسی' : 'حداکثر ۲۴ حرف'}</span>
-                  <button type="button" className="nf-btn nf-btn-ghost att-btn-outline att-row-send" data-testid={'att-push-one-' + s.crmUserId}
-                    disabled={!pushOn || !nm.trim() || latinBad || mut.preview.isPending || mut.push.isPending || mut.saveIds.isPending}
-                    onClick={() => void openConfirm(s.crmUserId)} aria-label={'ارسال این نام به دستگاه برای ' + s.name}>
-                    ارسال این نام
-                  </button>
+                  {justSent ? (
+                    <span className="att-row-sent" role="status" data-testid={'att-push-one-sent-' + s.crmUserId}>✓ ارسال شد</span>
+                  ) : (
+                    <button type="button" className={'nf-btn nf-btn-ghost att-btn-outline att-row-send' + (rowSending ? ' is-sending' : '')} data-testid={'att-push-one-' + s.crmUserId}
+                      disabled={!pushOn || !nm.trim() || latinBad || sameAsDevice || busyAll}
+                      aria-busy={rowSending || undefined}
+                      title={sameAsDevice ? 'همین نام روی دستگاه هست' : undefined}
+                      onClick={() => void openConfirm(s.crmUserId)} aria-label={'ارسال این نام به دستگاه برای ' + s.name}>
+                      {rowSending ? <><Loader2 size={18} className="att-spin" aria-hidden="true" /> در حال ارسال…</> : 'ارسال این نام'}
+                    </button>
+                  )}
                 </div>
               );
             })}
