@@ -596,10 +596,10 @@ function StaffInner() {
           {result ? (
             <div className="att-result" data-testid="att-push-result">
               <h3>نتیجهٔ ارسال</h3>
-              {result.backupFile ? <p className="att-hint">پیش از ارسال، از کاربران دستگاه پشتیبان گرفته شد.{result.templateBackup && result.templateBackup !== 'ok' ? ' پشتیبان اثر انگشت‌ها خوانده نشد (لازم هم نبود؛ فقط نام عوض می‌شود).' : result.templatesBefore != null ? ' از اثر انگشت‌ها هم پشتیبان گرفته شد.' : ''}{result.templatesBefore != null ? ' اثر انگشت‌ها: ' : ''}{result.templatesBefore != null ? <span className={'att-tpl ' + (result.templatesAfter == null || result.templatesAfter === result.templatesBefore ? 'same' : 'warn')} data-testid="att-tpl-count">{result.templatesAfter == null || result.templatesAfter === result.templatesBefore ? 'بدون تغییر (' + faNum(result.templatesBefore) + ')' : 'قبل: ' + faNum(result.templatesBefore) + '، بعد: ' + faNum(result.templatesAfter)}</span> : null}</p> : null}
+              {result.backupFile ? <p className="att-hint">پیش از ارسال، از کاربران دستگاه پشتیبان گرفته شد.{result.templateBackup && result.templateBackup !== 'ok' ? ' فقط نام عوض شد و اثر انگشت‌ها دست نخورد.' : result.templatesBefore != null ? ' از اثر انگشت‌ها هم پشتیبان گرفته شد.' : ''}{result.templatesBefore != null ? ' اثر انگشت‌ها: ' : ''}{result.templatesBefore != null ? <span className={'att-tpl ' + (result.templatesAfter == null || result.templatesAfter === result.templatesBefore ? 'same' : 'warn')} data-testid="att-tpl-count">{result.templatesAfter == null || result.templatesAfter === result.templatesBefore ? 'بدون تغییر (' + faNum(result.templatesBefore) + ')' : 'قبل: ' + faNum(result.templatesBefore) + '، بعد: ' + faNum(result.templatesAfter)}</span> : null}</p> : null}
               <ul className="att-result-list">
                 {result.items.filter((i) => !(i.result === 'skipped' && i.detail === 'unchanged')).map((i) => (
-                  <li key={i.crmUserId} className={i.result ?? ''}><b>{i.staffName}</b> <span>#{faNum(i.deviceUserId)}</span> — {ITEM_FA[i.result === 'skipped' ? (i.detail ?? '') : (i.result ?? '')] ?? i.result}{i.result === 'updated' ? ': ' : ''}{i.result === 'updated' ? <span dir="ltr">{i.newName}</span> : null}</li>
+                  <li key={i.crmUserId} className={i.result ?? ''}>{i.result === 'updated' ? <>نام <bdi dir="ltr">#{faNum(i.deviceUserId)}</bdi> روی دستگاه نوشته شد: <span dir="ltr">{i.newName}</span></> : <><b>{i.staffName}</b> <bdi dir="ltr">#{faNum(i.deviceUserId)}</bdi> — {ITEM_FA[i.result === 'skipped' ? (i.detail ?? '') : (i.result ?? '')] ?? i.result}</>}</li>
                 ))}
               </ul>
             </div>
@@ -615,7 +615,7 @@ function StaffInner() {
             <ul className="att-result-list">
               {confirm.map((i) => (
                 <li key={i.crmUserId} className={i.status}>
-                  <div className="att-cf-who"><b>{i.staffName}</b> <span>#{faNum(i.deviceUserId)}</span></div>
+                  <div className="att-cf-who"><b>{i.staffName}</b> <bdi dir="ltr">#{faNum(i.deviceUserId)}</bdi></div>
                   {i.status === 'will_update' || i.status === 'bad_name' ? (
                     <>
                       <div className="att-cf-line"><span>نام فعلی:</span> <bdi dir="ltr">{i.currentName || '—'}</bdi></div>
