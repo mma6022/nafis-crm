@@ -672,7 +672,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
       <SsMain setMainEl={setMainEl} mainEl={mainEl} stickyTop={stickyTop}>
         <header className={`topbar ss-top${shCompact ? ' sh-compact' : ''}`} ref={setTopEl}>
           <Link href={navItems.some(i => i.href === '/today') ? '/today' : '/'} className="ss-brand" aria-label="گروه مالی نفیس — خانه"><img src={nafissLogoUrl} alt="" aria-hidden="true" /><small>پنل مشتریان</small></Link>
-          <div className="ss-ttl"><h1>{pageTitle}</h1>{shPage ? null : <p>امروز، تمرکز روی قدم بعدی مشتری است.</p>}<PageAccessChip location={location} enabled={isAdminUser} /></div>
+          <div className="ss-ttl"><h1>{pageTitle}</h1>{shPage ? null : <p>{location === '/user-monitoring' ? 'کاربران آنلاین و صفحه‌ی فعلی‌شان' : 'امروز، تمرکز روی قدم بعدی مشتری است.'}</p>}<PageAccessChip location={location} enabled={isAdminUser} /></div>
           <ShellDate />
           <div className="top-actions">
             {sf.openLists && !shCompact ? <SfSearchButton /> : null}
@@ -822,7 +822,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
         <header className={`topbar${shCompact ? ' sh-compact' : ''}`} ref={setTopEl}>
           <div>
             <h1>{pageTitle}</h1>
-            {shPage ? null : <p>امروز، تمرکز روی قدم بعدی مشتری است.</p>}
+            {shPage ? null : <p>{location === '/user-monitoring' ? 'کاربران آنلاین و صفحه‌ی فعلی‌شان' : 'امروز، تمرکز روی قدم بعدی مشتری است.'}</p>}
             <PageAccessChip location={location} enabled={isAdminUser} />
           </div>
           <ShellDate />

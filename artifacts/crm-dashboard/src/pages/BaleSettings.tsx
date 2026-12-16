@@ -104,7 +104,7 @@ function ExpertWizard() {
       {step === 'code' ? <div className="bl-field">
         <label htmlFor="bale-code">کد ورود</label>
         <span className="hint">کد را {d.flow?.codeType === 'bale' ? 'در اپ بله' : 'در بله یا پیامک'} برای شماره‌ی <span className="bl-ltr">{d.flow?.phoneMasked}</span> فرستادند.{cd ? <> اعتبار: <b className="bl-ltr" data-testid="text-bale-countdown">{cd.label}</b></> : null}</span>
-        <input ref={inputRef} id="bale-code" className="ltr otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/[^\d۰-۹٠-٩]/g, ''))} aria-invalid={Boolean(err)} aria-describedby={err ? 'bale-err' : undefined} data-testid="input-bale-code" />
+        <input ref={inputRef} id="bale-code" className="ltr otp mon-mask" data-mon-mask="" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/[^\d۰-۹٠-٩]/g, ''))} aria-invalid={Boolean(err)} aria-describedby={err ? 'bale-err' : undefined} data-testid="input-bale-code" />
       </div> : step === 'password' ? <div className="bl-field">
         <label htmlFor="bale-pass"><Lock size={15} style={{ verticalAlign: '-2px' }} /> رمز دومرحله‌ای بله</label>
         <span className="hint">روی حساب بله‌ی شما رمز دومرحله‌ای گذاشته شده است. همان رمز را وارد کنید. این رمز هیچ‌جا ذخیره نمی‌شود.</span>

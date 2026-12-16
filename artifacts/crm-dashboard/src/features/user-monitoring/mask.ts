@@ -48,8 +48,14 @@ export function maskValue(text: string): string {
   return MASK_CHAR.repeat(Math.min(Math.max(n, 0), 32));
 }
 
-/** rrweb maskInputFn: replace the value of any sensitive field with dots; leave ordinary fields untouched. */
-export function monitorMaskInputFn(text: string, element: unknown): string {
+/**
+ * rrweb maskInputFn: replace the value of any sensitive field with dots; leave ordinary fields untouched.
+ * rrweb 2.0.0-alpha.4 calls maskInputFn(value) WITHOUT the element, and only for input types listed in
+ * maskInputOptions. The vendored bundle (vendor/rrweb.js) is patched so every input/textarea value goes
+ * through maskInputFn(value, element). Fail closed: with no element, mask.
+ */
+export function monitorMaskInputFn(text: string, element?: unknown): string {
+  if (!element || typeof element !== "object") return maskValue(text);
   return isSensitiveInput(element) ? maskValue(text) : text;
 }
 
