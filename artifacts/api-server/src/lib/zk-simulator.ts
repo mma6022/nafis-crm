@@ -29,12 +29,14 @@ export type SimDevice = {
   rejectWrites?: boolean;
   /** t1227: never answer the fingerprint-template buffered read (like the office LX19W). */
   hangTemplates?: boolean;
+  /** t1237: like the office LX19W - once a template read went unanswered, CMD_USER_WRQ is never answered (also on later sessions). */
+  writesHangAfterTemplateHang?: boolean;
   /** t1227: test hook — mutate the stored record after a write (simulate a non-name change). */
   afterWrite?: ((rec: Buffer) => Buffer) | undefined;
 };
 
 /** t1207: shared mutable device state, visible to tests. */
-export type SimState = { usersRaw: Buffer[]; commands: number[]; writes: Buffer[]; created: number[]; refreshed: number; closed: number; connections: number; templates: { uid: number; fid: number; data: Buffer }[] };
+export type SimState = { usersRaw: Buffer[]; commands: number[]; writes: Buffer[]; created: number[]; refreshed: number; closed: number; connections: number; templates: { uid: number; fid: number; data: Buffer }[]; templateHung?: boolean };
 
 export type ZkSimulator = {
   port: number;
@@ -62,6 +64,7 @@ function handle(state: Required<Omit<SimDevice, "rawUsers" | "templates" | "afte
     return [reply(sid, req.replyId, CMD_PREPARE_DATA, prep), reply(sid, req.replyId, CMD_DATA, body)];
   };
   if (req.command === CMD_USER_WRQ) {
+    if (state.writesHangAfterTemplateHang && state.dev.templateHung) return [];
     if (state.rejectWrites) return [reply(sid, req.replyId, 2001)];
     const rec = Buffer.from(req.data.subarray(0, 72));
     state.dev.writes.push(rec);
@@ -81,7 +84,7 @@ function handle(state: Required<Omit<SimDevice, "rawUsers" | "templates" | "afte
     const cmd = req.data.readInt16LE(1);
     const fct = req.data.readInt32LE(3);
     if (cmd !== CMD_DB_RRQ || fct !== FCT_FINGERTMP) return [reply(sid, req.replyId, 2001)];
-    if (state.hangTemplates) return [];
+    if (state.hangTemplates) { state.dev.templateHung = true; return []; }
     state.pendingBuffer = templateBlob(state.dev.templates);
     const d = Buffer.alloc(9); d.writeUInt32LE(state.pendingBuffer.length, 1);
     return [reply(sid, req.replyId, CMD_ACK_OK, d)];
@@ -133,6 +136,7 @@ export async function startZkSimulator(cfg: SimDevice = {}, port = 0): Promise<Z
     sizePrefix: Boolean(cfg.sizePrefix),
     rejectWrites: Boolean(cfg.rejectWrites),
     hangTemplates: Boolean(cfg.hangTemplates),
+    writesHangAfterTemplateHang: Boolean(cfg.writesHangAfterTemplateHang),
     afterWrite: cfg.afterWrite,
     sessionId: 1000,
     pendingBuffer: null as Buffer | null,
@@ -140,7 +144,7 @@ export async function startZkSimulator(cfg: SimDevice = {}, port = 0): Promise<Z
       usersRaw: (cfg.rawUsers ?? (cfg.users || []).map(encodeUser)).map((b) => Buffer.from(b)),
       commands: [] as number[], writes: [] as Buffer[], created: [] as number[], refreshed: 0,
       closed: 0, connections: 0,
-      templates: cfg.templates || [],
+      templates: cfg.templates || [], templateHung: false,
     } as SimState,
   };
 

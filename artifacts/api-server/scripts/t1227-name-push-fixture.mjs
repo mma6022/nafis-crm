@@ -75,6 +75,7 @@ await ok("isNameOnlyChange: only bytes 11..34 may differ (uid, privilege, passwo
 });
 
 await ok("template read timeout: name-only single-user push proceeds, raw user table backed up, audit says skipped_timeout", async () => {
+  process.env.ATTENDANCE_NAME_PUSH_TEMPLATE_READ = "1"; // opt-in: the old bounded template read + fresh session path
   const sim = await startZkSimulator({ rawUsers: ORIGINAL, templates: TEMPLATES, sizePrefix: true, hangTemplates: true });
   att.saveSettings({ host: "127.0.0.1", port: sim.port, updatedBy: 1 });
   try {
@@ -113,10 +114,38 @@ await ok("template read timeout: name-only single-user push proceeds, raw user t
     // the next read (like the 3-minute sync) works right away
     const users = await dn.readDeviceUsers();
     assert.equal(users.find((u) => u.userId === "2").name, "mma");
+  } finally { await sim.close(); delete process.env.ATTENDANCE_NAME_PUSH_TEMPLATE_READ; }
+});
+
+await ok("t1237 default: template read is never sent; device that stops answering writes after an unanswered template read still gets the name (single session)", async () => {
+  delete process.env.ATTENDANCE_NAME_PUSH_TEMPLATE_READ;
+  const sim = await startZkSimulator({ rawUsers: ORIGINAL, templates: TEMPLATES, sizePrefix: true, hangTemplates: true, writesHangAfterTemplateHang: true });
+  att.saveSettings({ host: "127.0.0.1", port: sim.port, updatedBy: 1 });
+  try {
+    sim.state.usersRaw = ORIGINAL.map((b) => Buffer.from(b));
+    att.saveStaffIds([{ crmUserId: 1, deviceUserId: "2", devicePushName: "Abolghasemi" }, { crmUserId: 3, deviceUserId: "15", devicePushName: "Sara Test" }]);
+    const t0 = Date.now();
+    const r = await dn.pushNames({ actorUserId: 1, encoding: "latin", crmUserIds: [1] });
+    const ms = Date.now() - t0;
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.templateBackup, "skipped");
+    assert.ok(ms < 5000, "no template wait: " + ms + " ms");
+    assert.ok(!sim.state.commands.includes(zp.CMD_PREPARE_BUFFER), "template read not sent");
+    assert.equal(sim.state.connections, 1, "single session");
+    assert.equal(sim.state.writes.length, 1);
+    assert.equal(zp.userRecordUserId(sim.state.writes[0]), "2");
+    assert.equal(zp.userRecordName(sim.state.usersRaw[1]), "Abolghasemi");
+    for (let i = 0; i < 4; i++) assert.ok(outsideNameEqual(sim.state.usersRaw[i], ORIGINAL[i]), "non-name bytes uid " + (i + 1));
+    for (const c of [11, 12, 14, 15, 1004, 1008, 1009, 202, 1999]) assert.ok(!sim.state.commands.includes(c), "forbidden command " + c);
+    const a = lastAudit(); assert.equal(a.outcome, "ok"); assert.equal(a.d.templateBackup, "skipped");
+    await sleep(200);
+    assert.equal(sim.state.closed, sim.state.connections, "all sessions closed");
+    att.saveStaffIds([{ crmUserId: 1, deviceUserId: "2", devicePushName: "mma" }, { crmUserId: 3, deviceUserId: "15", devicePushName: "Sara Test" }]);
   } finally { await sim.close(); }
 });
 
 await ok("template read success path: templates backed up and counted, unchanged behaviour", async () => {
+  process.env.ATTENDANCE_NAME_PUSH_TEMPLATE_READ = "1";
   const sim = await startZkSimulator({ rawUsers: ORIGINAL, templates: TEMPLATES, sizePrefix: true });
   att.saveSettings({ host: "127.0.0.1", port: sim.port, updatedBy: 1 });
   try {

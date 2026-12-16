@@ -112,13 +112,16 @@ async function readFreeSizes(s: ZkTcpSession) {
 
 export type PushResultItem = PushPlanItem & { result: "updated" | "skipped" | "failed"; detail?: string };
 /** t1227: "ok" = templates read and counted; "skipped_timeout" = the LX19W did not answer the template read in time. */
-export type TemplateBackupStatus = "ok" | "skipped_timeout" | "skipped_error";
+export type TemplateBackupStatus = "ok" | "skipped_timeout" | "skipped_error" | "skipped";
 export type PushResult = {
   ok: boolean; error: string | null; backupFile: string | null; items: PushResultItem[];
   templatesBefore: number | null; templatesAfter: number | null; templateBackup?: TemplateBackupStatus;
 };
 
 /** t1227: bound for the optional fingerprint-template read (the LX19W never answers it; ≈60 s before). */
+/** t1237: the template read is skipped unless ATTENDANCE_NAME_PUSH_TEMPLATE_READ=1 (diagnostic opt-in only). */
+export const skipTemplateRead = () => process.env.ATTENDANCE_NAME_PUSH_TEMPLATE_READ !== "1";
+
 export const TEMPLATE_READ_TIMEOUT_MS = Number(process.env.ATTENDANCE_TEMPLATE_READ_TIMEOUT_MS) > 0
   ? Number(process.env.ATTENDANCE_TEMPLATE_READ_TIMEOUT_MS) : 20000;
 
@@ -182,8 +185,13 @@ export async function pushNames(opts: { actorUserId: number | null; encoding: De
       const usersRaw = await readRawUsers(s);
       const records = rawUserRecords72(usersRaw);
       const sizesBefore = await readFreeSizes(s);
-      const tpl = await readTemplatesOptional(s);
-      if (tpl.status !== "ok" || s.timedOut()) {
+      // t1237: do NOT send the fingerprint-template read at all. On the office LX19W it is never answered, and after it
+      // the device stopped answering CMD_USER_WRQ on the fresh session (live 2026-12-16 13:39/13:45 Tehran: backup written,
+      // then timeout 8.0 s later = the write reply timeout, item still "skipped"). Name-only writes never need templates.
+      const tpl: TemplateRead = skipTemplateRead()
+        ? { raw: null, count: null, status: "skipped" }
+        : await readTemplatesOptional(s);
+      if ((tpl.status !== "ok" && tpl.status !== "skipped") || s.timedOut()) {
         // Do not send anything else on a session whose replies may be out of step.
         return { usersRaw, records, sizesBefore, tpl, done: null as Outcome | null };
       }

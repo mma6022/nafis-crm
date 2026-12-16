@@ -18,6 +18,7 @@ Object.assign(process.env, {
   CRM_DATABASE_PATH: dbPath, NODE_ENV: "production", LOG_LEVEL: "warn",
   OPENAI_API_KEY: "fixture-placeholder-not-a-key", SESSION_SECRET,
   ATTENDANCE_PULL_MS: "3600000", ATTENDANCE_DEVICE_BACKUP_DIR: backupDir,
+  ATTENDANCE_NAME_PUSH_TEMPLATE_READ: "1", // t1237: keep testing the opt-in template-read path here; the default (skip) is covered by t1227
 });
 process.env.AI_INTEGRATIONS_OPENAI_BASE_URL ||= "http://127.0.0.1:9";
 process.env.AI_INTEGRATIONS_OPENAI_API_KEY ||= "fixture-placeholder";
