@@ -69,7 +69,8 @@
 
 /* mobile / tablet: list stacks above the viewer */
 @media (max-width: 860px) {
-  .mon-page { padding: 12px 12px calc(140px + env(safe-area-inset-bottom, 0px)); }
+  /* r3 (Armita): bottom clearance = bottom nav height + 24px (+ safe area), never less than before */
+  .mon-page { padding: 12px 12px max(calc(140px + env(safe-area-inset-bottom, 0px)), calc(var(--xd-h, 76px) + var(--xd-gap, 10px) + 24px + env(safe-area-inset-bottom, 0px))); }
   .mon-grid { grid-template-columns: 1fr; height: auto; min-height: 0; }
   .mon-list { overflow: visible; }
   .mon-empty { padding: 32px 16px; }
@@ -95,3 +96,8 @@ html[data-theme="dark"] .mon-note.muted { background-color: var(--nfd-nf-surface
 html[data-theme="dark"] .mon-pill.device { background-color: #3a3632; color: #d6d3d1; }
 html[data-theme="dark"] .mon-empty { color: var(--nfd-nf-ink-muted-fg, #a8a29e); }
 html[data-theme="dark"] .mon-viewer-stage { background: #0b1020; }
+/* r3 (Armita): the generated dark rule "html[data-theme=dark] button{border:0;background:none}" outranks
+   ".mon-item" and removed the card look; restore the same card as light theme (surface + border). */
+html[data-theme="dark"] button.mon-item { background-color: var(--nfd-nf-surface-2-bg, #1e2647); border: 1px solid var(--nfd-nf-line-border, #2c3659); border-radius: 14px; }
+html[data-theme="dark"] button.mon-item.is-on { border-color: var(--nfd-nf-line-border, #2c3659); box-shadow: none; }
+html[data-theme="dark"] button.mon-item:hover { background-color: var(--nfd-nf-surface-2-bg, #242737); }
