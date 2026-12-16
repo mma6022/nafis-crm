@@ -304,3 +304,31 @@ html[data-xdock='collapsed'] .bbt .lst.pane { padding-bottom: 72px; }
     scrollbar-width: thin;
   }
 }
+
+/* ===== t1215 r3 (Armita review of ffafc4e) =====
+ * 1) «امروز» middle column: soft fade over the last 24px while it still has more to scroll; gone at the end. Pure CSS:
+ *    a scroll-driven animation on the column itself (scroll(self)). With no overflow the timeline is inactive and the
+ *    animation does not apply, so a column that fits shows no fade. */
+@supports (animation-timeline: scroll()) {
+  @media (min-width: 1366px) {
+    html[data-xdock]:not([data-xdock='collapsed']) .glass-ui.gl-dock .app-main .dci-board > .dci-mid {
+      animation: t1215-mid-fade linear both;
+      animation-timeline: scroll(self block);
+    }
+  }
+  @keyframes t1215-mid-fade {
+    0%, 96% {
+      -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent 100%);
+      mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent 100%);
+    }
+    100% { -webkit-mask-image: none; mask-image: none; }
+  }
+}
+/* 2) no scroll chaining from the middle column to the page */
+@media (min-width: 1366px) {
+  html[data-xdock]:not([data-xdock='collapsed']) .glass-ui.gl-dock .app-main .dci-board > .dci-mid { overscroll-behavior: contain; }
+}
+/* OPTIONAL «یادآورها»: end the list with dock height + gap + 24px, so the last row's «تماس» buttons stay clear of the dock
+ * (was 10px gap at 1440). */
+/* the rendered dock is 2px taller than --xd-h (86 vs 84 on desktop), so +26px leaves a full 24px gap above the dock */
+.glass-ui.gl-dock .app-main:has(.rv-list) { padding-bottom: calc(var(--xd-h) + var(--xd-gap) + 26px + var(--xd-safe-b)); }
