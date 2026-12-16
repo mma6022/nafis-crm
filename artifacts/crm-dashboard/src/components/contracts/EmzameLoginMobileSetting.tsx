@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 
 type FieldStatus = { saved: boolean; source: 'settings' | 'env' | null; last2?: string | null };
 type Status = { canSave: boolean; nationalCode: FieldStatus; password: FieldStatus; mobile: FieldStatus };
@@ -7,7 +8,7 @@ type Field = 'nationalCode' | 'password' | 'mobile';
 const FIELDS: Array<{ key: Field; label: string; placeholder: string; inputMode: 'numeric' | 'tel' | 'text' }> = [
   { key: 'nationalCode', label: 'کد ملی', placeholder: 'کد ملی ۱۰ رقمی', inputMode: 'numeric' },
   { key: 'password', label: 'رمز عبور', placeholder: 'رمز عبور امضامی', inputMode: 'text' },
-  { key: 'mobile', label: 'موبایل', placeholder: '09xxxxxxxxx', inputMode: 'tel' },
+  { key: 'mobile', label: 'موبایل', placeholder: 'مثلاً ‎۰۹۱۲۱۲۳۴۵۶۷', inputMode: 'tel' },
 ];
 
 const fa = (s: string) => s.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
@@ -25,6 +26,7 @@ export function EmzameLoginMobileSetting() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -49,7 +51,7 @@ export function EmzameLoginMobileSetting() {
       if (!res.ok) { setError(typeof data?.message === 'string' ? data.message : 'ذخیره انجام نشد. دوباره تلاش کنید.'); return; }
       setStatus(data);
       setValues({ nationalCode: '', password: '', mobile: '' });
-      setMessage('اطلاعات ورود امضامی ذخیره شد.');
+      setMessage('ذخیره شد'); setShowPassword(false);
     } catch { setError('ذخیره انجام نشد. دوباره تلاش کنید.'); }
     finally { setSaving(false); }
   };
@@ -64,7 +66,18 @@ export function EmzameLoginMobileSetting() {
         .emzame-login-field label{display:block;font-size:13px;font-weight:600;margin-bottom:4px}
         .emzame-login-field .state{display:block;font-size:12px;color:#64748b;margin-bottom:6px}
         .emzame-login-field .state.saved{color:#15803d}
-        .emzame-login-field input{width:100%;box-sizing:border-box;min-height:42px;padding:0 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:inherit}
+        .emzame-login-field input{width:100%;box-sizing:border-box;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:inherit}
+        .emzame-login-password{position:relative}
+        .emzame-login-password input{padding-left:52px}
+        .emzame-login-eye{position:absolute;left:0;top:50%;transform:translateY(-50%);width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:transparent;color:#475569;cursor:pointer}
+        .emzame-login-eye:focus-visible{outline:2px solid #6366f1;outline-offset:-2px}
+        .emzame-login-actions .btn{min-height:44px;min-width:96px}
+        .emzame-login-actions .btn:disabled{opacity:.6;cursor:not-allowed}
+        .emzame-login-success{margin:8px 0 0;font-size:13px;color:#15803d}
+        .emzame-login-success:empty{margin:0}
+        html[data-theme="dark"] .emzame-login-actions .btn:disabled,.dark .emzame-login-actions .btn:disabled{border:1px solid #64748b;opacity:1;color:#cbd5e1}
+        html[data-theme="dark"] .emzame-login-eye,.dark .emzame-login-eye{color:#cbd5e1}
+        html[data-theme="dark"] .emzame-login-success,.dark .emzame-login-success{color:#4ade80}
         .emzame-login-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
         @media (max-width:720px){.emzame-login-grid{grid-template-columns:1fr}.emzame-login-actions .btn{width:100%}}
         html.dark .emzame-login-setting,.dark .emzame-login-setting{background:#0f172a;border-color:#334155;color:#e2e8f0}
@@ -73,7 +86,7 @@ export function EmzameLoginMobileSetting() {
         html.dark .emzame-login-field input,.dark .emzame-login-field input{background:#111c33;border-color:#334155;color:#e2e8f0}
       `}</style>
       <h3 id="emzame-login-title">اطلاعات ورود امضامی</h3>
-      <p className="hint">کد ملی، رمز عبور و موبایل حساب امضامی را مدیر وارد می‌کند. مقادیر ذخیره‌شده هرگز نمایش داده نمی‌شوند؛ برای تغییر هر مورد، مقدار جدید را بنویسید و ذخیره کنید.</p>
+      <p className="hint">کد ملی، رمز عبور و موبایل حساب امضامی را مدیر وارد می‌کند. مقادیر ذخیره‌شده هیچ‌وقت کامل نمایش داده نمی‌شوند؛ برای تغییر هر مورد، مقدار جدید را بنویسید و ذخیره کنید.</p>
       <div className="emzame-login-grid">
         {FIELDS.map(({ key, label, placeholder, inputMode }) => (
           <div className="emzame-login-field" key={key}>
@@ -81,20 +94,30 @@ export function EmzameLoginMobileSetting() {
             <span className={`state${status?.[key]?.saved ? ' saved' : ''}`} data-testid={`emzame-login-state-${key}`}>
               {status ? stateText(key, status[key]) : '…'}
             </span>
-            <input id={`emzame-login-${key}`} type="password" inputMode={inputMode} dir="ltr" autoComplete="new-password"
-              maxLength={key === 'password' ? 200 : 20} placeholder={placeholder}
-              value={values[key]} onChange={(e) => setValues({ ...values, [key]: e.target.value })}
-              data-testid={`input-emzame-login-${key}`} />
+            <div className={key === 'password' ? 'emzame-login-password' : undefined}>
+              <input id={`emzame-login-${key}`} type={key === 'password' && showPassword ? 'text' : 'password'} inputMode={inputMode} dir="ltr"
+                autoComplete={key === 'password' ? 'new-password' : 'off'}
+                maxLength={key === 'password' ? 200 : 20} placeholder={placeholder}
+                value={values[key]} onChange={(e) => setValues({ ...values, [key]: e.target.value })}
+                data-testid={`input-emzame-login-${key}`} />
+              {key === 'password' && (
+                <button type="button" className="emzame-login-eye" onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'پنهان کردن رمز عبور' : 'نمایش رمز عبور'} aria-pressed={showPassword}
+                  aria-controls="emzame-login-password" data-testid="button-toggle-emzame-password">
+                  {showPassword ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
+                </button>
+              )}
+            </div>
           </div>
         ))}
       </div>
       <div className="emzame-login-actions">
-        <button type="button" className="btn btn-primary" onClick={save} disabled={saving || !dirty} data-testid="button-save-emzame-login" style={{ minHeight: 42 }}>
+        <button type="button" className="btn btn-primary" onClick={save} disabled={saving || !dirty} data-testid="button-save-emzame-login" style={{ minHeight: 44 }}>
           {saving ? 'در حال ذخیره…' : 'ذخیره'}
         </button>
         {status && !status.canSave && <span role="alert" style={{ fontSize: 13, color: '#b91c1c' }}>کلید رمزنگاری تنظیمات روی سرور در دسترس نیست.</span>}
       </div>
-      {message && <p role="status" style={{ margin: '8px 0 0', fontSize: 13, color: '#15803d' }}>{message}</p>}
+      <p role="status" aria-live="polite" className="emzame-login-success" data-testid="emzame-login-success">{message ?? ''}</p>
       {error && <p role="alert" style={{ margin: '8px 0 0', fontSize: 13, color: '#b91c1c' }}>{error}</p>}
     </section>
   );
