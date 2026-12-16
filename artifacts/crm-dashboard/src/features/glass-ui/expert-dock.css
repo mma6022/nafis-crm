@@ -272,7 +272,7 @@ html[data-xdock='collapsed'] .bbt .lst.pane { padding-bottom: 72px; }
 /* «یادآورها»: one 880px column of cards; on wide screens use the extra width for more columns instead of longer lines. */
 /* The list holds one section per group («سررسیده», …), so the cards of each group become the grid items. */
 .glass-ui.gl-dock .app-main .rv-list { max-width: none; }
-@media (min-width: 1500px) {
+@media (min-width: 1280px) { /* t1215 r2 (Armita): was 1500px; 1440 was still one ~1390px column */
   .glass-ui.gl-dock .app-main .rv-grp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .glass-ui.gl-dock .app-main .rv-grp > .rv-gh { grid-column: 1 / -1; }
 }
@@ -287,4 +287,20 @@ html[data-xdock='collapsed'] .bbt .lst.pane { padding-bottom: 72px; }
 @media (max-width: 640px) {
   .glass-ui.gl-dock .app-main { padding-left: 16px; padding-right: 16px; }
   .glass-ui.gl-dock .app-main > .topbar { margin-inline: -16px; padding-inline: 16px; }
+}
+
+/* ===== t1215 r2 (Armita optional notes) =====
+ * «امروز»: from 1366 the middle column .dci-mid is position:sticky (top 16px). It was taller than the viewport, so its lower part
+ * stayed behind the dock (e.g. «استعلام», «پیشنهاد طرح», «محاسبه»). Give the column its own scroll area whose bottom edge stays at
+ * least dock height + gap + 24px above the viewport bottom (same idea as the Emzami card: menu height + 24px + safe area).
+ * At the top of the page the column starts 206px down (top bar 102 + queue strip), so the cap is 100dvh - 206px - dock - gap - 24px;
+ * once the page scrolls the column only moves up (sticks at 16px), so this cap keeps it clear at every scroll position.
+ * Only while the dock is open; collapsed = 44x72 handle at the right edge. */
+@media (min-width: 1366px) {
+  html[data-xdock]:not([data-xdock='collapsed']) .glass-ui.gl-dock .app-main .dci-board > .dci-mid {
+    --t1215-mid-top: 206px;
+    max-height: calc(100dvh - var(--t1215-mid-top) - var(--xd-h) - var(--xd-gap) - 24px - var(--xd-safe-b)) !important; /* today-layout.css forces max-height:none !important on .dci-col */
+    overflow-y: auto !important;
+    scrollbar-width: thin;
+  }
 }
