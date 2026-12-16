@@ -17,6 +17,7 @@ import type { AuthUser } from "../lib/auth";
 import { classifyProviderState, isStrictSignedProviderState, providerContractState } from "../lib/emzame-signature";
 import { groupContractNumber, isContractMoneyMapping, ungroupContractNumber } from "../lib/contract-number-format";
 import { emzameAuth, emzameRequest, resetEmzameTokenCache } from "../lib/emzame-client";
+import { emzameTestRateLimit, testEmzameLogin } from "../lib/emzame-login-test";
 import { rejectedDeliveryReusesFile } from "../lib/rejected-contract-resend";
 import { propagateContractTemplateChange, registerContractHandlers } from "../lib/contract-template-updates";
 import { appendApprovedInstallments, canRebuildUnsentInstallments } from "../lib/approved-contract-installments";
@@ -1668,4 +1669,21 @@ router.put("/contracts/emzame-login-settings", requirePermission("contracts.view
   resetEmzameTokenCache();
   res.setHeader("cache-control", "no-store");
   res.json(emzameLoginSettingsStatus());
+});
+// t1220 «تست اتصال»: admin-only. Only the Emzami login is attempted; nothing is uploaded, created or sent.
+router.post("/contracts/emzame-login-settings/test", requirePermission("contracts.view"), async (req, res) => {
+  if (!emzameSettingsAdmin(res)) return;
+  const u = res.locals.authUser as AuthUser;
+  res.setHeader("cache-control", "no-store");
+  const wait = emzameTestRateLimit(Number(u.id));
+  if (wait > 0) {
+    req.log.info({ adminId: u.id, retryAfterSec: wait }, "emzame connection test rate limited");
+    res.setHeader("retry-after", String(wait));
+    res.status(429).json({ ok: false, error: "rate_limited", retryAfterSec: wait, message: `برای جلوگیری از قفل شدن حساب امضامی، کمی صبر کنید و دوباره تست کنید (${wait} ثانیه).` });
+    return;
+  }
+  const result = await testEmzameLogin();
+  req.log.info({ adminId: u.id, ok: result.ok, code: result.code, providerStatus: result.providerStatus,
+    providerCode: result.providerCode, providerPersianMessage: result.persianMessage, otpRequired: result.otpRequired }, "emzame connection test");
+  res.json(result);
 });

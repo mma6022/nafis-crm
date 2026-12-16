@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 
 type FieldStatus = { saved: boolean; source: 'settings' | 'env' | null; last2?: string | null };
 type Status = { canSave: boolean; nationalCode: FieldStatus; password: FieldStatus; mobile: FieldStatus };
 type Field = 'nationalCode' | 'password' | 'mobile';
+type TestResult = { ok: boolean; text: string; hint?: string };
+const OTP_HINT = 'به نظر می‌رسد امضامی برای ورود، کد پیامکی (کد تأیید) می‌خواهد. این CRM فعلاً کد پیامکی را ارسال نمی‌کند؛ اگر تست اتصال این پیام را نشان داد، به تیم فنی اطلاع دهید.';
 
 const FIELDS: Array<{ key: Field; label: string; placeholder: string; inputMode: 'numeric' | 'tel' | 'text' }> = [
   { key: 'nationalCode', label: 'کد ملی', placeholder: 'کد ملی ۱۰ رقمی', inputMode: 'numeric' },
@@ -27,6 +29,8 @@ export function EmzameLoginMobileSetting() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<TestResult | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -35,6 +39,23 @@ export function EmzameLoginMobileSetting() {
       .catch(() => undefined);
     return () => { alive = false; };
   }, []);
+
+  // t1220 «تست اتصال»: tests the saved credentials (with env fallback), not unsaved typing.
+  const testConnection = async () => {
+    setTesting(true); setTestResult(null);
+    try {
+      const res = await fetch('/api/contracts/emzame-login-settings/test', { method: 'POST', credentials: 'include' });
+      const data = await res.json().catch(() => ({} as Record<string, unknown>));
+      if (res.ok && data?.ok === true) { setTestResult({ ok: true, text: 'اتصال به امضامی برقرار است' }); return; }
+      let reason = typeof data?.persianMessage === 'string' && data.persianMessage ? data.persianMessage
+        : typeof data?.message === 'string' && data.message ? data.message
+        : typeof data?.providerCode === 'string' && data.providerCode ? data.providerCode : 'پاسخ نامشخص از سرور';
+      if (data?.otpRequired === true && !data?.persianMessage) reason = 'امضامی کد پیامکی (کد تأیید) خواسته است';
+      const otp = data?.otpRequired === true || /otp|کد\s*(تایید|تأیید|یکبار)/i.test(`${data?.providerCode ?? ''} ${reason}`);
+      setTestResult({ ok: false, text: `اتصال ناموفق: ${reason}`, ...(otp ? { hint: OTP_HINT } : {}) });
+    } catch { setTestResult({ ok: false, text: 'اتصال ناموفق: ارتباط با سرور برقرار نشد.' }); }
+    finally { setTesting(false); }
+  };
 
   const dirty = FIELDS.some(({ key }) => values[key].trim() !== '');
 
@@ -74,12 +95,27 @@ export function EmzameLoginMobileSetting() {
         .emzame-login-actions .btn{min-height:44px;min-width:96px}
         .emzame-login-actions .btn:disabled{opacity:.6;cursor:not-allowed}
         .emzame-login-success{margin:8px 0 0;font-size:13px;color:#15803d}
+        .emzame-login-test{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 16px;border-radius:8px;border:1px solid #94a3b8;background:transparent;color:inherit;font:inherit;cursor:pointer}
+        .emzame-login-test:disabled{opacity:.7;cursor:progress}
+        .emzame-login-test .spin{animation:emzame-login-spin 1s linear infinite}
+        @keyframes emzame-login-spin{to{transform:rotate(360deg)}}
+        .emzame-login-test-result{margin:8px 0 0;font-size:13px}
+        .emzame-login-test-result:empty{margin:0}
+        .emzame-login-test-result .ok{color:#15803d;font-weight:600}
+        .emzame-login-test-result .fail{color:#b91c1c;font-weight:600}
+        .emzame-login-test-result .otp-hint{display:block;margin-top:4px;color:#92400e}
+        .emzame-login-test-note{font-size:12px;color:#64748b}
+        html[data-theme="dark"] .emzame-login-test,.dark .emzame-login-test{border-color:#64748b;color:#e2e8f0}
+        html[data-theme="dark"] .emzame-login-test-result .ok,.dark .emzame-login-test-result .ok{color:#4ade80}
+        html[data-theme="dark"] .emzame-login-test-result .fail,.dark .emzame-login-test-result .fail{color:#f87171}
+        html[data-theme="dark"] .emzame-login-test-result .otp-hint,.dark .emzame-login-test-result .otp-hint{color:#fbbf24}
+        html[data-theme="dark"] .emzame-login-test-note,.dark .emzame-login-test-note{color:#94a3b8}
         .emzame-login-success:empty{margin:0}
         html[data-theme="dark"] .emzame-login-actions .btn:disabled,.dark .emzame-login-actions .btn:disabled{border:1px solid #64748b;opacity:1;color:#cbd5e1}
         html[data-theme="dark"] .emzame-login-eye,.dark .emzame-login-eye{color:#cbd5e1}
         html[data-theme="dark"] .emzame-login-success,.dark .emzame-login-success{color:#4ade80}
         .emzame-login-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
-        @media (max-width:720px){.emzame-login-grid{grid-template-columns:1fr}.emzame-login-actions .btn{width:100%}}
+        @media (max-width:720px){.emzame-login-grid{grid-template-columns:1fr}.emzame-login-actions .btn,.emzame-login-actions .emzame-login-test{width:100%}}
         html.dark .emzame-login-setting,.dark .emzame-login-setting{background:#0f172a;border-color:#334155;color:#e2e8f0}
         html.dark .emzame-login-setting .hint,.dark .emzame-login-setting .hint,html.dark .emzame-login-field .state,.dark .emzame-login-field .state{color:#94a3b8}
         html.dark .emzame-login-field .state.saved,.dark .emzame-login-field .state.saved{color:#4ade80}
@@ -115,9 +151,19 @@ export function EmzameLoginMobileSetting() {
         <button type="button" className="btn btn-primary" onClick={save} disabled={saving || !dirty} data-testid="button-save-emzame-login" style={{ minHeight: 44 }}>
           {saving ? 'در حال ذخیره…' : 'ذخیره'}
         </button>
+        <button type="button" className="emzame-login-test" onClick={testConnection} disabled={testing || saving}
+          aria-busy={testing} data-testid="button-test-emzame-login">
+          {testing && <Loader2 size={18} className="spin" aria-hidden="true" />}
+          {testing ? 'در حال تست…' : 'تست اتصال'}
+        </button>
+        {dirty && <span className="emzame-login-test-note">تست اتصال با اطلاعات ذخیره‌شده انجام می‌شود؛ ابتدا تغییرات را ذخیره کنید.</span>}
         {status && !status.canSave && <span role="alert" style={{ fontSize: 13, color: '#b91c1c' }}>کلید رمزنگاری تنظیمات روی سرور در دسترس نیست.</span>}
       </div>
       <p role="status" aria-live="polite" className="emzame-login-success" data-testid="emzame-login-success">{message ?? ''}</p>
+      <div role="status" aria-live="polite" className="emzame-login-test-result" data-testid="emzame-login-test-result">
+        {testResult && <span className={testResult.ok ? 'ok' : 'fail'}>{testResult.text}</span>}
+        {testResult?.hint && <span className="otp-hint" data-testid="emzame-login-test-otp-hint">{testResult.hint}</span>}
+      </div>
       {error && <p role="alert" style={{ margin: '8px 0 0', fontSize: 13, color: '#b91c1c' }}>{error}</p>}
     </section>
   );
