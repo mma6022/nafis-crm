@@ -848,3 +848,20 @@ body:has(.bbt.t1169-toast) .bbt .toast{bottom:calc(264px + env(safe-area-inset-b
 html[data-theme="dark"] .bbt .bdt-other-t input{background:var(--nfd-nf-surface,#1e293b);color:var(--nfd-nf-ink,#e2e8f0)}
 /* t1166 r2: on phones the Bale workspace tab bar (z-index 61) covered the doc-tag sheet footer (overlay z-index 60); lift the sheet above the dock */
 @media (max-width:1023px){.bbt .bdt-mx{padding-bottom:calc(56px + env(safe-area-inset-bottom))}.bbt .bdt-mx .bdt-md{max-height:calc(100dvh - 56px - 64px);overflow:hidden}.bbt .bdt-mx .bdt-md .mb{flex:1 1 auto;min-height:0}}
+
+/* t1210: voice playback speed pill in the bot-inbox voice player (VoiceMini). Compact; 44px tap height kept by padding-free min-height. */
+.bbt .t1169-vp .t1210-spd{flex:none;min-width:44px;height:30px;min-height:30px;padding:0 9px;border-radius:999px;border:1px solid var(--nf-brand-200,#c9d3f2);background:rgba(255,255,255,.75);color:var(--nf-brand-700,#29369b);font:inherit;font-size:13px;font-weight:800;line-height:1;cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center}
+.bbt .t1169-vp .t1210-spd.on{background:var(--nf-brand-600);border-color:var(--nf-brand-600);color:#fff}
+.bbt .t1169-vp .t1210-spd:hover{border-color:var(--nf-brand-500,#3c5ba0)}
+.bbt .t1169-vp .t1210-spd:focus-visible{outline:2px solid var(--nf-brand-600);outline-offset:2px}
+.bbt .t1210-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+html[data-theme="dark"] .bbt .t1169-vp .t1210-spd{background-color:var(--nfd-nf-surface-2-bg,#1e2647);border-color:var(--nfd-nf-brand-300-border,#53628a);color:var(--nfd-nf-brand-200-fg,#c2cfee)}
+html[data-theme="dark"] .bbt .t1169-vp .t1210-spd.on{background-color:var(--nfd-nf-brand-600-bg,#4256be);border-color:var(--nfd-nf-brand-600-border,#556bcb);color:#fff}
+html[data-theme="dark"] .bbt .t1169-vp .t1210-spd:focus-visible{outline-color:var(--nfd-nf-brand-600-fg,#86a0fe)}
+@media (max-width:480px){.bbt .vc.t1169-vp{gap:6px;flex-wrap:nowrap}.bbt .t1169-vp .t1210-spd{min-width:40px;padding:0 7px;font-size:12.5px}.bbt .t1169-vp .t1169-vt{font-size:12px}}
+
+/* t1210 r2 (Armita): pill keeps its ~22px look but fixed 42px width (no progress-bar shift) and a transparent 44x44 hit area via ::before.
+   The hit area grows only vertically and to the inline-end (outer/left) side, so it never covers the progress bar's click area. */
+.bbt .t1169-vp .t1210-spd{position:relative;width:42px;min-width:42px;max-width:42px;height:24px;min-height:24px;padding:0;box-sizing:border-box}
+.bbt .t1169-vp .t1210-spd::before{content:"";position:absolute;top:50%;right:0;width:max(100%,44px);height:44px;transform:translateY(-50%);background:transparent}
+@media (max-width:480px){.bbt .t1169-vp .t1210-spd{width:42px;min-width:42px;padding:0}}

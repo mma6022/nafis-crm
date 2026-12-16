@@ -10,8 +10,10 @@ import { isSalesManagerUser } from "../lib/sales-manager";
 import {
   ATTENDANCE_FLAG, attendanceOn, attendanceTick, ensureAttendanceSchema, getSettings,
   listMap, listStaff, monthlyReport, pullLogs, saveMap, saveSettings, testConnection, todayBoard,
-  jalaliParts,
+  jalaliParts, namePushOn, saveStaffIds, ATTENDANCE_NAME_PUSH_FLAG,
 } from "../lib/attendance";
+import { listStaffIds, previewNamePush, pushNames, readDeviceUsers } from "../lib/attendance-device-names";
+import { zkErrorCode } from "../lib/zk-client";
 
 const router: IRouter = Router();
 
@@ -67,6 +69,8 @@ router.get("/attendance/me", requireAuth, (req, res) => {
     isAdmin,
     canView: enabled && isAttendanceViewer(u),
     canManage: enabled && isAdmin,
+    namePushFlag: ATTENDANCE_NAME_PUSH_FLAG,
+    namePushEnabled: enabled && isAdmin && namePushOn(),
   });
 });
 
@@ -129,6 +133,43 @@ router.put("/attendance/map", requireAuth, requireAttendanceAdmin, guarded, (req
     const b = (req.body || {}) as { entries?: { deviceUserId: string; deviceUserName?: string | null; crmUserId: number | null }[] };
     saveMap(Array.isArray(b.entries) ? b.entries : []);
     res.json({ map: listMap(), staff: listStaff() });
+  } catch (e) { publicErr(e, res); }
+});
+
+// ---- t1207: «پرسنل و شناسه دستگاه» (plain admin only) ----
+router.get("/attendance/staff-ids", requireAuth, requireAttendanceAdmin, guarded, (_req, res) => {
+  res.json({ staff: listStaffIds(), namePushEnabled: namePushOn() });
+});
+
+router.put("/attendance/staff-ids", requireAuth, requireAttendanceAdmin, guarded, (req, res) => {
+  try {
+    const b = (req.body || {}) as { entries?: { crmUserId: number; deviceUserId: string | null; deviceUserName?: string | null; devicePushName?: string | null }[] };
+    saveStaffIds(Array.isArray(b.entries) ? b.entries : []);
+    res.json({ staff: listStaffIds(), namePushEnabled: namePushOn() });
+  } catch (e) { publicErr(e, res); }
+});
+
+router.post("/attendance/device-users", requireAuth, requireAttendanceAdmin, guarded, async (_req, res) => {
+  try { res.json({ ok: true, error: null, users: await readDeviceUsers() }); }
+  catch (e) { res.json({ ok: false, error: zkErrorCode(e), users: [] }); }
+});
+
+router.post("/attendance/device-names/preview", requireAuth, requireAttendanceAdmin, guarded, async (req, res) => {
+  const enc = (req.body as { encoding?: string } | undefined)?.encoding === "utf8" ? "utf8" : "latin";
+  try { res.json({ ok: true, error: null, ...(await previewNamePush(enc)) }); }
+  catch (e) { res.json({ ok: false, error: zkErrorCode(e), items: [], deviceUsers: [] }); }
+});
+
+router.post("/attendance/device-names/push", requireAuth, requireAttendanceAdmin, guarded, async (req, res) => {
+  if (!namePushOn()) { fail(res, 403, "flag_off", "ارسال نام به دستگاه هنوز روشن نشده است."); return; }
+  try {
+    const u = res.locals.authUser as AuthUser;
+    const b = (req.body || {}) as { encoding?: string; crmUserIds?: number[] };
+    const result = await pushNames({
+      actorUserId: u.id, encoding: b.encoding === "utf8" ? "utf8" : "latin",
+      crmUserIds: Array.isArray(b.crmUserIds) ? b.crmUserIds.map(Number).filter(Number.isInteger) : undefined,
+    });
+    res.json(result);
   } catch (e) { publicErr(e, res); }
 });
 

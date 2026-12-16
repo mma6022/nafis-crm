@@ -90,12 +90,41 @@ function UndoToast() {
 
 /* ---------------- r2: voice player with Persian digits (native controls show Latin digits) ---------------- */
 const clock = (s: number) => { if (!isFinite(s) || s < 0) s = 0; return fd(`${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`); };
+
+/* ---------------- t1210: voice playback speed 1x / 1.5x / 2x (bot inbox + failed voice) ----------------
+   One shared speed for every bot-inbox voice player, remembered in localStorage; each <audio> gets it when the
+   message (src) changes, when playback starts, and whenever the user changes it. Pitch is kept (preservesPitch). */
+const T1210_SPEEDS = [1, 1.5, 2] as const;
+const T1210_KEY = 'nf.bb.voiceSpeed';
+const t1210Read = (): number => { try { const v = Number(localStorage.getItem(T1210_KEY)); return (T1210_SPEEDS as readonly number[]).includes(v) ? v : 1; } catch { return 1; } };
+let t1210Speed = 1; let t1210Loaded = false;
+const t1210Subs = new Set<() => void>();
+const t1210Get = () => { if (!t1210Loaded && typeof window !== 'undefined') { t1210Speed = t1210Read(); t1210Loaded = true; } return t1210Speed; };
+const t1210Set = (v: number) => { t1210Speed = v; t1210Loaded = true; try { localStorage.setItem(T1210_KEY, String(v)); } catch { /* ignore */ } t1210Subs.forEach((f) => f()); };
+const t1210Sub = (f: () => void) => { t1210Subs.add(f); return () => { t1210Subs.delete(f); }; };
+const t1210Apply = (a: HTMLAudioElement | null, v: number) => {
+  if (!a) return;
+  try { a.preservesPitch = true; } catch { /* ignore */ }
+  const w = a as HTMLAudioElement & { webkitPreservesPitch?: boolean; mozPreservesPitch?: boolean };
+  try { w.webkitPreservesPitch = true; w.mozPreservesPitch = true; } catch { /* ignore */ }
+  if (a.playbackRate !== v) a.playbackRate = v;
+};
+const t1210Label = (v: number) => fd(String(v).replace('.', '٫')) + '×';
+const t1210Fa = (v: number) => fd(String(v).replace('.', '٫'));
+function useT1210Speed() {
+  const speed = useSyncExternalStore(t1210Sub, t1210Get, () => 1);
+  const next = () => { const i = (T1210_SPEEDS as readonly number[]).indexOf(speed); t1210Set(T1210_SPEEDS[(i + 1) % T1210_SPEEDS.length]); };
+  return { speed, next };
+}
+
 export function VoiceMini({ src, duration }: { src: string; duration?: number | null }) {
   const ref = useRef<HTMLAudioElement>(null); const probed = useRef(false);
   const [playing, setPlaying] = useState(false);
   const [cur, setCur] = useState(0);
   const [dur, setDur] = useState<number>(duration ?? 0);
-  useEffect(() => { setCur(0); setPlaying(false); probed.current = false; }, [src]);
+  const { speed, next: nextSpeed } = useT1210Speed(); // t1210
+  useEffect(() => { setCur(0); setPlaying(false); probed.current = false; t1210Apply(ref.current, speed); }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { t1210Apply(ref.current, speed); }, [speed]);
   // r3: real duration. Recorded webm often reports Infinity until the browser has scanned to the end → seek far once, then back.
   const takeDur = (a: HTMLAudioElement) => {
     const d = a.duration;
@@ -114,10 +143,13 @@ export function VoiceMini({ src, duration }: { src: string; duration?: number | 
         : <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>}</button>
     <span className="t1169-bar" onClick={seek} aria-hidden="true"><i style={{ width: `${dur ? Math.min(100, (cur / dur) * 100) : 0}%` }} /></span>
     <span className="t1169-vt" dir="ltr">{clock(cur)} / {dur ? clock(dur) : '۰:۰۰'}</span>
-    <audio ref={ref} src={src} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setCur(0); }}
+    <audio ref={ref} src={src} preload="metadata" onPlay={(e) => { setPlaying(true); t1210Apply(e.currentTarget, t1210Get()); }} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setCur(0); }}
       onTimeUpdate={(e) => { setCur(e.currentTarget.currentTime); takeDur(e.currentTarget); }}
-      onLoadedMetadata={(e) => takeDur(e.currentTarget)}
+      onLoadedMetadata={(e) => { takeDur(e.currentTarget); t1210Apply(e.currentTarget, t1210Get()); }}
       onDurationChange={(e) => takeDur(e.currentTarget)} />
+    <button type="button" className={'t1210-spd' + (speed !== 1 ? ' on' : '')} data-testid="bb-voice-speed" aria-label={'سرعت پخش: ' + t1210Fa(speed) + ' برابر'} title={'سرعت پخش: ' + t1210Fa(speed) + ' برابر'}
+      onClick={(e) => { e.stopPropagation(); nextSpeed(); }} onKeyDown={(e) => e.stopPropagation()}>
+      {t1210Label(speed)}</button>
   </div>;
 }
 
