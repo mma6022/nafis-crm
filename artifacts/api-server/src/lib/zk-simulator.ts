@@ -9,6 +9,7 @@ import {
   CMD_EXIT, CMD_OPTIONS_RRQ, CMD_PREPARE_DATA, CMD_USERTEMP_RRQ, CMD_VERSION,
   TcpAssembler, USHRT_MAX, decodePayload, encodePayload, encodePunch, encodeUser,
   makeCommKey, parseOptionReply, wrapTcp, type ZkPunch, type ZkUser,
+  CMD_USER_WRQ, CMD_REFRESHDATA, CMD_GET_FREE_SIZES, CMD_PREPARE_BUFFER, CMD_READ_BUFFER, CMD_FREE_DATA, CMD_DB_RRQ, FCT_FINGERTMP,
 } from "./zk-protocol";
 
 export type SimDevice = {
@@ -18,11 +19,23 @@ export type SimDevice = {
   deviceName?: string;
   users?: ZkUser[];
   punches?: ZkPunch[];
+  /** t1207: raw 72-byte user records (overrides users). */
+  rawUsers?: Buffer[];
+  /** t1207: fingerprint templates for the buffered DB read. */
+  templates?: { uid: number; fid: number; data: Buffer }[];
+  /** t1207: prefix user data with a uint32 byte count like the real LX19W. */
+  sizePrefix?: boolean;
+  /** t1207: answer CMD_USER_WRQ with ACK_ERROR. */
+  rejectWrites?: boolean;
 };
+
+/** t1207: shared mutable device state, visible to tests. */
+export type SimState = { usersRaw: Buffer[]; commands: number[]; writes: Buffer[]; created: number[]; refreshed: number; templates: { uid: number; fid: number; data: Buffer }[] };
 
 export type ZkSimulator = {
   port: number;
   host: string;
+  state: SimState;
   close: () => Promise<void>;
 };
 
@@ -30,8 +43,48 @@ function reply(sessionId: number, replyId: number, command: number, data: Buffer
   return encodePayload(command, sessionId, replyId, data);
 }
 
-function handle(state: Required<SimDevice> & { sessionId: number }, req: ReturnType<typeof decodePayload>): Buffer[] {
+function templateBlob(t: SimState["templates"]): Buffer {
+  const recs = t.map((x) => { const h = Buffer.alloc(6); h.writeUInt16LE(6 + x.data.length, 0); h.writeUInt16LE(x.uid, 2); h.writeInt8(x.fid, 4); h.writeInt8(1, 5); return Buffer.concat([h, x.data]); });
+  const body = Buffer.concat(recs);
+  const pre = Buffer.alloc(4); pre.writeUInt32LE(body.length, 0);
+  return Buffer.concat([pre, body]);
+}
+
+function handle(state: Required<Omit<SimDevice, "rawUsers" | "templates">> & { sessionId: number; dev: SimState; pendingBuffer: Buffer | null }, req: ReturnType<typeof decodePayload>): Buffer[] {
   const sid = req.command === CMD_CONNECT ? (state.sessionId = Math.max(1, (state.sessionId + 1) & USHRT_MAX)) : state.sessionId;
+  state.dev.commands.push(req.command);
+  const dataReply = (body: Buffer) => {
+    const prep = Buffer.alloc(4); prep.writeUInt32LE(body.length, 0);
+    return [reply(sid, req.replyId, CMD_PREPARE_DATA, prep), reply(sid, req.replyId, CMD_DATA, body)];
+  };
+  if (req.command === CMD_USER_WRQ) {
+    if (state.rejectWrites) return [reply(sid, req.replyId, 2001)];
+    const rec = Buffer.from(req.data.subarray(0, 72));
+    state.dev.writes.push(rec);
+    const uid = rec.readUInt16LE(0);
+    const i = state.dev.usersRaw.findIndex((r) => r.readUInt16LE(0) === uid);
+    if (i >= 0) state.dev.usersRaw[i] = rec; else { state.dev.usersRaw.push(rec); state.dev.created.push(uid); }
+    return [reply(sid, req.replyId, CMD_ACK_OK)];
+  }
+  if (req.command === CMD_REFRESHDATA) { state.dev.refreshed++; return [reply(sid, req.replyId, CMD_ACK_OK)]; }
+  if (req.command === CMD_GET_FREE_SIZES) {
+    const b = Buffer.alloc(80);
+    b.writeInt32LE(state.dev.usersRaw.length, 16); b.writeInt32LE(state.dev.templates.length, 24); b.writeInt32LE(state.punches.length, 32);
+    return [reply(sid, req.replyId, CMD_ACK_OK, b)];
+  }
+  if (req.command === CMD_PREPARE_BUFFER) {
+    const cmd = req.data.readInt16LE(1);
+    const fct = req.data.readInt32LE(3);
+    if (cmd !== CMD_DB_RRQ || fct !== FCT_FINGERTMP) return [reply(sid, req.replyId, 2001)];
+    state.pendingBuffer = templateBlob(state.dev.templates);
+    const d = Buffer.alloc(9); d.writeUInt32LE(state.pendingBuffer.length, 1);
+    return [reply(sid, req.replyId, CMD_ACK_OK, d)];
+  }
+  if (req.command === CMD_READ_BUFFER) {
+    const start = req.data.readInt32LE(0); const size = req.data.readInt32LE(4);
+    return [...dataReply((state.pendingBuffer ?? Buffer.alloc(0)).subarray(start, start + size)), reply(sid, req.replyId, CMD_ACK_OK)];
+  }
+  if (req.command === CMD_FREE_DATA) { state.pendingBuffer = null; return [reply(sid, req.replyId, CMD_ACK_OK)]; }
   if (req.command === CMD_CONNECT) {
     if (state.commKey) return [reply(sid, req.replyId, CMD_ACK_UNAUTH)];
     return [reply(sid, req.replyId, CMD_ACK_OK)];
@@ -49,7 +102,8 @@ function handle(state: Required<SimDevice> & { sessionId: number }, req: ReturnT
     return [reply(sid, req.replyId, CMD_ACK_OK, Buffer.from(`${name}=${val}\0`))];
   }
   if (req.command === CMD_USERTEMP_RRQ) {
-    const body = Buffer.concat((state.users || []).map(encodeUser));
+    let body = Buffer.concat(state.dev.usersRaw);
+    if (state.sizePrefix) { const p = Buffer.alloc(4); p.writeUInt32LE(body.length, 0); body = Buffer.concat([p, body]); }
     const prep = Buffer.alloc(4); prep.writeUInt32LE(body.length, 0);
     return [reply(sid, req.replyId, CMD_PREPARE_DATA, prep), reply(sid, req.replyId, CMD_DATA, body)];
   }
@@ -70,7 +124,15 @@ export async function startZkSimulator(cfg: SimDevice = {}, port = 0): Promise<Z
     deviceName: cfg.deviceName || "LX19W",
     users: cfg.users || [],
     punches: cfg.punches || [],
+    sizePrefix: Boolean(cfg.sizePrefix),
+    rejectWrites: Boolean(cfg.rejectWrites),
     sessionId: 1000,
+    pendingBuffer: null as Buffer | null,
+    dev: {
+      usersRaw: (cfg.rawUsers ?? (cfg.users || []).map(encodeUser)).map((b) => Buffer.from(b)),
+      commands: [] as number[], writes: [] as Buffer[], created: [] as number[], refreshed: 0,
+      templates: cfg.templates || [],
+    } as SimState,
   };
 
   const tcp = net.createServer((sock) => {
@@ -107,6 +169,7 @@ export async function startZkSimulator(cfg: SimDevice = {}, port = 0): Promise<Z
   return {
     port: listenPort,
     host: "127.0.0.1",
+    state: state.dev,
     close: async () => {
       await new Promise<void>((r) => udp.close(() => r()));
       await new Promise<void>((r) => tcp.close(() => r()));
