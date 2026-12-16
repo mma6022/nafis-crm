@@ -185,3 +185,11 @@ html[data-theme="dark"] .att-tpl.warn { color: #f0a872; background-color: var(--
   .att-staff-actions { flex-direction: column-reverse; align-items: stretch; }
   .att-actions-left { flex-direction: column; align-items: stretch; }
 }
+
+/* ===== t1227: per-row «ارسال این نام» ===== */
+.att-staff-row.att-name-row { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) 120px auto; }
+.att-row-send { min-height: 44px; white-space: nowrap; justify-self: start; }
+@media (max-width: 760px) {
+  .att-staff-row.att-name-row { grid-template-columns: minmax(0, 1fr); }
+  .att-row-send { width: 100%; justify-self: stretch; }
+}

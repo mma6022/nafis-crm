@@ -351,6 +351,7 @@ const PUSH_ERR_FA: Record<string, string> = {
   ...ATT_ERR_FA, busy: 'دستگاه همین حالا مشغول همگام‌سازی است؛ چند لحظه بعد دوباره امتحان کنید',
   write_refused: 'دستگاه تغییر را نپذیرفت', refresh_failed: 'دستگاه بعد از تغییر به‌روز نشد',
   verify_failed: 'بازخوانی بعد از ارسال با انتظار یکی نبود', backup_failed: 'پشتیبان ساخته نشد؛ چیزی ارسال نشد',
+  not_name_only: 'تغییر فقط روی نام نبود؛ چیزی ارسال نشد', device_changed: 'کاربران دستگاه بین دو خواندن عوض شدند؛ چیزی ارسال نشد',
   unsupported_user_format: 'قالب کاربران این دستگاه پشتیبانی نمی‌شود',
 };
 const pushErrFa = (e: string | null | undefined) => (e ? (PUSH_ERR_FA[e] ?? e) : '');
@@ -371,6 +372,8 @@ function StaffInner() {
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<AttPushItem[] | null>(null);
+  // t1227: per-row «ارسال این نام» — null = all mapped staff (the existing «ارسال نام‌ها به دستگاه»).
+  const [confirmOne, setConfirmOne] = useState<number | null>(null);
   const [result, setResult] = useState<AttPushResult | null>(null);
   const autoRead = useRef(false);
   const nameEdits = useRef<Set<number>>(new Set());
@@ -436,24 +439,26 @@ function StaffInner() {
     } catch (e) { setErr((e as Error).message); }
   };
 
-  const openConfirm = async () => {
+  const openConfirm = async (onlyCrmUserId: number | null = null) => {
     setErr(null); setResult(null);
     try {
       await saveIds(false);
       const p = await mut.preview.mutateAsync(encoding);
       if (!p.ok) { setErr('خواندن از دستگاه انجام نشد: ' + pushErrFa(p.error)); return; }
       setDevice(p.deviceUsers);
-      setConfirm(p.items.filter((i) => i.status !== 'unchanged'));
+      const items = onlyCrmUserId == null ? p.items : p.items.filter((i) => i.crmUserId === onlyCrmUserId);
+      setConfirmOne(onlyCrmUserId);
+      setConfirm(items.filter((i) => i.status !== 'unchanged'));
     } catch (e) { setErr((e as Error).message); }
   };
 
   const doPush = async () => {
     setConfirm(null);
     try {
-      const r = await mut.push.mutateAsync(encoding);
+      const r = await mut.push.mutateAsync(confirmOne == null ? { encoding } : { encoding, crmUserIds: [confirmOne] });
       setResult(r);
       if (!r.ok) setErr('ارسال کامل نشد: ' + pushErrFa(r.error));
-      else setMsg('نام‌ها روی دستگاه نوشته و دوباره خوانده شد.');
+      else setMsg(confirmOne == null ? 'نام‌ها روی دستگاه نوشته و دوباره خوانده شد.' : 'نام روی دستگاه نوشته و دوباره خوانده شد.');
     } catch (e) { setErr((e as Error).message); }
   };
 
@@ -539,6 +544,11 @@ function StaffInner() {
                        onChange={(e) => { nameEdits.current.add(s.crmUserId); const v = e.target.value; setNames((m) => ({ ...m, [s.crmUserId]: v })); }} data-testid={'att-name-input-' + s.crmUserId} />
                   </label>
                   <span className={'att-staff-status ' + (latinBad ? 'bad' : 'muted')}>{latinBad ? 'فقط حروف انگلیسی' : 'حداکثر ۲۴ حرف'}</span>
+                  <button type="button" className="nf-btn nf-btn-ghost att-btn-outline att-row-send" data-testid={'att-push-one-' + s.crmUserId}
+                    disabled={!pushOn || !nm.trim() || latinBad || mut.preview.isPending || mut.push.isPending || mut.saveIds.isPending}
+                    onClick={() => void openConfirm(s.crmUserId)} aria-label={'ارسال این نام به دستگاه برای ' + s.name}>
+                    ارسال این نام
+                  </button>
                 </div>
               );
             })}
@@ -555,7 +565,7 @@ function StaffInner() {
           {result ? (
             <div className="att-result" data-testid="att-push-result">
               <h3>نتیجهٔ ارسال</h3>
-              {result.backupFile ? <p className="att-hint">پیش از ارسال، از کاربران و اثر انگشت‌ها پشتیبان گرفته شد.{result.templatesBefore != null ? ' اثر انگشت‌ها: ' : ''}{result.templatesBefore != null ? <span className={'att-tpl ' + (result.templatesAfter == null || result.templatesAfter === result.templatesBefore ? 'same' : 'warn')} data-testid="att-tpl-count">{result.templatesAfter == null || result.templatesAfter === result.templatesBefore ? 'بدون تغییر (' + faNum(result.templatesBefore) + ')' : 'قبل: ' + faNum(result.templatesBefore) + '، بعد: ' + faNum(result.templatesAfter)}</span> : null}</p> : null}
+              {result.backupFile ? <p className="att-hint">پیش از ارسال، از کاربران دستگاه پشتیبان گرفته شد.{result.templateBackup && result.templateBackup !== 'ok' ? ' پشتیبان اثر انگشت‌ها خوانده نشد (لازم هم نبود؛ فقط نام عوض می‌شود).' : result.templatesBefore != null ? ' از اثر انگشت‌ها هم پشتیبان گرفته شد.' : ''}{result.templatesBefore != null ? ' اثر انگشت‌ها: ' : ''}{result.templatesBefore != null ? <span className={'att-tpl ' + (result.templatesAfter == null || result.templatesAfter === result.templatesBefore ? 'same' : 'warn')} data-testid="att-tpl-count">{result.templatesAfter == null || result.templatesAfter === result.templatesBefore ? 'بدون تغییر (' + faNum(result.templatesBefore) + ')' : 'قبل: ' + faNum(result.templatesBefore) + '، بعد: ' + faNum(result.templatesAfter)}</span> : null}</p> : null}
               <ul className="att-result-list">
                 {result.items.filter((i) => !(i.result === 'skipped' && i.detail === 'unchanged')).map((i) => (
                   <li key={i.crmUserId} className={i.result ?? ''}><b>{i.staffName}</b> <span>#{faNum(i.deviceUserId)}</span> — {ITEM_FA[i.result === 'skipped' ? (i.detail ?? '') : (i.result ?? '')] ?? i.result}{i.result === 'updated' ? ': ' : ''}{i.result === 'updated' ? <span dir="ltr">{i.newName}</span> : null}</li>
@@ -567,10 +577,10 @@ function StaffInner() {
       )}
 
       {confirm ? (
-        <div className="att-modal-back" role="presentation" onClick={() => setConfirm(null)}>
+        <div className="att-modal-back" role="presentation" onClick={() => { setConfirm(null); setConfirmOne(null); }}>
           <div className="att-modal" role="dialog" aria-modal="true" aria-labelledby="att-confirm-title" onClick={(e) => e.stopPropagation()} data-testid="att-push-confirm">
-            <h3 id="att-confirm-title">نام‌ها روی دستگاه نوشته شود؟</h3>
-            <p className="att-hint">فقط نامِ کاربرانی که روی دستگاه هستند عوض می‌شود. قبل از ارسال از همهٔ کاربران و اثر انگشت‌ها پشتیبان گرفته می‌شود.</p>
+            <h3 id="att-confirm-title">{confirmOne == null ? 'نام‌ها روی دستگاه نوشته شود؟' : 'این نام روی دستگاه نوشته شود؟'}</h3>
+            <p className="att-hint">{confirmOne == null ? '' : 'فقط نام همین یک نفر ارسال می‌شود. '}فقط نامِ کاربرانی که روی دستگاه هستند عوض می‌شود. قبل از ارسال از همهٔ کاربران دستگاه پشتیبان گرفته می‌شود.</p>
             <ul className="att-result-list">
               {confirm.map((i) => (
                 <li key={i.crmUserId} className={i.status}>
@@ -588,7 +598,7 @@ function StaffInner() {
               <button type="button" className="nf-btn nf-btn-primary" disabled={!confirm.some((i) => i.status === 'will_update')} onClick={() => void doPush()} data-testid="att-push-confirm-yes">
                 بله، {faNum(confirm.filter((i) => i.status === 'will_update').length)} نام ارسال شود
               </button>
-              <button type="button" className="nf-btn nf-btn-ghost" onClick={() => setConfirm(null)} data-testid="att-push-confirm-no">انصراف</button>
+              <button type="button" className="nf-btn nf-btn-ghost" onClick={() => { setConfirm(null); setConfirmOne(null); }} data-testid="att-push-confirm-no">انصراف</button>
             </div>
           </div>
         </div>

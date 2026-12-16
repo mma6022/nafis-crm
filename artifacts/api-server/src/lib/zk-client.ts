@@ -128,12 +128,13 @@ class TcpSession {
       });
     });
   }
-  private recv(timeoutMs = this.timeoutMs): Promise<Buffer> {
+  private recv(timeoutMs = this.timeoutMs, expectReply = true): Promise<Buffer> {
     if (this.queue.length) return Promise.resolve(this.queue.shift()!);
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => {
         const i = this.waiters.indexOf(w);
         if (i >= 0) this.waiters.splice(i, 1);
+        if (expectReply) this.timedOutFlag = true;
         reject(new ZkError("timeout"));
       }, Math.max(1, Math.min(timeoutMs, this.deadline - Date.now())));
       const w = (b: Buffer) => { clearTimeout(t); resolve(b); };
@@ -163,8 +164,24 @@ class TcpSession {
     if (out.prepared) await this.drainTrailingAck();
     return out.data;
   }
+  /** t1227: set when a reply timed out; the session is then closed without CMD_EXIT (see withZkTcpSession). */
+  timedOutFlag = false;
+  timedOut() { return this.timedOutFlag; }
   /** t1207: pyzk read_with_buffer — CMD_PREPARE_BUFFER, then CMD_READ_BUFFER chunks, then CMD_FREE_DATA. Read-only. */
-  async requestBuffered(command: number, fct: number, ext = 0): Promise<Buffer> {
+  async requestBuffered(command: number, fct: number, ext = 0, opts?: { timeoutMs?: number }): Promise<Buffer> {
+    const bound = Number(opts?.timeoutMs) > 0 ? Number(opts!.timeoutMs) : 0;
+    if (!bound) return this.requestBufferedUnbounded(command, fct, ext);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { this.timedOutFlag = true; reject(new ZkError("timeout")); }, bound);
+    });
+    const inner = this.requestBufferedUnbounded(command, fct, ext);
+    inner.catch(() => undefined); // the loser may reject later, after the socket is closed
+    try {
+      return await Promise.race([inner, limit]);
+    } finally { if (timer) clearTimeout(timer); }
+  }
+  private async requestBufferedUnbounded(command: number, fct: number, ext = 0): Promise<Buffer> {
     this.replyId = nextReply(this.replyId);
     this.sock.write(wrapTcp(encodePayload(CMD_PREPARE_BUFFER, this.sessionId, this.replyId, prepareBufferPayload(command, fct, ext))));
     const first = decodePayload(await this.recv(this.dataTimeoutMs));
@@ -189,7 +206,7 @@ class TcpSession {
    *  mistaken for the next command's reply. Bounded wait; a non-ACK packet is kept. */
   private async drainTrailingAck() {
     try {
-      const raw = await this.recv(ACK_DRAIN_MS);
+      const raw = await this.recv(ACK_DRAIN_MS, false); // an absent trailing ACK is normal, not a timeout
       if (decodePayload(raw).command !== CMD_ACK_OK) this.prepend(raw);
     } catch { /* no trailing ack (e.g. simulator) */ }
   }
@@ -355,7 +372,10 @@ export async function zkRead(opts: ZkClientOptions): Promise<ZkReadResult> {
 export type ZkTcpSession = {
   request: (command: number, data?: Buffer) => Promise<ZkHeader>;
   requestData: (command: number, data?: Buffer) => Promise<Buffer>;
-  requestBuffered: (command: number, fct: number, ext?: number) => Promise<Buffer>;
+  /** t1227: opts.timeoutMs bounds the whole buffered read (optional reads such as fingerprint templates). */
+  requestBuffered: (command: number, fct: number, ext?: number, opts?: { timeoutMs?: number }) => Promise<Buffer>;
+  /** t1227: true once any reply on this session timed out (later replies may be out of step). */
+  timedOut: () => boolean;
 };
 
 export async function withZkTcpSession<T>(opts: ZkClientOptions, fn: (s: ZkTcpSession) => Promise<T>): Promise<T> {
@@ -376,11 +396,17 @@ export async function withZkTcpSession<T>(opts: ZkClientOptions, fn: (s: ZkTcpSe
       return await fn({
         request: (c, d) => s.request(c, d),
         requestData: (c, d) => s.requestData(c, d),
-        requestBuffered: (c, f, e) => s.requestBuffered(c, f, e),
+        requestBuffered: (c, f, e, o) => s.requestBuffered(c, f, e, o),
+        timedOut: () => s.timedOut(),
       });
     } finally {
-      s.setSlow(true);
-      try { await s.request(CMD_EXIT); } catch { /* ignore */ }
+      // t1227: after a timeout the device may still owe a reply; CMD_EXIT would only wait for its own
+      // timeout (≈30 s more on the LX19W). Close the TCP connection right away so the device is free
+      // for the next session / the 3-minute sync.
+      if (!s.timedOut()) {
+        s.setSlow(true);
+        try { await s.request(CMD_EXIT); } catch { /* ignore */ }
+      }
     }
   } finally { s.close(); }
 }
