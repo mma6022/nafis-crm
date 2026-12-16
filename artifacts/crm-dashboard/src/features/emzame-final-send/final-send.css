@@ -104,3 +104,27 @@ html[data-theme="dark"] .efs-overlay{background:rgba(3,6,20,.66)}
 /* r1: the theme's global button rules must not repaint the primary action */
 .efs .efs-btn.efs-btn-primary:not(:disabled),.efs-sheet .efs-btn.efs-btn-primary:not(:disabled),.emzame-login-setting .efs-btn.efs-btn-primary:not(:disabled){background:var(--gl-primary,#24369A) !important;color:#fff !important;border-color:transparent !important}
 html[data-theme="dark"] .efs .efs-btn.efs-btn-primary:not(:disabled),html[data-theme="dark"] .efs-sheet .efs-btn.efs-btn-primary:not(:disabled),html[data-theme="dark"] .emzame-login-setting .efs-btn.efs-btn-primary:not(:disabled){background:#4256BE !important}
+
+/* ===== t1228 r2 (Armita review) ===== */
+/* 3) wizard buttons: forward on the LEFT (DOM first -> row-reverse puts it left in RTL), back on the RIGHT; phones stack, primary on top */
+.efs-actions-code{flex-direction:row-reverse;justify-content:flex-start}
+.efs-actions-code .efs-btn-back{margin-inline-start:auto}
+.efs-actions-result{justify-content:flex-start}
+.efs-actions-result .efs-btn-primary{margin-inline-end:auto}
+@media (max-width:720px){
+  .efs-actions-code{flex-direction:column}
+  .efs-actions-code .efs-btn-back{margin-inline-start:0}
+  .efs-actions-result{flex-direction:column}
+  .efs-actions-result .efs-btn-primary{order:-1;margin-inline-end:0}
+}
+/* optional: disabled primary in the dark bottom sheet keeps a faint border so it is visible */
+html[data-theme="dark"] .efs-sheet .efs-btn.efs-btn-primary:disabled,html[data-theme="dark"] .efs-inline .efs-btn.efs-btn-primary:disabled{border:1px solid #475569 !important;background:#1e293b !important;color:#94a3b8 !important}
+/* 6) phones: action bar fixed right above the bottom nav, solid background; list padding = nav + bar + 16px */
+@media (max-width:720px){
+  .efs{padding-bottom:calc(var(--efs-nav,var(--emzame-bottom-menu,72px)) + var(--efs-bar-h,66px) + 16px + env(safe-area-inset-bottom,0px))}
+  .efs-bar{position:fixed;left:12px;right:12px;bottom:calc(var(--efs-nav,72px) + 8px);z-index:30;background:#fff !important;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:0 -4px 18px rgba(18,27,63,.12)}
+  html[data-theme="dark"] .efs-bar{background:#141d38 !important;border-color:#2C3659}
+}
+
+/* 4) route-only subtitle also on phones, where the theme hides .topbar p (only this route gets the class) */
+@media (max-width: 767px){ .topbar p.efs-route-sub{display:block;font-size:11.5px;line-height:1.4;margin:1px 0 0} }

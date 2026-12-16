@@ -245,7 +245,8 @@ export async function requestEmzameOtp(userId: number, purpose: "final_send" | "
   return { ok: true, mobileLast2: mobile.slice(-2), validForSec: Math.round(EMZAME_OTP_PENDING_MS / 1000) };
 }
 
-const latin = (v: unknown) => String(v ?? "").replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/\s/g, "");
+// t1228 r2 (Armita): Persian/Arabic digits -> Latin, then drop anything that is not a Latin digit, so otpThatUserSend is always English digits.
+const latin = (v: unknown) => String(v ?? "").replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/\s/g, "").replace(/[^0-9]/g, "");
 
 export async function verifyEmzameOtp(userId: number, rawCode: unknown, purpose: "final_send" | "test"): Promise<{ ok: true; expiresAt: string } | OtpFailure> {
   const code = latin(rawCode);

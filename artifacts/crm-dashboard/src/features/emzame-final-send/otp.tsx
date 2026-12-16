@@ -24,7 +24,8 @@ export function useFinalSendMe(enabled = true) {
 }
 
 export const fa = (s: unknown) => String(s ?? '').replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
-const toLatin = (s: string) => s.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/\D/g, '');
+/** t1228 r2 (Armita): Persian (۰–۹) and Arabic (٠–٩) digits → Latin; everything that is not a digit is dropped. */
+export const toLatinDigits = (s: string) => s.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/\D/g, '');
 export const msgOf = (r: PostResult, fallback: string) => (typeof r.data?.message === 'string' && r.data.message) || fallback;
 export function faTime(iso?: string | null) {
   if (!iso) return '';
@@ -79,11 +80,11 @@ export function OtpRequestStep({ requestPath, mobileLast2, onSent, onCancel, can
       <p className="efs-lead">امضامی برای ورود، یک کد ۴ رقمی پیامک می‌کند.</p>
       <p className="efs-sub">{mobileLast2 ? <>کد به موبایل حساب امضامی که به <b dir="ltr">‎…{fa(mobileLast2)}</b> ختم می‌شود فرستاده می‌شود.</> : 'موبایل ورود امضامی ثبت نشده است؛ اول آن را در کارت «اطلاعات ورود امضامی» وارد کنید.'}</p>
       {error && <p className="efs-error" role="alert">{error}{wait > 0 ? ' (' + fa(wait) + ' ثانیه)' : ''}</p>}
-      <div className="efs-actions">
+      <div className="efs-actions efs-actions-code">
         <button type="button" className="efs-btn efs-btn-primary" onClick={send} disabled={busy || wait > 0 || !mobileLast2} data-testid="button-efs-request-otp">
-          {busy && <Loader2 size={18} className="efs-spin" aria-hidden="true" />}{busy ? 'در حال درخواست…' : wait > 0 ? 'ارسال کد (' + fa(wait) + ')' : 'ارسال کد پیامکی'}
+          {busy && <Loader2 size={18} className="efs-spin" aria-hidden="true" />}{busy ? 'در حال درخواست…' : wait > 0 ? 'ارسال کد (' + fa(wait) + ' ثانیه)' : 'ارسال کد پیامکی ←'}
         </button>
-        {onCancel && <button type="button" className="efs-btn efs-btn-ghost" onClick={onCancel} disabled={busy}>{cancelLabel}</button>}
+        {onCancel && <button type="button" className="efs-btn efs-btn-ghost" onClick={onCancel} disabled={busy}>{cancelLabel === 'بازگشت' ? '→ بازگشت' : cancelLabel}</button>}
       </div>
     </div>
   );
@@ -103,7 +104,9 @@ export function OtpCodeStep({ verifyPath, requestPath, mobileLast2, onVerified, 
   const verify = async () => {
     if (code.length !== 4 || busy) return;
     setBusy(true); setError(null); setInfo(null);
-    const r = await postJson(verifyPath, { code });
+    const latinCode = toLatinDigits(code); // t1228 r2: always Latin digits before submit (backend normalizes again)
+    if (latinCode.length !== 4) return;
+    const r = await postJson(verifyPath, { code: latinCode });
     setBusy(false);
     if (r.ok) { setCode(''); onVerified(r.data?.expiresAt ?? null); return; }
     setError(msgOf(r, 'کد پذیرفته نشد.'));
@@ -120,19 +123,21 @@ export function OtpCodeStep({ verifyPath, requestPath, mobileLast2, onVerified, 
     <form className="efs-step-body" data-testid="efs-otp-code" onSubmit={(e) => { e.preventDefault(); void verify(); }}>
       <label className="efs-lead" htmlFor="efs-otp-input">کد ۴ رقمی پیامک‌شده را وارد کنید</label>
       <p className="efs-sub">{mobileLast2 ? <>پیامک به موبایل <b dir="ltr">‎…{fa(mobileLast2)}</b> رفته است.</> : null}</p>
-      <input id="efs-otp-input" ref={input} className="efs-otp-input" dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={4}
-        value={fa(code)} onChange={(e) => setCode(toLatin(e.target.value).slice(0, 4))} placeholder="– – – –" aria-describedby="efs-otp-help" data-testid="input-efs-otp" />
+      <input id="efs-otp-input" ref={input} className="efs-otp-input" dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={8} pattern="[0-9۰-۹٠-٩]*" name="one-time-code"
+        value={code} onChange={(e) => setCode(toLatinDigits(e.target.value).slice(0, 4))} placeholder="– – – –" aria-describedby="efs-otp-help" data-testid="input-efs-otp" />
       <span id="efs-otp-help" className="efs-note">کد فقط برای همین ورود استفاده می‌شود و جایی ذخیره نمی‌شود.</span>
       {error && <p className="efs-error" role="alert">{error}</p>}
       {info && <p className="efs-ok" role="status">{info}</p>}
-      <div className="efs-actions">
+      {/* t1228 r2 (Armita): CRM order in RTL — forward on the LEFT with «←», resend in the middle, «→ بازگشت» on the RIGHT.
+          DOM order is forward → resend → back; on phones they stack and the primary stays on top. */}
+      <div className="efs-actions efs-actions-code">
         <button type="submit" className="efs-btn efs-btn-primary" disabled={busy || code.length !== 4} data-testid="button-efs-verify-otp">
-          {busy && <Loader2 size={18} className="efs-spin" aria-hidden="true" />}{busy ? 'در حال بررسی…' : verifyLabel}
+          {busy && <Loader2 size={18} className="efs-spin" aria-hidden="true" />}{busy ? 'در حال بررسی…' : verifyLabel + ' ←'}
         </button>
         <button type="button" className="efs-btn efs-btn-ghost" onClick={resend} disabled={busy || wait > 0} data-testid="button-efs-resend-otp">
-          <RotateCcw size={16} aria-hidden="true" />{wait > 0 ? 'ارسال دوباره (' + fa(wait) + ')' : 'ارسال دوباره کد'}
+          <RotateCcw size={16} aria-hidden="true" />{wait > 0 ? 'ارسال دوباره (' + fa(wait) + ' ثانیه)' : 'ارسال دوباره کد'}
         </button>
-        {onBack && <button type="button" className="efs-btn efs-btn-link" onClick={onBack} disabled={busy}>بازگشت</button>}
+        {onBack && <button type="button" className="efs-btn efs-btn-link efs-btn-back" onClick={onBack} disabled={busy} data-testid="button-efs-back">→ بازگشت</button>}
       </div>
     </form>
   );

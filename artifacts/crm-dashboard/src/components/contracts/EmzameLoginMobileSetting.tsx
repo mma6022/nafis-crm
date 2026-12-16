@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useRef } from 'react';
-import { AlertTriangle, CheckCircle2, Eye, EyeOff, KeyRound, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, MessageSquareText, Eye, EyeOff, KeyRound, Loader2 } from 'lucide-react';
 import { OtpCodeStep, OtpRequestStep, StepProgress, faTime } from '@/features/emzame-final-send/otp';
 import '@/features/emzame-final-send/final-send.css';
 
 type FieldStatus = { saved: boolean; source: 'settings' | 'env' | null; last2?: string | null };
 type Status = { canSave: boolean; nationalCode: FieldStatus; password: FieldStatus; mobile: FieldStatus };
 type Field = 'nationalCode' | 'password' | 'mobile';
-type TestResult = { ok: boolean; text: string; hint?: string };
+type TestResult = { ok: boolean; text: string; hint?: string; otp?: boolean };
 const OTP_HINT = 'امضامی برای ورود، کد پیامکی (رمز یک‌بار مصرف) می‌خواهد. با «ادامه با کد پیامکی» کد را بگیرید و وارد کنید تا اتصال کامل تست شود؛ هیچ قراردادی ارسال نمی‌شود.';
 const OTP_STEPS = ['دریافت کد', 'وارد کردن کد', 'نتیجه'];
 
@@ -66,7 +66,8 @@ export function EmzameLoginMobileSetting() {
         : typeof data?.providerCode === 'string' && data.providerCode ? data.providerCode : 'پاسخ نامشخص از سرور';
       if (data?.otpRequired === true && !data?.persianMessage) reason = 'امضامی کد پیامکی (کد تأیید) خواسته است';
       const otp = data?.otpRequired === true || /otp|کد\s*(تایید|تأیید|یکبار)/i.test(`${data?.providerCode ?? ''} ${reason}`);
-      setTestResult({ ok: false, text: `اتصال ناموفق: ${reason}`, ...(otp ? { hint: OTP_HINT } : {}) });
+      // t1228 r2 (Armita): Emzami asking for the SMS code is not an error -> amber info box, not the red box.
+      setTestResult({ ok: false, text: otp ? 'امضامی کد پیامکی خواست؛ کد را وارد کنید' : `اتصال ناموفق: ${reason}`, ...(otp ? { hint: OTP_HINT, otp: true } : {}) });
     } catch { setTestResult({ ok: false, text: 'اتصال ناموفق: ارتباط با سرور برقرار نشد.' }); }
     finally { setTesting(false); }
   };
@@ -148,6 +149,10 @@ export function EmzameLoginMobileSetting() {
         html[data-theme="dark"] .emzame-login-test-result .otp-hint,.dark .emzame-login-test-result .otp-hint{color:#fbbf24}
         html[data-theme="dark"] .emzame-login-test-note,.dark .emzame-login-test-note{color:#94a3b8}
         .emzame-login-success:empty{margin:0}
+        .emzame-login-alert.is-otp{border-color:#fcd34d;background:#fffbeb;color:#92400e}
+        .emzame-login-alert.is-otp svg{color:#d97706}
+        html[data-theme="dark"] .emzame-login-alert.is-otp,.dark .emzame-login-alert.is-otp{background:#2b2410;border-color:#a16207;color:#fde68a}
+        html[data-theme="dark"] .emzame-login-alert.is-otp svg,.dark .emzame-login-alert.is-otp svg{color:#fbbf24}
         html[data-theme="dark"] .emzame-login-setting .emzame-login-actions .btn.btn-primary:disabled,.dark .emzame-login-setting .emzame-login-actions .btn.btn-primary:disabled{border:1px solid #64748b;background:#1e293b;color:#94a3b8;opacity:1}
         html[data-theme="dark"] .emzame-login-setting .emzame-login-actions .btn.btn-primary:not(:disabled),.dark .emzame-login-setting .emzame-login-actions .btn.btn-primary:not(:disabled){background:#3b4bb8;color:#fff}
         .emzame-login-setting .emzame-login-actions button.emzame-login-test{min-height:44px;height:44px;border:1px solid #64748b !important;background:#fff !important;color:#1e293b !important;border-radius:8px}
@@ -209,8 +214,8 @@ export function EmzameLoginMobileSetting() {
       <div ref={resultRef} role="status" aria-live="polite" className="emzame-login-test-result" data-testid="emzame-login-test-result">
         {testResult?.ok && <span className="ok">{testResult.text}</span>}
         {testResult && !testResult.ok && (
-          <div role="alert" className="emzame-login-alert" data-testid="emzame-login-test-alert">
-            <AlertTriangle size={18} aria-hidden="true" />
+          <div role={testResult.otp ? 'status' : 'alert'} className={'emzame-login-alert' + (testResult.otp ? ' is-otp' : '')} data-testid="emzame-login-test-alert">
+            {testResult.otp ? <MessageSquareText size={18} aria-hidden="true" /> : <AlertTriangle size={18} aria-hidden="true" />}
             <div>
               <span className="fail">{testResult.text}</span>
               {testResult.hint && <span className="otp-hint" data-testid="emzame-login-test-otp-hint">{testResult.hint}</span>}

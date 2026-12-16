@@ -255,6 +255,7 @@ try {
   check(r.status === 400 && r.body.error === "otp_invalid_format", "malformed code rejected without calling Emzami");
   r = await req("/api/contracts/final-send/otp/verify", managerCookie, { method: "POST", body: JSON.stringify({ code: "۴۸۲۱" }) });
   check(r.status === 200 && r.body.ok === true && r.body.expiresAt, "right code (Persian digits) opens the session", JSON.stringify(r.body));
+  check(loginBodies.at(-1).otpThatUserSend === OTP && /^[0-9]{4}$/.test(loginBodies.at(-1).otpThatUserSend), "Persian-digit code is sent to backoffice/login as Latin digits", JSON.stringify(loginBodies.at(-1).otpThatUserSend));
   const otpLogin = loginBodies.at(-1);
   check(Object.keys(otpLogin).sort().join() === "nationalCode,otpThatUserSend,password,phoneNumber", "OTP login sends nationalCode, password, phoneNumber, otpThatUserSend", JSON.stringify(Object.keys(otpLogin)));
   const sess = db.prepare("SELECT value FROM emzame_session").get();
@@ -309,8 +310,10 @@ try {
   check(r.status === 403, "test code step is closed to experts (same gate as the login card)", JSON.stringify(r));
   r = await req("/api/contracts/emzame-login-settings/test/otp/request", adminCookie, { method: "POST" });
   check(r.status === 200 && r.body.mobileLast2 === "45", "admin test: SMS code requested", JSON.stringify(r.body));
-  r = await req("/api/contracts/emzame-login-settings/test/otp/verify", adminCookie, { method: "POST", body: JSON.stringify({ code: OTP }) });
-  check(r.status === 200 && r.body.ok === true && /اتصال به امضامی برقرار است/.test(r.body.message), "admin test: code login succeeds", JSON.stringify(r.body));
+  r = await req("/api/contracts/emzame-login-settings/test/otp/verify", adminCookie, { method: "POST", body: JSON.stringify({ code: "\u0664\u0668\u0662\u0661" }) }); // Arabic-Indic digits
+  check(r.status === 200 && r.body.ok === true && /اتصال به امضامی برقرار است/.test(r.body.message), "admin test: code login succeeds with an Arabic-digit code", JSON.stringify(r.body));
+  check(loginBodies.at(-1).otpThatUserSend === OTP, "Arabic-digit code is sent to backoffice/login as Latin digits", JSON.stringify(loginBodies.at(-1).otpThatUserSend));
+  check(loginBodies.filter((b) => b.otpThatUserSend !== undefined).every((b) => /^[0-9]+$/.test(String(b.otpThatUserSend))), "no OTP login ever carried non-Latin digits");
   check(sends === sendsBefore, "test code step sends no contract");
 
   // 10) audit, and the code never in logs / DB

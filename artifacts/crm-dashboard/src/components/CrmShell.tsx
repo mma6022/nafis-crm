@@ -364,6 +364,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   // Sub-flag OFF → expertDock absent → xdOn false → the glass sidebar renders exactly as before.
   const xdOn = expertDockOn({ glassOn, serverDock: glassMe?.expertDock, menuKind: menuKindFor(user as { role?: string | null; salespersonId?: number | null } | undefined) });
   const ssMobile = useMediaQuery('(max-width: 1023px)');
+  const efsPhone = useMediaQuery('(max-width: 480px)'); // t1228 r2 (Armita): short title «ارسال نهایی» on phones
   const ssBadges = useNavBadges(shellOn || xdOn).data;
   useEffect(() => { if (!shellOn) return; document.documentElement.classList.add('ssv2-on'); return () => document.documentElement.classList.remove('ssv2-on'); }, [shellOn]);
   useEffect(() => {
@@ -475,6 +476,12 @@ export function CrmShell({ children }: { children: ReactNode }) {
     : location === '/bale-broadcast/new' ? 'ارسال پیام انبوه'
     : bbMe?.social && (location === '/bale-bot' || location.startsWith('/bale-bot/')) ? bbMe.social.title // t1154 (flag.social_bots_v1)
     : (ssV2 && ssMobile && pageTitleOv) || (shCompact && shMobileTitle(location)) || (roleTitle ?? basePageTitle);
+  // t1228 r2 (Armita): route-only short title on phones; full title stays in the h1 title attribute.
+  const efsShortTitle = location === '/contracts/final-send' && efsPhone;
+  const topTitle = efsShortTitle ? 'ارسال نهایی' : pageTitle;
+  const topTitleAttr = location === '/contracts/final-send' ? 'ارسال نهایی قراردادها' : undefined;
+  // t1228 r2 (Armita): route-only subtitle; the global default text is unchanged for every other page.
+  const topSubtitle = location === '/contracts/final-send' ? 'قراردادهای منتظر ارسال به امضامی' : 'امروز، تمرکز روی قدم بعدی مشتری است.';
   // «بیشتر» starts collapsed on every load (not persisted); it opens by itself only when the current page lives inside it.
   const moreActive = Boolean(roleLayout?.more.some(g => g.items.some(item => isNavItemActive(item.href))));
   const [moreOpen, setMoreOpen] = useState(false);
@@ -672,7 +679,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
       <SsMain setMainEl={setMainEl} mainEl={mainEl} stickyTop={stickyTop}>
         <header className={`topbar ss-top${shCompact ? ' sh-compact' : ''}`} ref={setTopEl}>
           <Link href={navItems.some(i => i.href === '/today') ? '/today' : '/'} className="ss-brand" aria-label="گروه مالی نفیس — خانه"><img src={nafissLogoUrl} alt="" aria-hidden="true" /><small>پنل مشتریان</small></Link>
-          <div className="ss-ttl"><h1>{pageTitle}</h1>{shPage ? null : <p>امروز، تمرکز روی قدم بعدی مشتری است.</p>}<PageAccessChip location={location} enabled={isAdminUser} /></div>
+          <div className="ss-ttl"><h1 title={topTitleAttr}>{topTitle}</h1>{shPage ? null : <p className={location === '/contracts/final-send' ? 'efs-route-sub' : undefined}>{topSubtitle}</p>}<PageAccessChip location={location} enabled={isAdminUser} /></div>
           <ShellDate />
           <div className="top-actions">
             {sf.openLists && !shCompact ? <SfSearchButton /> : null}
@@ -821,8 +828,8 @@ export function CrmShell({ children }: { children: ReactNode }) {
       <main className={`app-main${stickyTop ? ' sticky-top' : ''}`} ref={setMainEl}>
         <header className={`topbar${shCompact ? ' sh-compact' : ''}`} ref={setTopEl}>
           <div>
-            <h1>{pageTitle}</h1>
-            {shPage ? null : <p>امروز، تمرکز روی قدم بعدی مشتری است.</p>}
+            <h1 title={topTitleAttr}>{topTitle}</h1>
+            {shPage ? null : <p className={location === '/contracts/final-send' ? 'efs-route-sub' : undefined}>{topSubtitle}</p>}
             <PageAccessChip location={location} enabled={isAdminUser} />
           </div>
           <ShellDate />
