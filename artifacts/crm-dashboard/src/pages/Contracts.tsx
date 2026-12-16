@@ -40,6 +40,7 @@ import { Modal } from '@/components/DataTools';
 import { FileSignature, Plus, Download, FileText, Send, CheckCircle2, AlertCircle, Pencil, Trash2, RefreshCw } from 'lucide-react';
 import { useGetAuthSession, getGetAuthSessionQueryKey } from '@workspace/api-client-react';
 import { SkeletonPanel } from '@/components/CrmShell';
+import { EmzameLoginMobileSetting } from '@/components/contracts/EmzameLoginMobileSetting';
 import { useToast } from '@/hooks/use-toast';
 import { CERTIFICATE_INACTIVE_MESSAGE } from '@/lib/contract-send-errors.mjs';
 import { classifyProviderStatus, providerReportsSigned, providerReportsRejected, type SignatureStatusWorkflowOutcome } from '@/lib/loan-signature-verification-errors.mjs';
@@ -63,6 +64,7 @@ const getErrorMessage = (err: any, defaultMsg: string) => {
     artifact_integrity: 'فایل قرارداد معتبر نیست. قرارداد را دوباره صادر کنید.',
     certificate_inactive: CERTIFICATE_INACTIVE_MESSAGE,
     provider_auth_failed: 'ورود CRM به سرویس امضامی ناموفق بود. نام کاربری یا رمز سرویس باید بررسی شود.',
+    provider_login_mobile_missing: 'شمارهٔ موبایل ورود امضامی ثبت نشده است. مدیر باید آن را در کارت «اطلاعات ورود امضامی» در صفحهٔ «مدیریت قراردادها» وارد کند.',
     provider_certificate_check_failed: 'امضامی نتوانست وضعیت گواهی مشتری را بررسی کند.',
     provider_file_upload_failed: 'آپلود فایل PDF قرارداد در امضامی ناموفق بود.',
     provider_contract_send_failed: 'فایل آپلود شد، اما ثبت و ارسال قرارداد در امضامی ناموفق بود.',
@@ -432,6 +434,8 @@ export default function Contracts() {
           <p>اسناد حقوقی و قراردادهای مشتریان</p>
         </div>
       </div>
+
+      {user?.role === 'admin' && <EmzameLoginMobileSetting />}
 
       <div className="toolbar" style={{ marginBottom: 20 }}>
         <div style={{ display: 'flex', gap: 10, width: '100%', alignItems: 'center' }}>

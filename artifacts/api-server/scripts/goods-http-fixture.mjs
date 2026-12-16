@@ -13,7 +13,7 @@ const original=new DatabaseSync(path.resolve("../../attached_assets/customers_17
 await backup(original,file);original.close();
 const secret=randomBytes(32).toString("hex");
 Object.assign(process.env,{CRM_DATABASE_PATH:file,CONTRACTS_STORAGE_DIR:path.join(temp,"contracts"),SESSION_SECRET:secret,NODE_ENV:"production",
-  EMZAME_BASE_URL:"https://fixture.invalid/emzame",EMZAME_NATIONAL_CODE:"fixture",EMZAME_PASSWORD:"fixture",
+  EMZAME_BASE_URL:"https://fixture.invalid/emzame",EMZAME_NATIONAL_CODE:"fixture",EMZAME_PASSWORD:"fixture",EMZAME_MOBILE:"09120000000",
   SAPI_API_BASE_URL:"https://fixture.invalid",SAPI_API_TOKEN:"fixture"});
 delete process.env.SAPI_RELAY_URL;
 const nativeFetch=globalThis.fetch;let signature="rejected",bankMatch=true,bankSuccess=true,onBankMatch=()=>{},infoSuccess=true,infoActive=true,infoName="Fixture Owner";

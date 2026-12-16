@@ -239,7 +239,7 @@ Object.assign(childEnvironment, {
   EMZAME_BASE_URL: `http://127.0.0.1:${provider.address().port}/api/v1/backoffice`,
   EMZAME_BUSINESS_ID: "fixture-business",
   EMZAME_NATIONAL_CODE: "fixture-national-code",
-  EMZAME_PASSWORD: "fixture-password",
+  EMZAME_PASSWORD: "fixture-password", EMZAME_MOBILE: "09120000000",
 });
 const child = spawn(process.execPath, ["--enable-source-maps", "dist/index.mjs"], {
   cwd: process.cwd(),

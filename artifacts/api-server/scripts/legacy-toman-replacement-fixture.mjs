@@ -522,7 +522,7 @@ try {
       NODE_ENV: "production",
       EMZAME_BASE_URL: "http://fixture-provider.invalid/api/v1",
       EMZAME_NATIONAL_CODE: "0000000000",
-      EMZAME_PASSWORD: "synthetic-only",
+      EMZAME_PASSWORD: "synthetic-only", EMZAME_MOBILE: "09120000000",
       EMZAME_BUSINESS_ID: "synthetic-business",
       FIXTURE_TOMAN_PDF: path.join(temp, "toman.pdf"),
       FIXTURE_TOMAN_TEXT: path.join(temp, "toman.pdf.txt"),
