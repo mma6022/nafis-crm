@@ -4,7 +4,7 @@ import { VcHeaderBadge } from '@/features/voip-call/VoipCall';
 import { VoipAnywhereFirstFormHost } from '@/features/voip-call/VoipAnywhere';
 import { useRmConfig } from '@/features/reminder-must/api';
 import { CustomerName } from '@/components/customer/CustomerName';
-import { Activity, Moon, Lock, AudioLines, BarChart3, Bot, Banknote, Bell, BellRing, ChevronDown, ClipboardList, Contact, FileSignature, Filter, HandCoins, Headset, Landmark, Layers, LayoutDashboard, Link2, LifeBuoy, LogOut, Menu, MessageCircle, MoreHorizontal, Sparkles, MessagesSquare, MessageSquare, Pencil, Phone, PhoneCall, PhoneIncoming, PieChart, Radar, Receipt, Rocket, Save, Send, Settings, ShieldAlert, ShieldCheck, ShoppingBag, SlidersHorizontal, Smartphone, Store, UserCog, UserPlus, UsersRound, Wallet, Building2, Coins, Instagram, Calculator, X, ListChecks, Share2, Search, Bug, Megaphone, Fingerprint, type LucideIcon } from 'lucide-react';
+import { Activity, Moon, Lock, AudioLines, BarChart3, Bot, Banknote, Bell, BellRing, ChevronDown, ClipboardList, Contact, FileSignature, Filter, HandCoins, Headset, Landmark, Layers, LayoutDashboard, Link2, LifeBuoy, LogOut, Menu, MessageCircle, MoreHorizontal, Sparkles, MessagesSquare, MessageSquare, Pencil, Phone, PhoneCall, PhoneIncoming, PieChart, Radar, Receipt, Rocket, Save, Send, Settings, ShieldAlert, ShieldCheck, ShoppingBag, SlidersHorizontal, Smartphone, Store, UserCog, UserPlus, UsersRound, Wallet, Building2, Coins, Instagram, Calculator, X, ListChecks, Share2, Search, Bug, Megaphone, Fingerprint, MonitorPlay, type LucideIcon } from 'lucide-react';
 import { UserAvatar, AvatarPicker } from '@/components/UserAvatar';
 import { useHealthCheck, getHealthCheckQueryKey, useGetAuthSession, useLogout, useUpdateAuthProfile, useListReminders, useAcknowledgeReminder, getListRemindersQueryKey, getGetAuthSessionQueryKey, type CrmUser, type Reminder } from '@workspace/api-client-react';
 import { Link, useLocation } from 'wouter';
@@ -69,6 +69,7 @@ import { ShDrawerTools, shMobileTitle } from '@/features/social-hub/ShellTools';
 import { openSfSearch } from '@/features/sales-fixes/api';
 import { useDiagnostics } from '@/diagnostics/DiagnosticsProvider';
 import { useAttendanceMe } from '@/features/attendance/api';
+import { useMonitoringMe } from '@/features/user-monitoring/api'; // t1227 «مانیتورینگ کاربران»
 import { useBaleBotMe } from '@/features/bale-bot/api';
 import { useSalesShellV2, useNavBadges, ssRequestIncoming } from '@/features/sales-shell/api';
 import { useBottomNavV2 } from '@/features/bottom-nav-v2/api';
@@ -93,7 +94,7 @@ import { useTabState } from '@/lib/tab-coordinator';
 
 const nafissLogoUrl = `${import.meta.env.BASE_URL}nafiss-financial-logo.png`;
 
-type NavItem = { href: string; label: string; icon: LucideIcon; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; bbc?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean; ann?: boolean; att?: boolean; sbc?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; bbc?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean; ann?: boolean; att?: boolean; sbc?: boolean; um?: boolean };
 
 // Routes and permission rules are unchanged; only grouping, order, labels of groups and icons are new.
 const allNavItems: NavItem[] = [
@@ -108,6 +109,7 @@ const allNavItems: NavItem[] = [
   { href: '/loan-applications', label: 'درخواست‌های تسهیلات', icon: Landmark, permission: 'loan_applications.view' },
   { href: '/loan-plans', label: 'طرح‌های تسهیلاتی', icon: Layers, permission: 'loan_plans.view' },
   { href: '/announcements', label: 'اعلام عمومی', icon: Megaphone, ann: true }, // t1113: announcements.publish while flag.crm_announcements_v1 is ON
+  { href: '/user-monitoring', label: 'مانیتورینگ کاربران', icon: MonitorPlay, um: true }, // t1227: users.monitor while flag.user_monitoring_v1 is ON
   { href: '/document-catalog', label: 'تعریف مدارک', icon: ClipboardList, dc: true }, // t1050: admins + sales managers while flag.bale_doc_tagging_v1 is ON
   { href: '/contracts', label: 'قراردادها', icon: FileSignature, permission: 'contracts.view' },
   { href: '/credit-rank-overrides', label: 'نادیده گرفتن رتبه', icon: ShieldAlert, adminOnly: true },
@@ -337,6 +339,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const dcMeNav = useDcMe(user?.role === 'admin').data; // t1050 «تعریف مدارک»
   const annMeNav = useAnnMe(Boolean(user)).data; // t1113 «اعلام عمومی»
   const attMe = useAttendanceMe(Boolean(user) && isAdminUser).data; // attendance v1: admin + sales_manager (canView); wizard is canManage / plain admin
+  const monMe = useMonitoringMe(Boolean(user)).data; // t1227 «مانیتورینگ کاربران»: admin-only (server decides; sales managers excluded unless granted)
   const basePageTitle = isAdminUser && (location === '/my-wallet' || location.startsWith('/my-wallet/')) ? 'کیف پول کارشناس‌ها' : location === '/settings/links' && !lpMe?.enabled ? 'تنظیمات' /* links v1.0 off: same title as before */ : location === '/sales-teams' && mtMe?.readonly ? 'تیم من' : titleFor(location);
   
   // SALES-SHELL v2 (per-user flag.sales_shell_v2.user.<id>; ALL OFF by default): no sidebar, bottom dock / tab bar.
@@ -392,6 +395,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     if (item.dc) return Boolean(dcMeNav?.enabled && dcMeNav.canManage);
     if (item.ann) return Boolean(annMeNav?.enabled && annMeNav.canPublish);
     if (item.att) return Boolean(attMe?.enabled && attMe.canView);
+    if (item.um) return Boolean(monMe?.enabled && monMe.canView);
     if (item.ct) return Boolean(ctCfg?.enabled && (ctCfg.manager || ctCfg.viewer)); // t742s2933: plain admin keeps the report (read-only)
     if (item.cq === 'discipline') return Boolean(cqCfg?.manager && cqCfg.flags.discipline);
     // R2 «پنل محدود»: only «صف تماس من» and «یادآورها» stay in the menu.
@@ -668,7 +672,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
       <SsMain setMainEl={setMainEl} mainEl={mainEl} stickyTop={stickyTop}>
         <header className={`topbar ss-top${shCompact ? ' sh-compact' : ''}`} ref={setTopEl}>
           <Link href={navItems.some(i => i.href === '/today') ? '/today' : '/'} className="ss-brand" aria-label="گروه مالی نفیس — خانه"><img src={nafissLogoUrl} alt="" aria-hidden="true" /><small>پنل مشتریان</small></Link>
-          <div className="ss-ttl"><h1>{pageTitle}</h1>{shPage ? null : <p>امروز، تمرکز روی قدم بعدی مشتری است.</p>}<PageAccessChip location={location} enabled={isAdminUser} /></div>
+          <div className="ss-ttl"><h1>{pageTitle}</h1>{shPage ? null : <p>{location === '/user-monitoring' ? 'کاربران آنلاین و صفحه‌ی فعلی‌شان' : 'امروز، تمرکز روی قدم بعدی مشتری است.'}</p>}<PageAccessChip location={location} enabled={isAdminUser} /></div>
           <ShellDate />
           <div className="top-actions">
             {sf.openLists && !shCompact ? <SfSearchButton /> : null}
@@ -818,7 +822,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
         <header className={`topbar${shCompact ? ' sh-compact' : ''}`} ref={setTopEl}>
           <div>
             <h1>{pageTitle}</h1>
-            {shPage ? null : <p>امروز، تمرکز روی قدم بعدی مشتری است.</p>}
+            {shPage ? null : <p>{location === '/user-monitoring' ? 'کاربران آنلاین و صفحه‌ی فعلی‌شان' : 'امروز، تمرکز روی قدم بعدی مشتری است.'}</p>}
             <PageAccessChip location={location} enabled={isAdminUser} />
           </div>
           <ShellDate />

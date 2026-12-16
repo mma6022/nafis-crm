@@ -114,7 +114,7 @@ function CodeBox({ code, busy, onSubmit }: { code: SfCodeRequest; busy: boolean;
       </div>
       {active && code!.prompt ? <span className="sf-note">{code!.prompt}</span> : null}
       <form onSubmit={e => { e.preventDefault(); if (value.trim()) void onSubmit(value.trim()).then(ok => { if (ok) setValue(''); }); }}>
-        <input inputMode="numeric" autoComplete="one-time-code" value={value} disabled={!active || busy} onChange={e => setValue(e.target.value)} placeholder="کد" data-testid="sf-code-input" />
+        <input className="mon-mask" data-mon-mask="" inputMode="numeric" autoComplete="one-time-code" value={value} disabled={!active || busy} onChange={e => setValue(e.target.value)} placeholder="کد" data-testid="sf-code-input" />
         <button className="nf-btn nf-btn-primary" disabled={!active || busy || !value.trim()} data-testid="sf-code-submit">ارسال کد</button>
       </form>
     </div>

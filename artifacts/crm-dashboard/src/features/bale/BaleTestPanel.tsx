@@ -22,7 +22,7 @@ function Secret({ id, label, icon, value, onChange, hint, testId, numeric = true
   return <div className="bl-field">
     <label htmlFor={id}>{icon}{label}</label>
     <div className="bl-secret">
-      <input ref={inputRef} id={id} className="ltr" type={show ? 'text' : 'password'} inputMode={numeric ? 'numeric' : undefined} autoComplete="off" autoCorrect="off" spellCheck={false}
+      <input ref={inputRef} id={id} className="ltr mon-mask" data-mon-mask="" type={show ? 'text' : 'password'} inputMode={numeric ? 'numeric' : undefined} autoComplete="off" autoCorrect="off" spellCheck={false}
         maxLength={maxLength} value={value} onChange={e => onChange(numeric ? onlyDigits(e.target.value) : e.target.value)} autoFocus={autoFocus} data-testid={testId} />
       <button type="button" className="eye" onClick={() => setShow(s => !s)} aria-label={show ? 'پنهان کن' : 'نشان بده'} aria-pressed={show} data-testid={`${testId}-eye`}>{show ? <EyeOff size={18} /> : <Eye size={18} />}</button>
     </div>

@@ -23,7 +23,7 @@ function Secret({ label, onSave, busy }: { label: string; onSave: (v: string) =>
   return (
     <div className={c('secret')}>
       <label className={c('lbl')}>{label}
-        <input className={c('inp mask')} type="text" inputMode="text" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} data-1p-ignore="" data-lpignore="true"
+        <input className={c('inp mask') + ' mon-mask'} data-mon-mask="" type="text" inputMode="text" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} data-1p-ignore="" data-lpignore="true"
           dir="ltr" value={v} onChange={(e) => setV(e.target.value)} aria-label={label} data-testid="sab-secret" />
       </label>
       <button className={c('btn pri')} type="button" disabled={busy || v.trim().length < 8} onClick={async () => { const s = v.trim(); setV(''); await onSave(s); }}>ذخیره</button>
