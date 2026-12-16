@@ -137,7 +137,9 @@ export class EmzameAuthError extends Error {
   providerCode?: string;
   providerPersianMessage?: string;
   providerMessage?: string;
-  constructor(code: string, detail: { providerStatus?: number; providerCode?: string; providerPersianMessage?: string; providerMessage?: string } = {}) {
+  /** t1228: Emzami asked for the SMS one-time code. */
+  otpRequired?: boolean;
+  constructor(code: string, detail: { providerStatus?: number; providerCode?: string; providerPersianMessage?: string; providerMessage?: string; otpRequired?: boolean } = {}) {
     super(code);
     this.name = "EmzameAuthError";
     Object.assign(this, detail);

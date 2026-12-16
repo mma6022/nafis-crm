@@ -60,7 +60,7 @@ export const PA_PAGES: readonly PaPage[] = [
   P("callbacks", "درخواست‌های تماس", ["/callback-requests"], ["callbacks.view"], ["callbacks.manage"]),
   P("loan-applications", "درخواست‌های تسهیلات", ["/loan-applications", "/loan-applications/:id"], ["loan_applications.view"], ["loan_applications.create", "loan_applications.update"], { scope: "loan_files" }),
   P("loan-plans", "طرح‌های تسهیلاتی", ["/loan-plans"], ["loan_plans.view"], ["loan_plans.manage"]),
-  P("contracts", "قراردادها", ["/contracts"], ["contracts.view"], [], { viewOnly: true, note: "فقط دیدن؛ قالب و ردیف قرارداد از این شیت تغییر نمی‌کند" }),
+  P("contracts", "قراردادها", ["/contracts", "/contracts/final-send"], ["contracts.view"], [], { viewOnly: true, note: "فقط دیدن؛ قالب و ردیف قرارداد از این شیت تغییر نمی‌کند" }),
   P("goods-purchases", "خرید کالا", ["/goods-purchases", "/goods-purchases/:id"], ["goods_purchases.view"], ["goods_purchases.manage"]),
   P("payment-orders", "دستورهای پرداخت", ["/payment-orders", "/payment-orders/:id"], ["payment_orders.view"], ["payment_orders.create"]),
   P("sales-commissions", "پورسانت فروش", ["/sales-commissions"], ["goods_finance.view"]),

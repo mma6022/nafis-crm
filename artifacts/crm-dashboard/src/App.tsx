@@ -70,6 +70,7 @@ const Calls = lazy(() => import('@/pages/Calls'));
 const Consultations = lazy(() => import('@/pages/Consultations'));
 const CallbackRequests = lazy(() => import('@/pages/CallbackRequests'));
 const LoanPlans = lazy(() => import('@/pages/LoanPlans'));
+const FinalSendPage = lazy(() => import('@/features/emzame-final-send/FinalSendPage')); // t1228 «ارسال نهایی قراردادها» (admin + sales manager; server checks the role)
 const AnnouncementsPage = lazy(() => import('@/features/news-popup/AnnouncementsPage')); // t1113 «اعلام عمومی» (flag.crm_announcements_v1, announcements.publish)
 const DocumentCatalogPage = lazy(() => import('@/features/document-catalog/CatalogPage')); // t1050 (flag.bale_doc_tagging_v1)
 const LoanApplications = lazy(() => import('@/pages/LoanApplications'));
@@ -353,6 +354,7 @@ function AppWithRoutes() {
                     <Route path="/messengers"><PermissionRoute permission="internal_chat.use"><MessengersPage /></PermissionRoute></Route>
                      <Route path="/manual-verifications"><AdminOnlyRoute><ManualVerifications /></AdminOnlyRoute></Route>
                     <Route path="/credit-rank-overrides"><AdminOnlyRoute><CreditRankOverrides /></AdminOnlyRoute></Route>
+                    <Route path="/contracts/final-send"><PermissionRoute permission="contracts.view"><FinalSendPage /></PermissionRoute></Route>
                     <Route path="/contracts"><PermissionRoute permission="contracts.view"><Contracts /></PermissionRoute></Route>
                     <Route path="/users">
                       <PermissionRoute permission="users.view"><Users /></PermissionRoute>

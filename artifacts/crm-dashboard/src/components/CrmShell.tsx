@@ -65,6 +65,7 @@ import { useSbMe } from '@/features/social-bots/api';
 import { applySocialInboxTabLabel } from '@/features/social-bots/tab-label';
 import { useDcMe } from '@/features/document-catalog/api';
 import { useAnnMe } from '@/features/news-popup/api';
+import { useFinalSendMe } from '@/features/emzame-final-send/otp';
 import { ShDrawerTools, shMobileTitle } from '@/features/social-hub/ShellTools';
 import { openSfSearch } from '@/features/sales-fixes/api';
 import { useDiagnostics } from '@/diagnostics/DiagnosticsProvider';
@@ -93,7 +94,7 @@ import { useTabState } from '@/lib/tab-coordinator';
 
 const nafissLogoUrl = `${import.meta.env.BASE_URL}nafiss-financial-logo.png`;
 
-type NavItem = { href: string; label: string; icon: LucideIcon; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; bbc?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean; ann?: boolean; att?: boolean; sbc?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; efs?: boolean; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; bbc?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean; ann?: boolean; att?: boolean; sbc?: boolean };
 
 // Routes and permission rules are unchanged; only grouping, order, labels of groups and icons are new.
 const allNavItems: NavItem[] = [
@@ -110,6 +111,7 @@ const allNavItems: NavItem[] = [
   { href: '/announcements', label: 'اعلام عمومی', icon: Megaphone, ann: true }, // t1113: announcements.publish while flag.crm_announcements_v1 is ON
   { href: '/document-catalog', label: 'تعریف مدارک', icon: ClipboardList, dc: true }, // t1050: admins + sales managers while flag.bale_doc_tagging_v1 is ON
   { href: '/contracts', label: 'قراردادها', icon: FileSignature, permission: 'contracts.view' },
+  { href: '/contracts/final-send', label: 'ارسال نهایی قراردادها', icon: Send, efs: true }, // t1228: admin + sales manager, while flag.emzame_otp_queue_v1 is ON or contracts wait for the SMS code
   { href: '/credit-rank-overrides', label: 'نادیده گرفتن رتبه', icon: ShieldAlert, adminOnly: true },
   { href: '/goods-purchases', label: 'خرید کالا', icon: ShoppingBag, permission: 'goods_purchases.view' },
   { href: '/sales-commissions', label: 'پورسانت فروش', icon: Coins, permission: 'goods_finance.view' },
@@ -168,7 +170,7 @@ type NavGroup = { id: string; label: string; icon: LucideIcon; hrefs: string[]; 
 const navGroups: NavGroup[] = [
   { id: 'dashboard', label: 'داشبورد', icon: LayoutDashboard, hrefs: ['/', '/today', '/my-queue', '/reminders'], pinned: true },
   { id: 'customers', label: 'مشتریان و مشاوره', icon: Contact, hrefs: ['/customers', '/lead-annotator', '/calls', '/consultations', '/callback-requests', '/manual-verifications'] },
-  { id: 'loans', label: 'وام و قرارداد', icon: HandCoins, hrefs: ['/loan-applications', '/smart-filing', '/loan-plans', '/document-catalog', '/contracts', '/credit-rank-overrides'] },
+  { id: 'loans', label: 'وام و قرارداد', icon: HandCoins, hrefs: ['/loan-applications', '/smart-filing', '/loan-plans', '/document-catalog', '/contracts', '/contracts/final-send', '/credit-rank-overrides'] },
   { id: 'goods', label: 'خرید کالا', icon: Store, hrefs: ['/goods-purchases', '/sales-commissions', '/my-performance', '/my-wallet'] },
   { id: 'finance', label: 'مالی و پرداخت', icon: Banknote, hrefs: ['/payment-orders', '/wallet-management', '/bank-accounts', '/accounting'] },
   { id: 'comms', label: 'پیام‌ها و تلفن', icon: Headset, hrefs: ['/chat', '/internal-chat', '/messengers', '/bale-broadcast', '/settings/bale', '/bale/autoreply', '/instagram-inbox', '/social-hub', '/social-channels', '/announcements', '/mobile-calls', '/phone', '/call-center'] },
@@ -336,6 +338,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const sbMeNav = useSbMe(Boolean(user)).data; // t1154 «انتشار در کانال‌ها»
   const dcMeNav = useDcMe(user?.role === 'admin').data; // t1050 «تعریف مدارک»
   const annMeNav = useAnnMe(Boolean(user)).data; // t1113 «اعلام عمومی»
+  const efsMeNav = useFinalSendMe(user?.role === 'admin' || user?.role === 'sales_manager').data; // t1228 «ارسال نهایی قراردادها»
   const attMe = useAttendanceMe(Boolean(user) && isAdminUser).data; // attendance v1: admin + sales_manager (canView); wizard is canManage / plain admin
   const basePageTitle = isAdminUser && (location === '/my-wallet' || location.startsWith('/my-wallet/')) ? 'کیف پول کارشناس‌ها' : location === '/settings/links' && !lpMe?.enabled ? 'تنظیمات' /* links v1.0 off: same title as before */ : location === '/sales-teams' && mtMe?.readonly ? 'تیم من' : titleFor(location);
   
@@ -391,6 +394,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     if (item.sh) return Boolean(shMeNav?.enabled && shMeNav.manager);
     if (item.dc) return Boolean(dcMeNav?.enabled && dcMeNav.canManage);
     if (item.ann) return Boolean(annMeNav?.enabled && annMeNav.canPublish);
+    if (item.efs) return Boolean(efsMeNav?.enabled && efsMeNav.canUse);
     if (item.att) return Boolean(attMe?.enabled && attMe.canView);
     if (item.ct) return Boolean(ctCfg?.enabled && (ctCfg.manager || ctCfg.viewer)); // t742s2933: plain admin keeps the report (read-only)
     if (item.cq === 'discipline') return Boolean(cqCfg?.manager && cqCfg.flags.discipline);

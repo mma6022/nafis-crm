@@ -18,6 +18,11 @@ import { classifyProviderState, isStrictSignedProviderState, providerContractSta
 import { groupContractNumber, isContractMoneyMapping, ungroupContractNumber } from "../lib/contract-number-format";
 import { emzameAuth, emzameRequest, resetEmzameTokenCache } from "../lib/emzame-client";
 import { emzameTestRateLimit, testEmzameLogin } from "../lib/emzame-login-test";
+import {
+  emzameQueueModeActive, enqueueFinalSend, finalSendState, finalSendStates, listFinalSendQueue, claimFinalSend, finishFinalSend,
+  closeStaleFinalSends, openFinalSendCount, emzameOtpQueueFlagOn, emzameSessionStatus, emzameSessionToken, refreshEmzameSession,
+  requestEmzameOtp, verifyEmzameOtp, emzameMobileLast2, auditEmzameOtp, clearEmzameSession, emzameOtpBackoff, FINAL_SEND_LABEL,
+} from "../lib/emzame-otp";
 import { rejectedDeliveryReusesFile } from "../lib/rejected-contract-resend";
 import { propagateContractTemplateChange, registerContractHandlers } from "../lib/contract-template-updates";
 import { appendApprovedInstallments, canRebuildUnsentInstallments } from "../lib/approved-contract-installments";
@@ -1115,7 +1120,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.exit(0);
   });
 }
-router.get("/contracts/generations/:id", requirePermission("contracts.view"), (req, res) => { const r = assignedGeneration(Number(req.params.id), user(req, res)); if (!r) return res.status(404).json({ error: "Generation not found" }); const customerId = Number(r.customer_id); return res.json({ id: r.id, templateId: r.template_id, templateName: r.template_name, customerId: r.customer_id, customerName: queryRow<any>(`SELECT ${survivorCustomerName("?")} name`, [customerId])?.name ?? null, customerSalespersonName: queryRow<any>(`SELECT ${survivorSalespersonName("?")} name`, [customerId])?.name ?? null, loanPlanId: r.loan_plan_id ?? null, loanApplicationId: r.loan_application_id ?? null, contractNumber: r.contract_number ?? null, status: r.status, supersededAt: r.superseded_at ?? null, providerFileId: r.provider_file_id, providerContractId: r.provider_contract_id, providerStatus: r.provider_status, createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at, manualValues: json(r.manual_values_json, {}), docxUrl: downloadUrl(Number(r.id), "docx"), pdfUrl: r.pdf_path ? downloadUrl(Number(r.id), "pdf") : null }); });
+router.get("/contracts/generations/:id", requirePermission("contracts.view"), (req, res) => { const r = assignedGeneration(Number(req.params.id), user(req, res)); if (!r) return res.status(404).json({ error: "Generation not found" }); const customerId = Number(r.customer_id); return res.json({ id: r.id, templateId: r.template_id, templateName: r.template_name, customerId: r.customer_id, customerName: queryRow<any>(`SELECT ${survivorCustomerName("?")} name`, [customerId])?.name ?? null, customerSalespersonName: queryRow<any>(`SELECT ${survivorSalespersonName("?")} name`, [customerId])?.name ?? null, loanPlanId: r.loan_plan_id ?? null, loanApplicationId: r.loan_application_id ?? null, contractNumber: r.contract_number ?? null, status: r.status, supersededAt: r.superseded_at ?? null, providerFileId: r.provider_file_id, providerContractId: r.provider_contract_id, providerStatus: r.provider_status, createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at, manualValues: json(r.manual_values_json, {}), docxUrl: downloadUrl(Number(r.id), "docx"), pdfUrl: r.pdf_path ? downloadUrl(Number(r.id), "pdf") : null, finalSendQueue: finalSendState(Number(r.id)) }); });
 const rejectedBySigner = (value: unknown): boolean =>
   ["reject", "rejected", "declined", "ردشد", "ردشده"].includes(
     String(value ?? "").toLowerCase().replace(/[\s_\-\u200c]+/g, ""),
@@ -1198,8 +1203,8 @@ router.post("/contracts/generations/:id/prepare-resend", requirePermission("cont
   }
 });
 router.get("/contracts/generations/:id/download/:kind", requirePermission("contracts.view"), async (req, res) => { const r = assignedGeneration(Number(req.params.id), user(req, res)); let p: string | null = null; try { if (r) p = regularPath(req.params.kind === "pdf" ? String(r.pdf_path) : String(r.docx_path), "generations"); } catch { p = null; } if (!r || !p) return res.status(404).json({ error: "Generation not found" }); if (req.params.kind === "pdf" && req.query.preview === "1") { res.type("application/pdf"); res.setHeader("Content-Disposition", "inline"); return res.sendFile(p); } return res.download(p, `contract-${r.id}.${req.params.kind === "pdf" ? "pdf" : "docx"}`); });
-router.get("/contracts/generations/:id", requirePermission("contracts.view"), (req, res) => { const r = assignedGeneration(Number(req.params.id), user(req, res)); if (!r) return res.status(404).json({ error: "Generation not found" }); const customerId = Number(r.customer_id); return res.json({ id: r.id, templateId: r.template_id, templateName: r.template_name, customerId: r.customer_id, customerName: queryRow<any>(`SELECT ${survivorCustomerName("?")} name`, [customerId])?.name ?? null, customerSalespersonName: queryRow<any>(`SELECT ${survivorSalespersonName("?")} name`, [customerId])?.name ?? null, loanPlanId: r.loan_plan_id ?? null, loanApplicationId: r.loan_application_id ?? null, contractNumber: r.contract_number ?? null, status: r.status, supersededAt: r.superseded_at ?? null, providerFileId: r.provider_file_id, providerContractId: r.provider_contract_id, providerStatus: r.provider_status, createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at, manualValues: json(r.manual_values_json, {}), docxUrl: downloadUrl(Number(r.id), "docx"), pdfUrl: r.pdf_path ? downloadUrl(Number(r.id), "pdf") : null }); });
-router.get("/contracts/generations/:id", requirePermission("contracts.view"), (req, res) => { const r = assignedGeneration(Number(req.params.id), user(req, res)); if (!r) return res.status(404).json({ error: "Generation not found" }); const customerId = Number(r.customer_id); return res.json({ id: r.id, templateId: r.template_id, templateName: r.template_name, customerId: r.customer_id, customerName: queryRow<any>(`SELECT ${survivorCustomerName("?")} name`, [customerId])?.name ?? null, customerSalespersonName: queryRow<any>(`SELECT ${survivorSalespersonName("?")} name`, [customerId])?.name ?? null, loanPlanId: r.loan_plan_id ?? null, loanApplicationId: r.loan_application_id ?? null, contractNumber: r.contract_number ?? null, status: r.status, supersededAt: r.superseded_at ?? null, providerFileId: r.provider_file_id, providerContractId: r.provider_contract_id, providerStatus: r.provider_status, createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at, manualValues: json(r.manual_values_json, {}), docxUrl: downloadUrl(Number(r.id), "docx"), pdfUrl: r.pdf_path ? downloadUrl(Number(r.id), "pdf") : null }); });
+router.get("/contracts/generations/:id", requirePermission("contracts.view"), (req, res) => { const r = assignedGeneration(Number(req.params.id), user(req, res)); if (!r) return res.status(404).json({ error: "Generation not found" }); const customerId = Number(r.customer_id); return res.json({ id: r.id, templateId: r.template_id, templateName: r.template_name, customerId: r.customer_id, customerName: queryRow<any>(`SELECT ${survivorCustomerName("?")} name`, [customerId])?.name ?? null, customerSalespersonName: queryRow<any>(`SELECT ${survivorSalespersonName("?")} name`, [customerId])?.name ?? null, loanPlanId: r.loan_plan_id ?? null, loanApplicationId: r.loan_application_id ?? null, contractNumber: r.contract_number ?? null, status: r.status, supersededAt: r.superseded_at ?? null, providerFileId: r.provider_file_id, providerContractId: r.provider_contract_id, providerStatus: r.provider_status, createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at, manualValues: json(r.manual_values_json, {}), docxUrl: downloadUrl(Number(r.id), "docx"), pdfUrl: r.pdf_path ? downloadUrl(Number(r.id), "pdf") : null, finalSendQueue: finalSendState(Number(r.id)) }); });
+router.get("/contracts/generations/:id", requirePermission("contracts.view"), (req, res) => { const r = assignedGeneration(Number(req.params.id), user(req, res)); if (!r) return res.status(404).json({ error: "Generation not found" }); const customerId = Number(r.customer_id); return res.json({ id: r.id, templateId: r.template_id, templateName: r.template_name, customerId: r.customer_id, customerName: queryRow<any>(`SELECT ${survivorCustomerName("?")} name`, [customerId])?.name ?? null, customerSalespersonName: queryRow<any>(`SELECT ${survivorSalespersonName("?")} name`, [customerId])?.name ?? null, loanPlanId: r.loan_plan_id ?? null, loanApplicationId: r.loan_application_id ?? null, contractNumber: r.contract_number ?? null, status: r.status, supersededAt: r.superseded_at ?? null, providerFileId: r.provider_file_id, providerContractId: r.provider_contract_id, providerStatus: r.provider_status, createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at, manualValues: json(r.manual_values_json, {}), docxUrl: downloadUrl(Number(r.id), "docx"), pdfUrl: r.pdf_path ? downloadUrl(Number(r.id), "pdf") : null, finalSendQueue: finalSendState(Number(r.id)) }); });
 router.delete("/contracts/generations/:id", requirePermission("contracts.manage"), (req, res) => {
   const id = Number(req.params.id); const auth = user(req, res); const row = assignedGeneration(id, auth);
   if (!row) return res.status(404).json({ error: "Generation not found" });
@@ -1216,7 +1221,9 @@ router.get("/contracts/generations", requirePermission("contracts.view"), (req, 
     FROM contract_generations g JOIN contract_templates t ON t.id=g.template_id
     WHERE g.deleted_at IS NULL ${auth.customerScope === "assigned" ? `AND ${survivorSalespersonId("g.customer_id")}=?` : ""}
     ORDER BY g.created_at DESC`, auth.customerScope === "assigned" ? [auth.salespersonId] : []);
+  const queued = finalSendStates(rows.map((row) => Number(row.id))); // t1228 «در انتظار ارسال نهایی»
   return res.json(rows.map((row) => ({
+    finalSendQueue: queued.get(Number(row.id)) ?? null,
     id: row.id, templateId: row.template_id, templateName: row.template_name, customerId: row.customer_id,
     customerName: row.customer_name ?? null, customerSalespersonName: row.customer_salesperson_name ?? null,
      loanPlanId: row.loan_plan_id ?? null, loanApplicationId: row.loan_application_id ?? null, contractNumber: row.contract_number ?? null,
@@ -1487,6 +1494,13 @@ const sendGenerationHandler = async (req: Request, res: Response): Promise<void>
     res.json({ id, status: row.status, providerContractId: row.provider_contract_id, providerFileId: row.provider_file_id }); return;
   }
   if (!row.pdf_path) { res.status(409).json({ error: "PDF is not available" }); return; }
+  // t1228: with flag.emzame_otp_queue_v1 ON (or while Emzami asks for the SMS code and no session is open) the expert's
+  // send only queues the contract; a sales manager / system admin does the final send with the code.
+  const finalSend = res.locals.emzameFinalSend === true;
+  if (!finalSend) {
+    const mode = emzameQueueModeActive();
+    if (mode.active && mode.reason) { queueForFinalSend(req, res, id, auth, mode.reason); return; }
+  }
   const claimId = crypto.randomUUID(); const claimExpires = new Date(Date.now() + 10 * 60_000).toISOString();
   const claimed = crmDb.prepare("UPDATE contract_generations SET status='sending',send_claim_id=?,send_claim_expires_at=?,error_message=NULL,updated_at=? WHERE id=? AND (status IN ('generated','failed') OR (status='sending' AND send_claim_expires_at < ?))").run(claimId, claimExpires, now(), id, now());
   if (Number(claimed.changes) !== 1) { res.status(409).json({ error: "Generation is already being sent" }); return; }
@@ -1586,6 +1600,13 @@ const sendGenerationHandler = async (req: Request, res: Response): Promise<void>
     const storedError = authFailure && code === "provider_auth_failed" && (authDetail?.providerPersianMessage || authDetail?.providerCode)
       ? (code + ": " + [authDetail?.providerCode, authDetail?.providerPersianMessage].filter((v, i, a) => v && a.indexOf(v) === i).join(" | ")).slice(0, 500)
       : code;
+    // t1228: Emzami asked for the SMS code → the contract waits in «ارسال نهایی قراردادها» instead of failing.
+    if (code === "provider_auth_failed" && (authDetail as { otpRequired?: boolean } | null)?.otpRequired === true && !finalSend) {
+      crmDb.prepare("UPDATE contract_generations SET status=?,send_claim_id=NULL,send_claim_expires_at=NULL,updated_at=? WHERE id=? AND send_claim_id=?")
+        .run(String(row.status) === "failed" ? "failed" : "generated", now(), id, claimId);
+      queueForFinalSend(req, res, id, auth, "otp_required");
+      return;
+    }
     req.log.error({ err: e, generationId: id, stage: deliveryStage, providerHttpStatus, providerResponseKeys, providerMessage, providerCode: authDetail?.providerCode, providerPersianMessage: authDetail?.providerPersianMessage, code }, "contract delivery failed");
     crmDb.prepare("UPDATE contract_generations SET status='failed',error_message=?,send_claim_id=NULL,send_claim_expires_at=NULL,updated_at=? WHERE id=? AND send_claim_id=?").run(storedError, now(), id, claimId);
     const status = code === "certificate_inactive" || code === "collaborator_required" || code === "collaborator_invalid"
@@ -1596,9 +1617,15 @@ const sendGenerationHandler = async (req: Request, res: Response): Promise<void>
           ? 503
           : 502;
     if (code === "provider_login_mobile_missing") { res.status(503).json({ error: code, message: EMZAME_LOGIN_MOBILE_MISSING_MESSAGE }); return; }
-    res.status(status).json({ error: code, ...(providerMessage ? { message: providerMessage } : {}) });
+    res.status(status).json({ error: code, ...(providerMessage ? { message: providerMessage } : {}), ...((authDetail as { otpRequired?: boolean } | null)?.otpRequired ? { otpRequired: true } : {}) });
   }
 };
+const FINAL_SEND_QUEUED_MESSAGE = "قرارداد در صف «ارسال نهایی» قرار گرفت. مدیر فروش یا مدیر سیستم آن را با کد پیامکی امضامی ارسال می‌کند.";
+function queueForFinalSend(req: Request, res: Response, id: number, auth: AuthUser, reason: "flag" | "otp_required") {
+  const state = enqueueFinalSend(id, Number(auth.id), reason);
+  req.log?.info?.({ generationId: id, userId: auth.id, reason, queueId: state?.queueId }, "contract queued for final send");
+  res.status(202).json({ id, status: "queued_final_send", queued: true, statusLabel: FINAL_SEND_LABEL, finalSendQueue: state, message: FINAL_SEND_QUEUED_MESSAGE });
+}
 router.post("/contracts/generations/:id/send", requirePermission("contracts.send"), sendGenerationHandler);
 
 registerContractHandlers({ generate: generateContractHandler, send: sendGenerationHandler });
@@ -1667,6 +1694,7 @@ router.put("/contracts/emzame-login-settings", requirePermission("contracts.view
   const result = saveEmzameLoginSettings(body, Number(u.id));
   if (!result.ok) { res.status(result.error === "settings_key_missing" ? 503 : 400).json({ error: result.error, message: result.message }); return; }
   resetEmzameTokenCache();
+  clearEmzameSession(); // t1228: a session opened with the old login values is dropped
   res.setHeader("cache-control", "no-store");
   res.json(emzameLoginSettingsStatus());
 });
@@ -1686,4 +1714,114 @@ router.post("/contracts/emzame-login-settings/test", requirePermission("contract
   req.log.info({ adminId: u.id, ok: result.ok, code: result.code, providerStatus: result.providerStatus,
     providerCode: result.providerCode, providerPersianMessage: result.persianMessage, otpRequired: result.otpRequired }, "emzame connection test");
   res.json(result);
+});
+
+// ---------------- t1228 «ارسال نهایی قراردادها» + SMS code (OTP) ----------------
+const FINAL_SEND_ROLES = ["admin", "sales_manager"];
+function finalSendUser(res: Response): AuthUser | null {
+  const u = res.locals.authUser as AuthUser | undefined;
+  if (!u || !FINAL_SEND_ROLES.includes(String(u.role))) { res.status(403).json({ error: "forbidden", message: "این بخش فقط برای مدیر فروش و مدیر سیستم است." }); return null; }
+  return u;
+}
+function otpReply(res: Response, result: { ok: boolean; status?: number; retryAfterSec?: number } & Record<string, unknown>) {
+  res.setHeader("cache-control", "no-store");
+  if (!result.ok && result.retryAfterSec) res.setHeader("retry-after", String(result.retryAfterSec));
+  const { status, ...body } = result;
+  res.status(result.ok ? 200 : Number(status) || 400).json(body);
+}
+router.get("/contracts/final-send/me", requirePermission("contracts.view"), (_req, res) => {
+  const u = res.locals.authUser as AuthUser | undefined;
+  const canUse = Boolean(u && FINAL_SEND_ROLES.includes(String(u.role)));
+  const count = canUse ? openFinalSendCount() : 0;
+  res.setHeader("cache-control", "no-store");
+  res.json({ canUse, enabled: canUse && (emzameOtpQueueFlagOn() || count > 0 || Boolean(emzameOtpBackoff())), count });
+});
+router.get("/contracts/final-send/queue", requirePermission("contracts.view"), (_req, res) => {
+  if (!finalSendUser(res)) return;
+  closeStaleFinalSends();
+  res.setHeader("cache-control", "no-store");
+  res.json({ items: listFinalSendQueue(), session: emzameSessionStatus(), mobileLast2: emzameMobileLast2(), flagOn: emzameOtpQueueFlagOn() });
+});
+router.post("/contracts/final-send/otp/request", requirePermission("contracts.view"), async (req, res) => {
+  const u = finalSendUser(res); if (!u) return;
+  const result = await requestEmzameOtp(Number(u.id), "final_send");
+  req.log.info({ userId: u.id, ok: result.ok, error: result.ok ? undefined : result.error }, "emzame otp requested (final send)");
+  otpReply(res, result);
+});
+router.post("/contracts/final-send/otp/verify", requirePermission("contracts.view"), async (req, res) => {
+  const u = finalSendUser(res); if (!u) return;
+  const result = await verifyEmzameOtp(Number(u.id), (req.body as { code?: unknown } | undefined)?.code, "final_send");
+  req.log.info({ userId: u.id, ok: result.ok, error: result.ok ? undefined : result.error }, "emzame otp entered (final send)");
+  otpReply(res, result);
+});
+async function invokeFinalSend(generationId: number, actor: AuthUser, log: Request["log"]) {
+  const result: { status: number; body: any } = { status: 200, body: undefined };
+  const fakeRes: any = {
+    locals: { authUser: { ...actor, role: "admin", customerScope: "all" } as AuthUser, emzameFinalSend: true },
+    status(code: number) { result.status = code; return this; },
+    json(body: unknown) { result.body = body; return this; },
+    send(body: unknown) { result.body = body; return this; },
+    setHeader() { return this; },
+    end() { return this; },
+  };
+  await sendGenerationHandler({ params: { id: String(generationId) }, body: {}, query: {}, headers: {}, log } as any, fakeRes as Response);
+  return result;
+}
+const FINAL_SEND_ERROR_FA: Record<string, string> = {
+  certificate_inactive: "گواهی امضای مشتری در امضامی فعال نیست.",
+  collaborator_invalid: "کد ملی یا موبایل مشتری معتبر نیست.",
+  collaborator_required: "نام مشتری ثبت نشده است.",
+  provider_auth_failed: "ورود به امضامی ناموفق بود.",
+  provider_timeout: "پاسخی از امضامی دریافت نشد.",
+  provider_unavailable: "ارتباط با امضامی برقرار نشد.",
+  primary_generation_not_current: "این نسخهٔ قرارداد دیگر نسخهٔ جاری پرونده نیست.",
+  generation_superseded: "این قرارداد با نسخهٔ جدیدتری جایگزین شده است.",
+};
+router.post("/contracts/final-send/send", requirePermission("contracts.view"), async (req, res) => {
+  const u = finalSendUser(res); if (!u) return;
+  res.setHeader("cache-control", "no-store");
+  const raw = (req.body as { queueIds?: unknown } | undefined)?.queueIds;
+  const ids = Array.isArray(raw) ? [...new Set(raw.map(Number).filter((n) => Number.isInteger(n) && n > 0))] : [];
+  if (!ids.length || ids.length > 20) { res.status(400).json({ error: "invalid_selection", message: "بین ۱ تا ۲۰ قرارداد انتخاب کنید." }); return; }
+  const usable = async () => Boolean(emzameSessionToken() ?? await refreshEmzameSession());
+  if (!(await usable())) { res.status(409).json({ error: "otp_required", message: "برای ارسال نهایی، کد پیامکی امضامی لازم است.", mobileLast2: emzameMobileLast2() }); return; }
+  const results: Array<{ queueId: number; generationId?: number; ok: boolean; code?: string; message?: string | null }> = [];
+  for (const queueId of ids) {
+    if (!(await usable())) { results.push({ queueId, ok: false, code: "otp_required", message: "اعتبار ورود امضامی تمام شد؛ کد پیامکی جدید بگیرید." }); continue; }
+    const claimed = claimFinalSend(queueId, Number(u.id));
+    if (!claimed) { results.push({ queueId, ok: false, code: "not_queued", message: "این قرارداد دیگر در صف نیست." }); continue; }
+    const generationId = Number(claimed.generation_id);
+    let outcome: { status: number; body: any };
+    try { outcome = await invokeFinalSend(generationId, u, req.log); }
+    catch { outcome = { status: 500, body: { error: "provider_delivery_failed" } }; }
+    const sent = outcome.status === 200 && ["sent", "signed"].includes(String(outcome.body?.status));
+    if (sent) {
+      finishFinalSend(queueId, Number(u.id), { sent: true, providerContractId: outcome.body?.providerContractId ?? null });
+      auditEmzameOtp(Number(u.id), "final_send", "sent", null, "generation " + generationId);
+      results.push({ queueId, generationId, ok: true, message: "ارسال شد" });
+    } else {
+      const code = String(outcome.body?.error ?? "provider_delivery_failed");
+      const message = typeof outcome.body?.message === "string" && outcome.body.message ? outcome.body.message : (FINAL_SEND_ERROR_FA[code] ?? "ارسال انجام نشد.");
+      finishFinalSend(queueId, Number(u.id), { sent: false, code, message });
+      auditEmzameOtp(Number(u.id), "final_send", "failed", code, "generation " + generationId);
+      results.push({ queueId, generationId, ok: false, code, message });
+    }
+  }
+  req.log.info({ userId: u.id, total: ids.length, sent: results.filter((r) => r.ok).length }, "emzame final send");
+  res.json({ results, session: emzameSessionStatus() });
+});
+// t1228 «تست اتصال» → code step: proves the SMS-code login end to end without sending any contract (admin only).
+router.post("/contracts/emzame-login-settings/test/otp/request", requirePermission("contracts.view"), async (req, res) => {
+  if (!emzameSettingsAdmin(res)) return;
+  const u = res.locals.authUser as AuthUser;
+  const result = await requestEmzameOtp(Number(u.id), "test");
+  req.log.info({ adminId: u.id, ok: result.ok, error: result.ok ? undefined : result.error }, "emzame otp requested (connection test)");
+  otpReply(res, result);
+});
+router.post("/contracts/emzame-login-settings/test/otp/verify", requirePermission("contracts.view"), async (req, res) => {
+  if (!emzameSettingsAdmin(res)) return;
+  const u = res.locals.authUser as AuthUser;
+  const result = await verifyEmzameOtp(Number(u.id), (req.body as { code?: unknown } | undefined)?.code, "test");
+  req.log.info({ adminId: u.id, ok: result.ok, error: result.ok ? undefined : result.error }, "emzame otp entered (connection test)");
+  otpReply(res, result.ok ? { ...result, message: "ورود با کد پیامکی موفق بود؛ اتصال به امضامی برقرار است" } : result);
 });
