@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Eye, EyeOff, Loader2 } from 'lucide-react';
+import { useRef } from 'react';
+import { AlertTriangle, Eye, EyeOff, Loader2 } from 'lucide-react';
 
 type FieldStatus = { saved: boolean; source: 'settings' | 'env' | null; last2?: string | null };
 type Status = { canSave: boolean; nationalCode: FieldStatus; password: FieldStatus; mobile: FieldStatus };
@@ -31,6 +32,13 @@ export function EmzameLoginMobileSetting() {
   const [showPassword, setShowPassword] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
+  const resultRef = useRef<HTMLDivElement | null>(null);
+  // t1220 r4: keep the result (and the OTP hint) visible above the mobile bottom menu.
+  useEffect(() => {
+    if (!testResult) return;
+    const id = window.setTimeout(() => resultRef.current?.scrollIntoView({ block: 'nearest' }), 50);
+    return () => window.clearTimeout(id);
+  }, [testResult]);
 
   useEffect(() => {
     let alive = true;
@@ -56,6 +64,24 @@ export function EmzameLoginMobileSetting() {
     } catch { setTestResult({ ok: false, text: 'اتصال ناموفق: ارتباط با سرور برقرار نشد.' }); }
     finally { setTesting(false); }
   };
+
+  // t1220 r4: on mobile, bottom padding of the scroll area = bottom menu height + 24px + safe-area inset.
+  useEffect(() => {
+    const main = resultRef.current?.closest('main') as HTMLElement | null ?? document.querySelector('main.app-main') as HTMLElement | null;
+    if (!main) return;
+    const mq = window.matchMedia('(max-width: 720px)');
+    const prev = main.style.paddingBottom;
+    const apply = () => {
+      if (!mq.matches) { main.style.paddingBottom = prev; return; }
+      const nav = document.querySelector('nav.ss-tb, nav.bottom-nav, .bottom-nav-v2') as HTMLElement | null;
+      const navH = nav && getComputedStyle(nav).position === 'fixed' ? Math.round(nav.getBoundingClientRect().height) : 72;
+      main.style.setProperty('--emzame-bottom-menu', `${navH}px`);
+      main.style.paddingBottom = `calc(${navH}px + 24px + env(safe-area-inset-bottom, 0px))`;
+    };
+    apply();
+    window.addEventListener('resize', apply);
+    return () => { window.removeEventListener('resize', apply); main.style.paddingBottom = prev; };
+  }, [status]);
 
   const dirty = FIELDS.some(({ key }) => values[key].trim() !== '');
 
@@ -93,7 +119,12 @@ export function EmzameLoginMobileSetting() {
         .emzame-login-eye{position:absolute;left:0;top:50%;transform:translateY(-50%);width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:transparent;color:#475569;cursor:pointer}
         .emzame-login-eye:focus-visible{outline:2px solid #6366f1;outline-offset:-2px}
         .emzame-login-actions .btn{min-height:44px;min-width:96px}
-        .emzame-login-actions .btn:disabled{opacity:.6;cursor:not-allowed}
+        .emzame-login-setting .emzame-login-actions .btn.btn-primary:not(:disabled){background:var(--nf-brand-600,#29369B);color:#fff;opacity:1;box-shadow:0 4px 12px rgba(41,54,155,.25)}
+        .emzame-login-setting .emzame-login-actions .btn.btn-primary:not(:disabled):hover{background:var(--nafiss-dark,#152b6e)}
+        .emzame-login-setting .emzame-login-actions .btn.btn-primary:disabled{background:#e2e8f0;color:#94a3b8;opacity:1;box-shadow:none;border:1px solid #e2e8f0}
+        .emzame-login-field input#emzame-login-mobile::placeholder{direction:rtl !important;text-align:right !important}
+        @media (max-width:720px){.emzame-login-setting{scroll-margin-bottom:calc(var(--emzame-bottom-menu,72px) + 24px + env(safe-area-inset-bottom,0px))}}
+        .emzame-login-test-result{scroll-margin-bottom:calc(var(--emzame-bottom-menu,72px) + 24px + env(safe-area-inset-bottom,0px))}
         .emzame-login-success{margin:8px 0 0;font-size:13px;color:#15803d}
         .emzame-login-test{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 16px;border-radius:8px;border:1px solid #94a3b8;background:transparent;color:inherit;font:inherit;cursor:pointer}
         .emzame-login-test:disabled{opacity:.7;cursor:progress}
@@ -111,7 +142,16 @@ export function EmzameLoginMobileSetting() {
         html[data-theme="dark"] .emzame-login-test-result .otp-hint,.dark .emzame-login-test-result .otp-hint{color:#fbbf24}
         html[data-theme="dark"] .emzame-login-test-note,.dark .emzame-login-test-note{color:#94a3b8}
         .emzame-login-success:empty{margin:0}
-        html[data-theme="dark"] .emzame-login-actions .btn:disabled,.dark .emzame-login-actions .btn:disabled{border:1px solid #64748b;opacity:1;color:#cbd5e1}
+        html[data-theme="dark"] .emzame-login-setting .emzame-login-actions .btn.btn-primary:disabled,.dark .emzame-login-setting .emzame-login-actions .btn.btn-primary:disabled{border:1px solid #64748b;background:#1e293b;color:#94a3b8;opacity:1}
+        html[data-theme="dark"] .emzame-login-setting .emzame-login-actions .btn.btn-primary:not(:disabled),.dark .emzame-login-setting .emzame-login-actions .btn.btn-primary:not(:disabled){background:#3b4bb8;color:#fff}
+        .emzame-login-setting .emzame-login-actions button.emzame-login-test{min-height:44px;height:44px;border:1px solid #64748b !important;background:#fff !important;color:#1e293b !important;border-radius:8px}
+        html[data-theme="dark"] .emzame-login-setting .emzame-login-actions button.emzame-login-test,.dark .emzame-login-setting .emzame-login-actions button.emzame-login-test{border:1px solid #94a3b8 !important;background:#1e293b !important;color:#e2e8f0 !important}
+        .emzame-login-alert{display:flex;gap:10px;align-items:flex-start;margin-top:10px;padding:10px 12px;border-radius:10px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;font-size:13px}
+        .emzame-login-alert svg{flex:none;margin-top:1px;color:#dc2626}
+        .emzame-login-alert .fail{font-weight:600;color:inherit}
+        .emzame-login-alert .otp-hint,html[data-theme="dark"] .emzame-login-alert .otp-hint,.dark .emzame-login-alert .otp-hint{display:block;margin-top:4px;color:inherit !important}
+        html[data-theme="dark"] .emzame-login-alert,.dark .emzame-login-alert{background:#2a1518;border-color:#7f1d1d;color:#fecaca}
+        html[data-theme="dark"] .emzame-login-alert svg,.dark .emzame-login-alert svg{color:#f87171}
         html[data-theme="dark"] .emzame-login-eye,.dark .emzame-login-eye{color:#cbd5e1}
         html[data-theme="dark"] .emzame-login-success,.dark .emzame-login-success{color:#4ade80}
         .emzame-login-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
@@ -160,9 +200,17 @@ export function EmzameLoginMobileSetting() {
         {status && !status.canSave && <span role="alert" style={{ fontSize: 13, color: '#b91c1c' }}>کلید رمزنگاری تنظیمات روی سرور در دسترس نیست.</span>}
       </div>
       <p role="status" aria-live="polite" className="emzame-login-success" data-testid="emzame-login-success">{message ?? ''}</p>
-      <div role="status" aria-live="polite" className="emzame-login-test-result" data-testid="emzame-login-test-result">
-        {testResult && <span className={testResult.ok ? 'ok' : 'fail'}>{testResult.text}</span>}
-        {testResult?.hint && <span className="otp-hint" data-testid="emzame-login-test-otp-hint">{testResult.hint}</span>}
+      <div ref={resultRef} role="status" aria-live="polite" className="emzame-login-test-result" data-testid="emzame-login-test-result">
+        {testResult?.ok && <span className="ok">{testResult.text}</span>}
+        {testResult && !testResult.ok && (
+          <div role="alert" className="emzame-login-alert" data-testid="emzame-login-test-alert">
+            <AlertTriangle size={18} aria-hidden="true" />
+            <div>
+              <span className="fail">{testResult.text}</span>
+              {testResult.hint && <span className="otp-hint" data-testid="emzame-login-test-otp-hint">{testResult.hint}</span>}
+            </div>
+          </div>
+        )}
       </div>
       {error && <p role="alert" style={{ margin: '8px 0 0', fontSize: 13, color: '#b91c1c' }}>{error}</p>}
     </section>
