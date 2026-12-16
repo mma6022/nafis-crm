@@ -108,7 +108,7 @@ function OtpBoxes({ value, onChange, disabled, invalid }: { value: string; onCha
     {chars.map((char, index) => <input
       key={index}
       ref={el => { refs.current[index] = el; }}
-      className={char && !invalid ? 'nfp-f' : ''}
+      className={(char && !invalid ? 'nfp-f ' : '') + 'mon-mask'} data-mon-mask=""
       type="text"
       inputMode="numeric"
       pattern="[0-9]*"

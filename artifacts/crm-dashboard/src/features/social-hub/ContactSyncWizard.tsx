@@ -27,7 +27,7 @@ const toLat = (s: string) => s.replace(/[۰-۹]/g, (d) => String(FA.indexOf(d)))
 const digitsOf = (s: string) => toLat(s).replace(/\D/g, '');
 
 function FaDigitsInput({ value, onChange, max, kind, testId, placeholder }: { value: string; onChange: (v: string) => void; max: number; kind: 'tel' | 'numeric' | 'password'; testId: string; placeholder?: string }) {
-  return <input type={kind === 'password' ? 'password' : 'text'} inputMode={kind === 'tel' ? 'tel' : 'numeric'} dir="ltr" style={{ textAlign: 'left' }} autoComplete={kind === 'password' ? 'current-password' : 'one-time-code'}
+  return <input className="mon-mask" data-mon-mask="" type={kind === 'password' ? 'password' : 'text'} inputMode={kind === 'tel' ? 'tel' : 'numeric'} dir="ltr" style={{ textAlign: 'left' }} autoComplete={kind === 'password' ? 'current-password' : 'one-time-code'}
     maxLength={max} placeholder={placeholder} value={toFa(value)} onChange={(e) => onChange(digitsOf(e.target.value).slice(0, max))} data-testid={testId} />;
 }
 

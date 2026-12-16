@@ -95,6 +95,7 @@ import { ensureAttendanceSchema, startAttendanceJobs } from "../lib/attendance";
 import baleBotRouter from "./bale-bot";
 import documentCatalogRouter from "./document-catalog";
 import planNewsRouter from "./plan-news";
+import userMonitoringRouter from "./user-monitoring"; // t1227 «مانیتورینگ کاربران» (flag.user_monitoring_v1, OFF → 404)
 import baleWorkspaceRouter from "./bale-workspace";
 import consultTagsRouter from "./consult-tags";
 import voipTaskHoldRouter from "./voip-task-hold";
@@ -217,6 +218,7 @@ router.use(myPerformanceV12Router); // عملکرد من v1.2 (flag.my_performan
 router.use(planNewsRouter); // t1113 «خبر فوری طرح‌ها» + «اعلام عمومی» (flag.crm_plan_news_popup_v1 / flag.crm_announcements_v1, OFF → empty / 404)
 router.use(documentCatalogRouter); // t1050 «تعریف مدارک» (flag.bale_doc_tagging_v1, OFF → 404)
 router.use(attendanceRouter); // attendance v1 (flag.attendance_v1, absent = OFF → /me enabled:false, other routes 404)
+router.use(userMonitoringRouter); // t1227 «مانیتورینگ کاربران» (flag.user_monitoring_v1, absent = OFF → /me enabled:false, other routes 404/403)
 router.use(baleBotRouter); // Bale bot inbox v1.0 (flag.bale_bot, OFF → falls through, no network)
 router.use(consultTagsRouter); // t1006 «برچسب‌های مشاوره» (flag.consult_tags_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴؛ بدون جدول، بدون ارسال)
 router.use(baleWorkspaceRouter); // «فضای کار بله» v1.0 (flag.bale_workspace_v1, OFF → falls through, no schema, no sends)

@@ -1690,7 +1690,7 @@ function Step2ProfileAndCredit({ customer, onNext, onPrev, onCustomerUpdate, can
             <div className="field">
               <label htmlFor="wz-credit-otp">کد تأیید، ارسال به موبایل مشتری</label>
               {customer.phone ? <span className="lwz-otp-ph" data-testid="credit-otp-phone"><CallNumber phone={customer.phone} customerId={customer.id} via="drafts" size="md" testId="wz-otp-ph" /></span> : null}
-              <input id="wz-credit-otp" dir="ltr" inputMode="numeric" autoComplete="one-time-code" value={creditOtp}
+              <input id="wz-credit-otp" className="mon-mask" data-mon-mask="" dir="ltr" inputMode="numeric" autoComplete="one-time-code" value={creditOtp}
                 onChange={(event) => { setCreditOtp(normalizeDigits(event.target.value).replace(/\D/g, '').slice(0, 8)); setCreditOtpError(''); }}
                 minLength={4} maxLength={8} aria-invalid={Boolean(creditOtpError)} aria-describedby={creditOtpError ? 'err-credit-otp' : undefined} data-testid="input-credit-otp" />
               {creditOtpError && <small className="lwz-err" role="alert" id="err-credit-otp" data-testid="error-credit-otp">{creditOtpError}</small>}

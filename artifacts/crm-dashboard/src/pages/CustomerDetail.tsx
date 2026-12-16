@@ -734,7 +734,7 @@ function CustomerDetailFull() {
       }}>
         <div className="csx-note"><ShieldCheck size={18} /><p>رمز یک‌بارمصرف برای موبایل مشتری ارسال شد.</p></div>
         <label className="lbl" htmlFor="credit-otp">رمز یک‌بارمصرف</label>
-        <input id="credit-otp" className="csx-inp ltr" dir="ltr" inputMode="numeric" value={otp} onChange={(event) => { setOtp(normalizeDigits(event.target.value).replace(/\D/g, '').slice(0, 8)); setOtpError(''); }} maxLength={8} aria-invalid={Boolean(otpError)} aria-describedby={otpError ? 'credit-otp-err' : undefined} data-testid="input-credit-otp" />
+        <input id="credit-otp" className="csx-inp ltr mon-mask" data-mon-mask="" dir="ltr" inputMode="numeric" value={otp} onChange={(event) => { setOtp(normalizeDigits(event.target.value).replace(/\D/g, '').slice(0, 8)); setOtpError(''); }} maxLength={8} aria-invalid={Boolean(otpError)} aria-describedby={otpError ? 'credit-otp-err' : undefined} data-testid="input-credit-otp" />
         {otpError && <p className="err" id="credit-otp-err" role="alert" data-testid="error-credit-otp">{otpError}</p>}
         <div className="csx-two">
           <button className="csx-primary" type="submit" disabled={validateCredit.isPending}>{validateCredit.isPending ? 'در حال بررسی…' : 'تأیید و دریافت گزارش'}</button>

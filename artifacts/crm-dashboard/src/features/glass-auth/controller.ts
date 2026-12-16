@@ -124,7 +124,7 @@ export function mountGlassAuth(root: HTMLElement): () => void {
   otp.replaceChildren();
   for (let i = 0; i < OTP_LEN; i++) {
     const b = document.createElement('input') as HTMLInputElement & { _p?: string };
-    b.className = 'ob num'; b.type = 'text'; b.inputMode = 'numeric'; b.autocomplete = i === 0 ? 'one-time-code' : 'off';
+    b.className = 'ob num mon-mask'; b.setAttribute('data-mon-mask', ''); b.type = 'text'; b.inputMode = 'numeric'; b.autocomplete = i === 0 ? 'one-time-code' : 'off';
     b.setAttribute('aria-label', `رقم ${fa(i + 1)} از ${fa(OTP_LEN)}`); b.dataset.i = String(i);
     if (i === 0) b.dataset.testid = 'glass-otp';
     otp.appendChild(b); boxes.push(b);
