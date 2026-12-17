@@ -22,9 +22,15 @@
  * Nothing is ever sent automatically: inbound messages get no auto reply; a broadcast needs an explicit confirm.
  */
 import { ltrNumber } from "./ltr-number";
-import { crmDb, execute, executeChanges, queryRow, queryRows } from "./crm-db";
+import { crmDb, execute, executeChanges, queryRow, queryRows, runImmediateTransaction } from "./crm-db";
 import { baleBotAad, openBotToken, sealBotToken, type BotKeyEnv } from "./bale-bot-crypto";
-import { baleCall, bbLog, bbUser, bbView, botById, botToken as baleBotToken, matchPhone, sharedSendBot, type BbUser } from "./bale-bot";
+import { baleCall, bbLog, bbUser, bbView, botById, botToken as baleBotToken, matchPhone, sharedSendBot, type BbUser, storeUpdate, copyInboundFile, outboundReplyMarkup } from "./bale-bot";
+import { FLOW_API_BASE, flowFlagOn } from "./customer-bot-platform";
+
+/** t1247: wake the Bale outbox (it drains the customer-flow queue and delivers every platform's rows) right after a Telegram
+ *  update went through the shared pipeline, instead of waiting for its 10 s tick. Set by routes/bale-bot.ts. */
+let flowKick: (() => void) | null = null;
+export const setSbFlowKick = (k: (() => void) | null) => { flowKick = k; };
 
 export const SB_FLAG = "flag.social_bots_v1";
 export const SC_FLAG = "flag.social_channels_v1";
@@ -271,9 +277,19 @@ export async function sbPollOnce(p: Platform): Promise<number> {
   let n = 0;
   if (p === "telegram") {
     const off = Number(st?.offset_text ?? 0) || 0;
-    const r = await tgCall<any[]>(token, "getUpdates", { offset: off || undefined, limit: 100, timeout: 0, allowed_updates: ["message"] }, 25_000);
+    // t1247 (flag.telegram_bot_flow_v1): ON → Telegram is one more adapter of the shared customer-bot pipeline (storeUpdate in bale-bot.ts):
+    // same storage, same first-ask / menu / identity / credit / filing flow as Bale. OFF → t1154 inbox-only path, unchanged.
+    const flow = flowFlagOn("telegram");
+    const r = await tgCall<any[]>(token, "getUpdates", { offset: off || undefined, limit: 100, timeout: 0, allowed_updates: flow ? ["message", "edited_message"] : ["message"] }, 25_000);
     if (!r.ok) { if (r.code === "token_rejected") executeChanges("UPDATE bale_bots SET last_error=? WHERE id=?", ["token_rejected", b.id]); return 0; }
     let max = off - 1;
+    if (flow) {
+      let files: number[] = [];
+      const ups = (r.result ?? []).filter((u: any) => Number.isSafeInteger(u?.update_id));
+      if (ups.length) runImmediateTransaction(() => { for (const u of ups) { max = Math.max(max, u.update_id); files = files.concat(storeUpdate(b, u)); n++; } });
+      for (const id of files) { try { await copyInboundFile(b, token, id, FLOW_API_BASE.telegram); } catch { /* file stays pending; text flow unaffected */ } }
+      if (ups.length) flowKick?.();
+    } else
     for (const u of r.result ?? []) { if (Number.isSafeInteger(u?.update_id)) max = Math.max(max, u.update_id); const x = tgToInbound(u); if (x && sbStoreInbound(b, x) != null) n++; }
     if (max >= off) execute("INSERT INTO sb_bot_state(bot_id,platform,offset_text,updated_at) VALUES(?,?,?,?) ON CONFLICT(bot_id) DO UPDATE SET offset_text=excluded.offset_text, updated_at=excluded.updated_at", [b.id, p, String(max + 1), now()]);
   } else if (p === "rubika") {
@@ -299,7 +315,14 @@ export async function sbAttemptPlatformSend(m: any, bot: BotRow): Promise<void> 
   const token = openPlatformToken(bot); if (!token) return settle("failed", "no_token");
   const p = platformOfOwner(bot.user_id);
   executeChanges("UPDATE bale_bot_messages SET tries=tries+1 WHERE id=?", [m.id]);
-  const r = p === "telegram" ? await tgCall<any>(token, "sendMessage", { chat_id: m.chat_id, text: m.text })
+  // t1247: with the Telegram flow ON, the row's keyboard goes out exactly as on Bale (one outboundReplyMarkup for every adapter).
+  const tgBody: Record<string, unknown> = { chat_id: m.chat_id, text: m.text };
+  if (p === "telegram" && flowFlagOn("telegram")) {
+    const mk = outboundReplyMarkup(m.keyboard);
+    if (mk) tgBody.reply_markup = mk;
+    if (m.reply_to) { const rid = queryRow<{ bale_message_id: number | null }>("SELECT bale_message_id FROM bale_bot_messages WHERE id=?", [m.reply_to])?.bale_message_id; if (rid) tgBody.reply_to_message_id = rid; }
+  }
+  const r = p === "telegram" ? await tgCall<any>(token, "sendMessage", tgBody)
     : p === "rubika" ? await rbCall<any>(token, "sendMessage", { chat_id: m.chat_id, text: m.text }) : { ok: false as const, code: "unsupported", retryAfter: null };
   if (r.ok) { const id = Number(p === "telegram" ? r.result?.message_id : r.result?.message_id); return settle("sent", null, Number.isSafeInteger(id) ? id : null); }
   if ((r.code === "rate_limited" || (r as any).network) && Number(m.tries ?? 0) < 5) {

@@ -32,7 +32,7 @@ import { ensureBbMarksSchema, bbAllKeyRows, bbBotLabel, bbGroupRows, bbMark, bbM
 import { listOtherDocs, OTHER_DOC_KEY } from "../lib/other-docs";
 
 export const baleBotWorker = new BaleBotWorker();
-import { isPlatformOwner, platformOfOwner, sbBotLabel, sbOn, sbChatWritable, sbPlatformsView, sbAttemptPlatformSend, platformInfo } from "../lib/social-bots";
+import { isPlatformOwner, platformOfOwner, sbBotLabel, sbOn, sbChatWritable, sbPlatformsView, sbAttemptPlatformSend, platformInfo, setSbFlowKick } from "../lib/social-bots";
 import { setPlatformSendHook } from "../lib/bale-bot";
 setPlatformSendHook(sbAttemptPlatformSend);
 const ERR_FA: Record<string, string> = {
@@ -368,6 +368,7 @@ export function createBaleBotRouter(): IRouter {
   const U = (res: Response) => res.locals.bbUser as BbUser;
   const kick = () => { setImmediate(() => { void baleBotWorker.flushOutbox(); }); };
   setShSendKick(kick);
+  setSbFlowKick(kick); // t1247: a Telegram update in the shared customer flow is answered on the next event-loop turn
 
   r.get("/bale-bot/me", (_req, res) => {
     const u = U(res);

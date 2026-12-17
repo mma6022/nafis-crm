@@ -14,6 +14,7 @@
 import { bvaCanAccessSalesperson } from "./bale-view-as";
 import { execute, executeChanges, queryRow, queryRows, crmDb } from "./crm-db";
 import { insertCustomerRecord, lastCustomerCreateOutcome } from "./customer-create";
+import { isCompanyCustomerBot, isFlowPlatformBot, platformLabel } from "./customer-bot-platform";
 import {
   ASK_CONTACT_BUTTON,
   bbCanManage,
@@ -49,7 +50,7 @@ export const BC_ASK_FIRST =
 export const BC_ASK_FIRST_SHARED =
   "سلام، به ربات نفیس وام خوش آمدید. برای پیگیری پرونده یا ثبت درخواست، ابتدا شماره‌ی خودتان را با دکمه به اشتراک بگذارید.";
 function bcAskFirst(bot: { user_id: number }): string {
-  return isSharedCustomerBot(bot) ? BC_ASK_FIRST_SHARED : BC_ASK_FIRST;
+  return isCompanyCustomerBot(bot) ? BC_ASK_FIRST_SHARED : BC_ASK_FIRST; // t1247: the Telegram flow bot is a company bot like «نفیس وام»
 }
 export const BC_ASK_EXIST =
   "سلام، برای وصل شدن این گفتگو به پرونده‌تان، لطفاً شماره‌تان را با دکمه‌ی زیر بفرستید.\n" + BC_PRIV;
@@ -77,6 +78,11 @@ export const BC_SRC_LABEL: Record<BcSource, string> = {
   typed: "تایپ مشتری + تأیید کارشناس",
   manual: "ورود دستی کارشناس",
 };
+/** t1247: «بله» → the chat's messenger («تلگرام» …). Bale bots get the exact same strings as before. */
+const bcOtherReply = (bot: { user_id: number }) => platformLabel(bot) === "بله" ? BC_OTHER_REPLY : BC_OTHER_REPLY.replace("حساب بله", "حساب " + platformLabel(bot));
+const bcSrcLabel = (source: BcSource, bot: { user_id: number }) => source === "share" ? "اشتراک " + platformLabel(bot) : BC_SRC_LABEL[source];
+/** t1247: may this bot send now (Bale: botLive as before; a platform bot: flow flag ON + connected). */
+const bcBotLive = (bot: BotRow) => isFlowPlatformBot(bot as any) || botLive(bot);
 
 const setting = (k: string) => {
   try { return queryRow<{ value: string }>("SELECT value FROM call_queue_settings WHERE key=?", [k])?.value; }
@@ -135,6 +141,7 @@ type ChatRow = {
 
 export function bcMaySendFromBot(bot: { user_id: number }): boolean {
   if (bot.user_id === BC_GHASEMI_USER_ID) return false;
+  if (Number(bot.user_id) < 0) return isFlowPlatformBot(bot); // t1247: Telegram (…) bot only with its flow flag ON and connected
   if (isSharedCustomerBot(bot)) return botSends(bot as any);
   if (!(BC_SEND_USER_IDS as readonly number[]).includes(bot.user_id)) return false;
   if (!botSends(bot as any)) return false;
@@ -186,7 +193,7 @@ export function bcExtractTypedPhone(raw: string): string | null {
   return found.size === 1 ? [...found][0] : null;
 }
 
-const displayName = (c: ChatRow) => [c.first_name, c.last_name].filter(Boolean).join(" ").trim() || "مشتری بله";
+const displayName = (c: ChatRow, bot?: { user_id: number }) => [c.first_name, c.last_name].filter(Boolean).join(" ").trim() || "مشتری " + platformLabel(bot ?? { user_id: 0 });
 
 type LinkResult =
   | { ok: true; kind: "known"; customerId: number; own: boolean }
@@ -195,7 +202,7 @@ type LinkResult =
 
 /** Known phone → link that customer (dedupe). Unknown → new lead via the current default-owner rule. */
 export function bcLinkOrCreateLead(chat: ChatRow, bot: BotRow, phone: string, source: BcSource, actorUserId: number | null, at = nowIso()): LinkResult {
-  const owner = isSharedCustomerBot(bot) ? null : bbUser(bot.user_id);
+  const owner = isCompanyCustomerBot(bot) ? null : bbUser(bot.user_id);
   const hit = matchPhone(phone, owner?.salesperson_id ?? null);
   if (hit && "many" in hit) {
     executeChanges("UPDATE bale_bot_chats SET match_note='many', verified_phone=COALESCE(verified_phone,?) WHERE id=?", [source === "share" ? phone : null, chat.id]);
@@ -213,20 +220,20 @@ export function bcLinkOrCreateLead(chat: ChatRow, bot: BotRow, phone: string, so
     bbLog({ botId: bot.id, chatRow: chat.id, customerId: hit.customerId, userId: actorUserId, action: `contact.${source}`, outcome: hit.own ? "own" : "other_expert" });
     return { ok: true, kind: "known", customerId: hit.customerId, own: hit.own };
   }
-  const name = displayName(chat);
+  const name = displayName(chat, bot);
   let id: number;
   try {
   id = insertCustomerRecord({
     name,
     phone,
-    description: [`منبع: بله${(bot as any).bot_username ? ` (ربات @${(bot as any).bot_username})` : ""}`, `اتصال: ${BC_SRC_LABEL[source]}`].join("\n"),
+    description: [`منبع: ${platformLabel(bot)}${(bot as any).bot_username ? ` (ربات @${(bot as any).bot_username})` : ""}`, `اتصال: ${bcSrcLabel(source, bot)}`].join("\n"),
     salespersonId: owner?.salesperson_id ?? null,
     assignedSalespersonId: owner?.salesperson_id ?? null,
-    registeredByUserId: actorUserId ?? (isSharedCustomerBot(bot) ? null : bot.user_id),
+    registeredByUserId: actorUserId ?? (isCompanyCustomerBot(bot) ? null : bot.user_id),
     registrationSource: "staff_form",
     // Current lead distribution rule applies (do not skip it; do not change team_sales_config).
     skipDefaultOwnerRule: false,
-    intake: { leadSource: "other", leadSourceOther: "بله", registrarNote: `اشتراک شماره بله (${BC_SRC_LABEL[source]})` },
+    intake: { leadSource: "other", leadSourceOther: platformLabel(bot), registrarNote: `اشتراک شماره ${platformLabel(bot)} (${bcSrcLabel(source, bot)})` },
   });
   } catch {
     bcAudit({ chatRow: chat.id, botId: bot.id, userId: actorUserId, baleUserId: chat.bale_user_id, source, outcome: "lead_failed" });
@@ -262,7 +269,7 @@ export function bcAfterInbound(bot: BotRow, chatId: number, p: {
     if (p.contactOwn !== 1 || !p.contact?.phone) {
       bcAudit({ chatRow: chat.id, botId: bot.id, baleUserId: chat.bale_user_id, source: "share", outcome: "not_own" });
       bbLog({ botId: bot.id, chatRow: chat.id, action: "link.contact", outcome: "not_own" });
-      if (!chat.customer_id) bcQueueText(chat, bot, BC_OTHER_REPLY, "contact", at);
+      if (!chat.customer_id) bcQueueText(chat, bot, bcOtherReply(bot), "contact", at);
       return;
     }
     if (chat.customer_id) {
@@ -276,7 +283,7 @@ export function bcAfterInbound(bot: BotRow, chatId: number, p: {
       if (ph && !chat.pending_typed_phone) executeChanges("UPDATE bale_bot_chats SET pending_typed_phone=?, pending_typed_at=? WHERE id=? AND customer_id IS NULL", [ph, at, chat.id]);
     }
     // Shared bot: skip generic OK so cbWelcomeAfterLink can send the designed wait / assign sequence.
-    if (r.ok && !(r.kind === "known" && r.own === false) && !isSharedCustomerBot(bot)) {
+    if (r.ok && !(r.kind === "known" && r.own === false) && !isCompanyCustomerBot(bot)) {
       bcQueueText(chat, bot, r.kind === "new" ? BC_OK_NEW : BC_OK_KNOWN, null, at);
     }
     return;
@@ -405,7 +412,7 @@ export function bcApproveTyped(chat: ChatRow, bot: BotRow, u: BbUser, at = nowIs
   const phone = chat.pending_typed_phone ? normPhone(chat.pending_typed_phone) : null;
   if (!phone) return { ok: false, error: "no_pending" };
   const r = bcLinkOrCreateLead(chat, bot, phone, "typed", u.id, at);
-  if (r.ok && !(r.kind === "known" && r.own === false) && !isSharedCustomerBot(bot)) {
+  if (r.ok && !(r.kind === "known" && r.own === false) && !isCompanyCustomerBot(bot)) {
     bcQueueText(chat, bot, r.kind === "new" ? BC_OK_NEW : BC_OK_KNOWN, null, at);
   }
   return { ok: true, result: r };
@@ -454,7 +461,7 @@ export function bcTickReminders(now = new Date()): number {
   let n = 0;
   for (const c of rows) {
     const bot = botById(c.bot_id) as BotRow | undefined;
-    if (!bot || !bcMaySendFromBot(bot) || !botLive(bot)) continue;
+    if (!bot || !bcMaySendFromBot(bot) || !bcBotLive(bot)) continue;
     const at = nowIso(now);
     if (!bcQueueText(c, bot, BC_ASK_EXIST, "contact", at)) continue;
     executeChanges("UPDATE bale_bot_chats SET reminder_sent_at=?, contact_asked_at=? WHERE id=?", [at, at, c.id]);
@@ -482,7 +489,7 @@ export function runBaleContactBatch(opts: { allow?: boolean; now?: Date } = {}):
   for (const c of rows) {
     if (queryRow("SELECT 1 FROM bale_contact_batch WHERE chat_row=?", [c.id])) { skipped++; continue; }
     const bot = botById(c.bot_id) as BotRow | undefined;
-    if (!bot || !bcMaySendFromBot(bot) || !botLive(bot)) { skipped++; continue; }
+    if (!bot || !bcMaySendFromBot(bot) || !bcBotLive(bot)) { skipped++; continue; }
     const id = bcQueueText(c, bot, BC_ASK_EXIST, "contact", at);
     if (!id) { skipped++; continue; }
     markAsked(c.id, at, !c.first_ask_at);

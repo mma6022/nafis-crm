@@ -5,6 +5,7 @@
 import { execute, executeChanges, queryRow, queryRows } from "./crm-db";
 import { shOnPlanLinked } from "./social-hub";
 import { bcMaySendFromBot } from "./bale-contact";
+import { isCompanyCustomerBot, platformLabelOfChat } from "./customer-bot-platform";
 import { BDT_CB_NAME_TO_TYPE, bdtOn } from "./bale-doc-tagging";
 import { customerDoc, dcList, ensureDcSchema, openReturn, planRequirements, resolveReturns } from "./document-catalog";
 type BotRow = { id: number; user_id: number; [k: string]: unknown };
@@ -760,7 +761,7 @@ export function cbStartOrResumeFiling(chat: ChatRow, customerId: number, salespe
   const existing = cbActiveFiling(chat.id);
   if (existing) return existing;
   const cust = queryRow("SELECT salesperson_id FROM customers WHERE id=?", [customerId]) as { salesperson_id: number | null } | undefined;
-  const sp = salespersonId ?? cust?.salesperson_id ?? chat.owner_id ?? null;
+  const sp = salespersonId ?? cust?.salesperson_id ?? (Number(chat.owner_id) < 0 ? null : chat.owner_id) ?? null; // t1247: a platform bot sentinel is never a salesperson
   const id = execute(
     `INSERT INTO customer_bale_filings(chat_row,customer_id,salesperson_id,step,wait_kind,docs_json,doc_index,review_ok,fee_paid,cancelled,updated_at,created_at)
      VALUES(?,?,?,?,NULL,'[]',0,0,0,0,?,?)`,
@@ -897,7 +898,7 @@ export function cbGuardAiText(text: string): { ok: true } | { ok: false; reason:
 
 export function cbKbScopeForBot(bot?: { user_id: number } | null): CbKbScope | "any" {
   if (!bot) return "any";
-  return isSharedCustomerBot(bot) ? CB_KB_SCOPE_SHARED : CB_KB_SCOPE_EXPERTS;
+  return isCompanyCustomerBot(bot) ? CB_KB_SCOPE_SHARED : CB_KB_SCOPE_EXPERTS;
 }
 
 function kbVisibleTo(scope: string | null | undefined, botScope: CbKbScope | "any"): boolean {
@@ -1828,9 +1829,10 @@ export function cbCreateApplicationFromFiling(f: FilingRow, at = nowIso()): numb
   const amount = plan?.principal_amount ?? 0;
   // t1146: a customer who chose a term in the v2 list gets exactly that term on the case (classic filings keep the plan's whole term list).
   const duration = f.plan_term_months ? f.plan_term_months : (plan?.installments ?? null);
+  const viaNote = "ثبت از ربات " + platformLabelOfChat(f.chat_row); // t1247: «ثبت از ربات بله» unchanged for Bale chats
   const consultationId = execute(
     "INSERT INTO consultation_forms(customer_id,requested_amount,extra_notes,updated_at) VALUES(?,?,?,?)",
-    [f.customer_id, amount, "ثبت از ربات بله", at],
+    [f.customer_id, amount, viaNote, at],
   );
   const cond = f.plan_id ? queryRow("SELECT * FROM loan_plan_conditions WHERE plan_id=? ORDER BY sort_order, id LIMIT 1", [f.plan_id]) : null;
   const id = execute(
@@ -1843,7 +1845,7 @@ export function cbCreateApplicationFromFiling(f: FilingRow, at = nowIso()): numb
     [
       consultationId, f.customer_id, f.customer_id, JSON.stringify([f.plan_id]), f.plan_id, amount, duration,
       duration, "draft", "requested", plan ? JSON.stringify(plan) : "{}", cond ? JSON.stringify(cond) : "{}",
-      "[]", "{}", "ثبت از ربات بله", sp, spName, at, at,
+      "[]", "{}", viaNote, sp, spName, at, at,
     ],
   );
   f.application_id = id; f.fee_paid = 1; f.wait_kind = null; f.step = 6; saveFiling(f, at);
@@ -1972,7 +1974,7 @@ function expertDisplayName(customerId: number | null | undefined): string | null
 /** After a number is linked: expert bots get welcome-back; the shared bot follows Armita §۶.۴ (wait, then name if assigned). */
 export function cbWelcomeAfterLink(chat: ChatRow, bot: BotRow, customerName: string | null, at = nowIso()): number | null {
   if (!cbAnyFlagOn()) return null;
-  if (isSharedCustomerBot(bot)) {
+  if (isCompanyCustomerBot(bot)) {
     const newLead = Number((chat as any).lead_from_bale) === 1;
     const expert = expertDisplayName((chat as any).customer_id);
     if (newLead) {

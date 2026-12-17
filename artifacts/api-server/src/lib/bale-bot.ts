@@ -31,6 +31,7 @@ import * as customerBale from "./customer-bale";
 import * as contactSync from "./bale-contact-sync";
 import { cbMakeIdentityFn } from "./customer-bale-identity";
 import { cbMakeCreditFns } from "./customer-bale-credit";
+import { FLOW_API_BASE } from "./customer-bot-platform";
 import * as signReminder from "./bale-sign-reminder";
 import { isTraineeSalesperson, BASE_TRAINEE_SALESPERSON_IDS } from "./multi-team";
 
@@ -183,7 +184,11 @@ let fetchImpl: FetchLike = (u, i) => fetch(u, i);
 export const setBaleBotFetch = (f: FetchLike | null) => { fetchImpl = f ?? ((u, i) => fetch(u, i)); };
 export type ApiResult<T = any> = { ok: true; result: T } | { ok: false; code: number; description: string; retryAfter: number | null; network?: boolean };
 export async function baleCall<T = any>(token: string, method: string, body?: Record<string, unknown> | FormData, timeoutMs = 20_000): Promise<ApiResult<T>> {
-  const url = `${BB_API}/bot${token}/${method}`;
+  return botApiCall<T>(BB_API, token, method, body, timeoutMs);
+}
+/** t1247: the same Bot API call against any Bot-API-compatible messenger (Bale: BB_API, Telegram: FLOW_API_BASE.telegram). */
+export async function botApiCall<T = any>(apiBase: string, token: string, method: string, body?: Record<string, unknown> | FormData, timeoutMs = 20_000): Promise<ApiResult<T>> {
+  const url = `${apiBase}/bot${token}/${method}`;
   try {
     const isForm = typeof FormData !== "undefined" && body instanceof FormData;
     const r = await fetchImpl(url, { method: "POST", signal: AbortSignal.timeout(timeoutMs),
@@ -197,8 +202,8 @@ export async function baleCall<T = any>(token: string, method: string, body?: Re
   }
 }
 /** Streams https://tapi.bale.ai/file/bot<token>/<file_path> into dest, capped at maxBytes. */
-async function baleDownload(token: string, filePath: string, dest: string, maxBytes: number): Promise<"ok" | "too_big" | "error"> {
-  const url = `${BB_API}/file/bot${token}/${filePath.replace(/^\/+/, "")}`;
+async function baleDownload(token: string, filePath: string, dest: string, maxBytes: number, apiBase: string = BB_API): Promise<"ok" | "too_big" | "error"> {
+  const url = `${apiBase}/file/bot${token}/${filePath.replace(/^\/+/, "")}`;
   try {
     const r = await fetchImpl(url, { method: "GET", signal: AbortSignal.timeout(120_000) });
     if (!r.ok || !r.body) return "error";
@@ -431,7 +436,20 @@ export function matchPhone(phone: string, ownerSp: number | null): { customerId:
   return { customerId: rows[0].id, own: false };
 }
 
-/** Stores one update (inside a transaction). Returns ids of messages that still need their file copied. */
+/** t1247: identity / credit providers of the customer flow. Production = SAPI / Shahkar / ics24 as before; fixtures swap in fakes
+ *  so a scripted conversation never reaches a real identity, credit or SMS service. */
+type FlowDeps = { identityFn: typeof cbMakeIdentityFn; creditFns: typeof cbMakeCreditFns };
+const realFlowDeps: FlowDeps = { identityFn: cbMakeIdentityFn, creditFns: cbMakeCreditFns };
+let flowDeps: FlowDeps = realFlowDeps;
+export const setCustomerFlowDepsForTests = (d: FlowDeps | null) => { flowDeps = d ?? realFlowDeps; };
+
+/**
+ * THE inbound pipeline of every customer bot (t1247 / t1248u). Takes a Bot-API-shaped update ({ update_id, message | edited_message })
+ * from any adapter — Bale (BaleBotWorker.poll) or Telegram (social-bots sbPollOnce, flag.telegram_bot_flow_v1) — stores it in the
+ * shared inbox tables and runs the one customer flow (bale-contact → customer-bale). Returns inbound message ids whose file still has
+ * to be copied (adapter: copyInboundFile with its API base). Platform differences live in customer-bot-platform.ts, not here.
+ * Stores one update (inside a transaction). Returns ids of messages that still need their file copied.
+ */
 export function storeUpdate(bot: BotRow, u: any): number[] {
   const t = now();
   if (!Number.isSafeInteger(u?.update_id)) return [];
@@ -469,7 +487,8 @@ export function storeUpdate(bot: BotRow, u: any): number[] {
   if (p.kind === "text" && broadcastHooks?.onInbound(bot, c.id, p.text) === "stop") return [];
   // t1036u (flag.bale_contact_sync_v1, default OFF): an unlinked chat whose bale user id is in the synced contact map (or already linked on
   // another bot) is linked here, BEFORE the first-ask below, so the «اشتراک شماره» prompt is skipped for it. Never sends; never throws.
-  if (!c.customer_id) contactSync.csOnInbound(c.id);
+  // t1247: the Bale contact-sync map holds Bale user ids only → never applied to a Telegram / other platform chat.
+  if (!c.customer_id && !(Number(bot.user_id) < 0)) contactSync.csOnInbound(c.id);
   // bale-contact v1.1 (flag.bale_contact_v1): when ON, first-ask / typed-pending / auto-lead replace this block.
   // When the flag is OFF this block is unchanged (parity with today's inbox).
   if (baleContact.bcFlagOn()) {
@@ -490,8 +509,8 @@ export function storeUpdate(bot: BotRow, u: any): number[] {
           chat: after, bot, customerId: after.customer_id, customerName: nm,
           text: p.kind === "text" ? (p.text ?? "") : (p.kind === "photo" ? "ارسال عکس" : ""),
           hasPhoto: p.kind === "photo",
-          identityFn: customerBale.cbIdentityStepsOn() ? cbMakeIdentityFn(after.customer_id) : undefined,
-          ...cbMakeCreditFns(after.customer_id), // t1068: Shahkar → OTP → verify (these hooks used to be missing, so no code was ever sent)
+          identityFn: customerBale.cbIdentityStepsOn() ? flowDeps.identityFn(after.customer_id) : undefined,
+          ...flowDeps.creditFns(after.customer_id), // t1068: Shahkar → OTP → verify (these hooks used to be missing, so no code was ever sent)
         });
       }
     }
@@ -516,14 +535,16 @@ export function storeUpdate(bot: BotRow, u: any): number[] {
   return fileState === "pending" ? [mid] : [];
 }
 
-async function copyFile(bot: BotRow, token: string, msgId: number): Promise<void> {
+/** t1247: inbound file copy for any Bot-API adapter (Telegram passes FLOW_API_BASE.telegram). */
+export const copyInboundFile = (bot: BotRow, token: string, msgId: number, apiBase: string = FLOW_API_BASE.bale) => copyFile(bot, token, msgId, apiBase);
+async function copyFile(bot: BotRow, token: string, msgId: number, apiBase: string = BB_API): Promise<void> {
   const m = queryRow<{ id: number; chat_row: number; file_id: string; file_name: string | null }>("SELECT id,chat_row,file_id,file_name FROM bale_bot_messages WHERE id=?", [msgId]);
   if (!m) return;
-  const g = await baleCall<{ file_path?: string; file_size?: number }>(token, "getFile", { file_id: m.file_id });
+  const g = await botApiCall<{ file_path?: string; file_size?: number }>(apiBase, token, "getFile", { file_id: m.file_id });
   if (!g.ok || !g.result?.file_path) { executeChanges("UPDATE bale_bot_messages SET file_state='error', error_code=? WHERE id=?", [g.ok ? "no_path" : `getFile_${g.code}`, m.id]); return; }
   if ((g.result.file_size ?? 0) > BB_LIMITS.inMaxBytes) { executeChanges("UPDATE bale_bot_messages SET file_state='too_big' WHERE id=?", [m.id]); return; }
   const rel = path.join(String(bot.id), `${m.id}-${crypto.randomBytes(6).toString("hex")}-${safeName(m.file_name ?? path.basename(g.result.file_path))}`);
-  const r = await baleDownload(token, g.result.file_path, path.join(filesDir(), rel), BB_LIMITS.inMaxBytes);
+  const r = await baleDownload(token, g.result.file_path, path.join(filesDir(), rel), BB_LIMITS.inMaxBytes, apiBase);
   executeChanges("UPDATE bale_bot_messages SET file_state=?, file_path=?, size=COALESCE(size,?) WHERE id=?", [r === "ok" ? "stored" : r, r === "ok" ? rel : null, g.result.file_size ?? null, m.id]);
 }
 async function fetchProfile(bot: BotRow, token: string, chatRow: number) {
@@ -536,6 +557,16 @@ async function fetchProfile(bot: BotRow, token: string, chatRow: number) {
 export type SendKind = "text" | "photo" | "document" | "voice" | "video" | "ask_contact";
 const METHOD: Record<string, [string, string]> = { photo: ["sendPhoto", "photo"], document: ["sendDocument", "document"], voice: ["sendVoice", "voice"], video: ["sendVideo", "video"], audio: ["sendAudio", "audio"] };
 const ERR_CODE = (r: Extract<ApiResult, { ok: false }>) => r.network ? "network" : r.code === 401 || r.code === 404 ? "token_rejected" : r.code === 403 ? "forbidden" : r.code === 400 ? "bad_request" : `http_${r.code}`;
+
+/** t1247: the reply_markup of a queued row's keyboard key — ONE definition for every messenger adapter (Bale attemptSend, Telegram
+ *  sbAttemptPlatformSend), so the customer sees the same buttons everywhere. */
+export function outboundReplyMarkup(keyboard: string | null | undefined): Record<string, unknown> | null {
+  if (keyboard === "contact") return { keyboard: [[{ text: ASK_CONTACT_BUTTON, request_contact: true }]], resize_keyboard: true, one_time_keyboard: true };
+  const sr = signReminder.srReplyMarkup(keyboard ?? null);
+  let mk = sr ?? customerBale.cbReplyMarkup(keyboard ?? null);
+  if (!mk && keyboard && shSendHooks) mk = shSendHooks.shReplyMarkup(keyboard) ?? mk;
+  return mk ?? null;
+}
 
 /** One attempt for one queued message. 429 → stays «sending» with retry_at; other errors → failed. */
 export async function attemptSend(msgId: number): Promise<void> {
@@ -551,13 +582,7 @@ export async function attemptSend(msgId: number): Promise<void> {
   }
   const own = botById(m.bot_id);
   const fail = (code: string) => { executeChanges("UPDATE bale_bot_messages SET status='failed', error_code=?, retry_at=NULL WHERE id=?", [code, m.id]); bbLog({ botId: m.bot_id, chatRow: m.chat_row, action: "send", outcome: "failed", detail: { code } }); shSendHooks?.shOnOutboxSettled(m.id, "failed", code); };
-  const markupOf = () => {
-    if (m.keyboard === "contact") return null;
-    const sr = signReminder.srReplyMarkup(m.keyboard);
-    let mk = sr ?? customerBale.cbReplyMarkup(m.keyboard);
-    if (!mk && m.keyboard && shSendHooks) mk = shSendHooks.shReplyMarkup(m.keyboard) ?? mk;
-    return mk ?? null;
-  };
+  const markupOf = () => (m.keyboard === "contact" ? null : outboundReplyMarkup(m.keyboard));
   // t1007: paid business send by phone number (Safir). Returns true when it settled the row (sent / failed / rescheduled).
   const paidSend = async (reason: string): Promise<boolean> => {
     if (!paidRouteAvailable() || !routableViaShared(m)) return false; // only expert-initiated rows ever pay; bot-conversation / contact-ask rows never do
@@ -601,13 +626,8 @@ export async function attemptSend(msgId: number): Promise<void> {
   if (m.kind === "text") {
     const body: Record<string, unknown> = { chat_id: m.chat_id, text: m.text };
     if (replyId) body.reply_to_message_id = replyId;
-    if (m.keyboard === "contact") body.reply_markup = { keyboard: [[{ text: ASK_CONTACT_BUTTON, request_contact: true }]], resize_keyboard: true, one_time_keyboard: true };
-    else {
-      const sr = signReminder.srReplyMarkup(m.keyboard);
-      let mk = sr ?? customerBale.cbReplyMarkup(m.keyboard);
-      if (!mk && m.keyboard && shSendHooks) mk = shSendHooks.shReplyMarkup(m.keyboard) ?? mk;
-      if (mk) body.reply_markup = mk;
-    }
+    const mk = outboundReplyMarkup(m.keyboard);
+    if (mk) body.reply_markup = mk;
     rr = await baleCall(tk, "sendMessage", body);
   } else {
     const [method, field] = METHOD[m.send_as ?? m.kind] ?? METHOD.document;
