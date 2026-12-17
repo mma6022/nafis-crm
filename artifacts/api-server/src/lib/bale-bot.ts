@@ -698,6 +698,8 @@ export class BaleBotWorker {
   }
   async flushOutbox(): Promise<void> {
     await customerBale.cbDrainInbound();
+    // t1250: filings waiting on the credit report → fetch it and send step 3 when ready (shared by every messenger).
+    try { await customerBale.cbTickCreditReports(); } catch { /* retried on the next flush */ }
     if (this.sending || !bbMasterOn()) return; this.sending = true;
     let aborted = false;
     try {

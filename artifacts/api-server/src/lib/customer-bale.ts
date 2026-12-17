@@ -143,6 +143,9 @@ export const CB_TEXTS = {
   /* t1165: step 3 with no readable credit rating / no matching plan — never an empty plan list. */
   noRank:
     "رتبه‌ی اعتباری شما خوانده نشد، برای همین فعلاً نمی‌توانم طرحی پیشنهاد بدهم.\nاگر می‌خواهید بهتر و بیشتر راهنمایی شوید، با مشاور صحبت کنید. برای این کار «گفتگو با کارشناس» را بزنید.",
+  /* t1250: the OTP was right but the provider has not finished the report yet. */
+  creditReportWait:
+    "کد تأیید شد. گزارش اعتبارسنجی شما در حال آماده‌سازی است؛ به‌محض آماده شدن، نتیجه‌ و طرح‌های مناسب همین‌جا برایتان فرستاده می‌شود.",
   noPlans:
     "فعلاً طرحی پیدا نشد که با رتبه‌ی اعتباری شما بخواند.\nاگر می‌خواهید بهتر و بیشتر راهنمایی شوید، با مشاور صحبت کنید. برای این کار «گفتگو با کارشناس» را بزنید.",
   /* t1165: a message that fits no option of the current step — asked ONCE, then the bot stays quiet. */
@@ -1098,8 +1101,84 @@ function identityStepsPrompt(f: FilingRow): CbReply {
   return { text: head + CB_IDENTITY_STEPS_TEXTS.askNid, keyboard: "cb_identity" };
 }
 
+/* ---------------- t1250: credit report pickup ---------------- */
+export const CB_CREDIT_REPORT_WAIT = "credit_report";
+/** Give up waiting for the provider after this long; the customer then gets the usual step-3 message (with «بررسی دوباره»). */
+export const CB_CREDIT_REPORT_WAIT_MAX_MS = 15 * 60_000;
+function creditReportWaitReply(): CbReply {
+  return { text: stepLine(3) + "\n" + CB_TEXTS.creditReportWait, keyboard: "cb_back" };
+}
+function creditDraftOf(f: FilingRow): CreditDraft & { rw?: string } {
+  try { const d = JSON.parse(f.credit_draft_json || "{}"); return d && typeof d === "object" ? d : {}; } catch { return {}; }
+}
+function cbMarkCreditReportWait(f: FilingRow, at: string) {
+  const d = creditDraftOf(f);
+  f.wait_kind = CB_CREDIT_REPORT_WAIT;
+  f.credit_draft_json = JSON.stringify({ ...d, rw: typeof d.rw === "string" ? d.rw : at });
+  saveFiling(f, at);
+}
+/** After a correct OTP: true → the report is still being prepared (waiting note queued by the caller is NOT done here; caller sends it). */
+async function cbAfterCreditOk(ctx: InboundCtx, f: FilingRow, customerId: number, at: string): Promise<boolean> {
+  if (!ctx.creditRefreshFn || cbCustomerRank(customerId)) return false;
+  let st = "pending";
+  try { st = await ctx.creditRefreshFn(); } catch { st = "pending"; }
+  cbAudit("credit_report_refresh", ctx.chat.id, { filing: f.id, result: st });
+  if (cbCustomerRank(customerId) || st !== "pending") return false;
+  cbMarkCreditReportWait(f, at);
+  // send the waiting note now; the background tick sends step 3 when the report lands
+  send(ctx, creditReportWaitReply());
+  return true;
+}
+
+let creditReportTickBusy = false;
+/** t1250: background pickup for filings waiting on the credit report. Called from the shared outbox flush (every messenger).
+ *  refresh defaults to the production ics24 refresh; fixtures pass a fake. */
+export async function cbTickCreditReports(
+  refresh?: (customerId: number) => Promise<"ready" | "pending" | "failed" | "none">,
+  nowMs = Date.now(),
+): Promise<number> {
+  if (creditReportTickBusy) return 0;
+  creditReportTickBusy = true;
+  let sent = 0;
+  try {
+    const rows = queryRows<FilingRow>("SELECT * FROM customer_bale_filings WHERE wait_kind=? AND cancelled=0 ORDER BY id", [CB_CREDIT_REPORT_WAIT]);
+    if (!rows.length) return 0;
+    const fn = refresh ?? (await import("./customer-bale-credit")).cbRefreshCreditReport;
+    for (const f of rows) {
+      let st: string = "pending";
+      if (!cbCustomerRank(f.customer_id)) { try { st = await fn(f.customer_id); } catch { st = "pending"; } }
+      const ready = !!cbCustomerRank(f.customer_id);
+      const d = creditDraftOf(f);
+      const since = Date.parse(typeof d.rw === "string" ? d.rw : f.updated_at);
+      const expired = Number.isFinite(since) && nowMs - since > CB_CREDIT_REPORT_WAIT_MAX_MS;
+      if (!ready && st === "pending" && !expired) continue;
+      // re-read: the customer may have moved on meanwhile
+      const cur = queryRow<FilingRow>("SELECT * FROM customer_bale_filings WHERE id=?", [f.id]);
+      if (!cur || cur.cancelled || cur.wait_kind !== CB_CREDIT_REPORT_WAIT) continue;
+      delete d.rw;
+      cur.wait_kind = null;
+      cur.credit_draft_json = Object.keys(d).length ? JSON.stringify(d) : null;
+      saveFiling(cur, new Date(nowMs).toISOString());
+      cbAudit("credit_report_done", cur.chat_row, { filing: cur.id, ready, result: st, expired: !ready && expired });
+      if (cur.flow_pause_at || cur.plan_id || cur.step > 3) continue; // customer went to an expert / chose a plan: no step message
+      const chat = queryRow<ChatRow>("SELECT * FROM bale_bot_chats WHERE id=?", [cur.chat_row]);
+      const bot = chat ? queryRow<BotRow>("SELECT * FROM bale_bots WHERE id=?", [(chat as any).bot_id]) : undefined;
+      if (!chat || !bot) continue;
+      const r = filingPrompt(cur, cur.customer_id);
+      const parts = [r.text, ...(r.extras ?? [])];
+      if (r.card) parts.push(r.card);
+      let queued = false;
+      for (let i = 0; i < parts.length; i++) if (cbQueueText(chat, bot, parts[i], i === parts.length - 1 ? r.keyboard : null, new Date(nowMs).toISOString()) != null) queued = true;
+      if (r.plan2 && queued) executeChanges("UPDATE customer_bale_filings SET plan_state_json=? WHERE id=?", [JSON.stringify(r.plan2.state), cur.id]);
+      if (queued) sent++;
+    }
+  } finally { creditReportTickBusy = false; }
+  return sent;
+}
+
 function filingPrompt(f: FilingRow, customerId: number): CbReply {
   const head = (n: number) => stepLine(n) + "\n";
+  if (f.wait_kind === CB_CREDIT_REPORT_WAIT && !cbCustomerRank(customerId)) return creditReportWaitReply();
   if (f.wait_kind === "identity") return { text: head(1) + CB_TEXTS.identityWait, keyboard: "cb_back", wait: { title: CB_TEXTS.waitExpert, next: CB_TEXTS.identityWaitNext }, extras: [CB_TEXTS.identityAfter] };
   if (f.wait_kind === "credit_otp") return { text: head(2) + CB_TEXTS.creditOtp, keyboard: "cb_otp", extras: [CB_TEXTS.creditOtpTo(cbMaskMobile(creditMobile(f, customerId)))] };
   if (f.wait_kind === "credit_fail") return { text: head(2) + CB_TEXTS.creditFail, keyboard: "cb_back", wait: { title: CB_TEXTS.waitExpert, next: CB_TEXTS.creditFailNext }, extras: [CB_TEXTS.creditFailHint], buttons: [CB_BTNS.expert, CB_BTNS.later] };
@@ -1176,6 +1255,8 @@ export type InboundCtx = {
   /** "wrong" = the code was rejected but the request is still open (the customer may retry); "fail" = the request is over. */
   creditValidateFn?: (code: string) => Promise<"ok" | "wrong" | "fail">;
   creditResendFn?: () => Promise<"sent" | "fail">;
+  /** t1250: refresh the customer's credit check once (fetch the report if the provider has it). Absent → old behaviour. */
+  creditRefreshFn?: () => Promise<"ready" | "pending" | "failed" | "none">;
   contractPath?: ContractPath;
   aiFetch?: ChatCompletionsFn;
   at?: string;
@@ -1523,6 +1604,8 @@ async function handleCreditStep(ctx: InboundCtx, f: FilingRow, t: string): Promi
     cbAudit("credit_otp_validate", ctx.chat.id, { filing: f.id, result: res });
     if (res === "ok") {
       f.credit_status = "ok"; f.step = 3; f.wait_kind = null; setCreditDraft(f, null); saveFiling(f, at);
+      // t1250: fetch the report before judging the rating (the staff path refreshes right after validate; the bot never did).
+      if (await cbAfterCreditOk(ctx, f, customerId, at)) return creditReportWaitReply();
       return send(ctx, filingPrompt(f, customerId));
     }
     if (res === "wrong") {
@@ -1738,8 +1821,18 @@ async function handleFilingInput(ctx: InboundCtx, f: FilingRow, t: string): Prom
 
   // t1165: step 3 with no readable rating / no plan: only «بررسی دوباره» is an action here (the expert button is handled before the filing).
   if (f.step <= 3 && !f.plan_id && (f.credit_status === "ok" || f.credit_status === "fail_continue") && isBtn(t, CB_BTNS.recheck)) {
+    // t1250: «بررسی دوباره» also asks the provider for the report (e.g. filings stuck in «processing» before this fix).
+    if (ctx.creditRefreshFn && !cbCustomerRank(customerId)) {
+      let st = "pending";
+      try { st = await ctx.creditRefreshFn(); } catch { st = "pending"; }
+      cbAudit("credit_report_recheck", ctx.chat.id, { filing: f.id, result: st });
+      if (!cbCustomerRank(customerId) && st === "pending") { cbMarkCreditReportWait(f, at); return send(ctx, creditReportWaitReply()); }
+      if (f.wait_kind === CB_CREDIT_REPORT_WAIT) { f.wait_kind = null; saveFiling(f, at); }
+    }
     return send(ctx, filingPrompt(f, customerId));
   }
+  // t1250: while the report is being prepared, any other text just repeats the waiting note (no «unrelated» question).
+  if (f.wait_kind === CB_CREDIT_REPORT_WAIT && !cbCustomerRank(customerId)) return send(ctx, creditReportWaitReply());
 
   // identity
   if (f.step <= 1 && f.identity_status !== "ok" && f.wait_kind !== "identity") {
