@@ -159,7 +159,11 @@ function permitted(user: AuthUser) {
   const permissions = user.role==="admin" ? null : [...user.permissions,...(user.role==="registrar"?["instagram.staff"]:[])];
   // Notification delivery is narrower than permission to browse CRM records.
   const assigned = user.role!=="admin";
-  const owner = assigned ? "(CASE WHEN c.id IS NOT NULL THEN c.salesperson_id ELSE e.owner_id END=?)" : "1";
+  // t1241: the registrar («کارشناس ثبت», customer_scope=all, no salesperson_id) reviews every loan file, but generic rows were
+  // limited to customers whose salesperson_id equals hers (NULL -> -1), so loan-file change/note events never reached her bell.
+  // Registrar now also receives loan / loan_draft events of every customer; other generic rows keep the owner rule.
+  const ownerMatch = "(CASE WHEN c.id IS NOT NULL THEN c.salesperson_id ELSE e.owner_id END=?)";
+  const owner = !assigned ? "1" : user.role==="registrar" ? `(${ownerMatch} OR e.resource_type IN ('loan','loan_draft'))` : ownerMatch;
   // Assistant rows (recipient_user_id set) reach only their addressee, re-checked at read time with the current role scoping:
   // registrar/admin (Sarina) as addressed; a sales expert only while the customer is still theirs (never Sarina rows); trainees / excluded never.
   const blocked = EXCLUDED_USER_IDS.includes(user.id) || (user.role==="salesperson" && (!user.salespersonId || TRAINEE_SALESPERSON_IDS.includes(user.salespersonId)));
