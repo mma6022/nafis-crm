@@ -1,3 +1,4 @@
+import { ExcelExportButton } from '@/features/admin-excel-export'; // t1238
 import { ArrowDown, ArrowUp, ArrowUpDown, Edit3, Eye, FileText, Hash, Kanban, LayoutList, Lock, Palette, Phone, PhoneCall, Plus, RotateCcw, Save, Search, SlidersHorizontal, Trash2, UserRound, UsersRound, X, AlertTriangle, Clock, Smartphone, ShieldCheck, ShieldAlert, Zap, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode, type UIEvent } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -482,6 +483,7 @@ export default function Customers() {
       {isDesktop ? <button type="button" className="csx-fbtn" onClick={() => setFiltersOpen(true)} aria-haspopup="dialog" data-testid="button-open-filters"><SlidersHorizontal size={20} aria-hidden="true" /> فیلتر{activeFilters.length ? <span className="n">{fa(activeFilters.length)}</span> : null}</button> : null}
       {!isBoard ? <p className="csx-cnt" aria-live="polite">{customers.isLoading ? 'در حال دریافت…' : `${fa(total)} مشتری`}{isDesktop ? ' · به‌روزرسانی خودکار هر ۳۰ ثانیه' : ''}</p> : null}
       <span className="grow" />
+      <ExcelExportButton kind="customers" params={(isBoard ? { ...sharedParams, status: cpkOn ? (status || undefined) : 'in_progress', priority: pPriority, hasPriority: pHasPriority } : params) as unknown as Record<string, unknown>} isAdmin={isAdmin} />
       {(isDesktop || cpkOn) ? <div className={`csx-viewseg${cpkOn ? " cpk-show" : ""}`} role="group" aria-label="نوع نمایش">
         <button type="button" className={view === 'table' ? 'active' : ''} aria-pressed={view === 'table'} onClick={() => setView('table')} data-testid="btn-view-table"><LayoutList size={17} aria-hidden="true" /> فهرست</button>
         <button type="button" className={view === 'board' ? 'active' : ''} aria-pressed={view === 'board'} onClick={() => setView('board')} data-testid="btn-view-board"><Kanban size={17} aria-hidden="true" /> {cpkOn ? 'ستون‌ها' : 'بورد'}</button>

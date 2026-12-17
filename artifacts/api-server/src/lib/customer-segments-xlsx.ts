@@ -114,9 +114,9 @@ const WB_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`;
 
-const WORKBOOK = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+const workbookXml = (sheetName: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<sheets><sheet name="مشتریان" sheetId="1" r:id="rId1"/></sheets>
+<sheets><sheet name="${xmlEscape(sheetName).replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || "Sheet1"}" sheetId="1" r:id="rId1"/></sheets>
 </workbook>`;
 
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -150,11 +150,12 @@ const APP = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Application>Nafis Vam CRM</Application>
 </Properties>`;
 
-export function buildXlsx(headers: string[], rows: string[][]): Buffer {
+/** t1238: optional sheet name (default «مشتریان», unchanged for existing callers). */
+export function buildXlsx(headers: string[], rows: string[][], sheetName = "مشتریان"): Buffer {
   return zip([
     { name: "[Content_Types].xml", data: Buffer.from(CONTENT_TYPES, "utf8") },
     { name: "_rels/.rels", data: Buffer.from(RELS, "utf8") },
-    { name: "xl/workbook.xml", data: Buffer.from(WORKBOOK, "utf8") },
+    { name: "xl/workbook.xml", data: Buffer.from(workbookXml(sheetName), "utf8") },
     { name: "xl/_rels/workbook.xml.rels", data: Buffer.from(WB_RELS, "utf8") },
     { name: "xl/styles.xml", data: Buffer.from(STYLES, "utf8") },
     { name: "xl/worksheets/sheet1.xml", data: Buffer.from(sheetXml(headers, rows), "utf8") },

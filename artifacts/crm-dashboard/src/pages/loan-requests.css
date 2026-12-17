@@ -266,3 +266,14 @@ section.ldx { container-type: inline-size; container-name: ldx; }
 .lwz .lwz-done-acts .lwz-done-loan { border: 1px solid var(--nf-brand-300, #c7d2fe); }
 .lwz .lwz-done-close { background: none; border: 0; font: inherit; color: var(--nf-ink-muted, #667); text-decoration: underline; cursor: pointer; min-height: 44px; padding: 0 12px; }
 @media (max-width: 699.98px) { .lwz .lwz-done-acts { grid-template-columns: 1fr; } .lwz .lwz-done { padding-top: 16px; } }
+
+/* t1238 «آخرین یادداشت» در سطر درخواست تسهیلات (flag.requests_last_note_v1) */
+.lrx-lastnote { display: flex; flex-direction: column; gap: 2px; max-width: 240px; min-width: 0; margin-top: 4px; }
+.lrx-table .lrx-lastnote { margin-top: 0; }
+.lrx-lastnote-btn { all: unset; cursor: pointer; display: flex; gap: 4px; min-width: 0; max-width: 100%; font-size: 13px; }
+.lrx-lastnote-btn .lbl { color: var(--nf-muted, #6b7280); white-space: nowrap; }
+.lrx-lastnote-btn .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lrx-lastnote.open .lrx-lastnote-btn { flex-wrap: wrap; }
+.lrx-lastnote.open .lrx-lastnote-btn .txt { white-space: pre-wrap; overflow: visible; }
+.lrx-lastnote .meta { font-size: 11px; color: var(--nf-muted, #6b7280); }
+.lrx-note-cell { max-width: 260px; }
