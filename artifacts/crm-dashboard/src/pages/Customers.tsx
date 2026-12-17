@@ -456,7 +456,10 @@ export default function Customers() {
           <span className="csx-sr">جستجوی نام یا شماره تماس مشتری</span>
           <input type="search" value={search} onChange={(e) => { setSearch(e.target.value); resetPaging(); }} placeholder='جست‌وجو با نام، موبایل یا شناسه (#۱۲۳۴)' aria-label="جستجوی نام، شماره تماس یا شناسه‌ی مشتری" data-testid="input-search-customers" />
         </label>
-        {!isDesktop ? <button type="button" className="csx-fbtn" onClick={() => setFiltersOpen(true)} aria-haspopup="dialog" data-testid="button-open-filters"><SlidersHorizontal size={20} aria-hidden="true" /> فیلتر{activeFilters.length ? <span className="n">{fa(activeFilters.length)}</span> : null}</button> : null}
+                <span className="t1238-mgroup">
+  {!isDesktop ? <button type="button" className="csx-fbtn" onClick={() => setFiltersOpen(true)} aria-haspopup="dialog" data-testid="button-open-filters"><SlidersHorizontal size={20} aria-hidden="true" /> فیلتر{activeFilters.length ? <span className="n">{fa(activeFilters.length)}</span> : null}</button> : null}
+  {!isDesktop ? <ExcelExportButton placement="mobile-bar" kind="customers" params={(isBoard ? { ...sharedParams, status: cpkOn ? (status || undefined) : 'in_progress', priority: pPriority, hasPriority: pHasPriority } : params) as unknown as Record<string, unknown>} isAdmin={isAdmin} /> : null}
+        </span>
         {cpOn && !reg && can('customers.credit_check') ? <button type="button" className="cp-qbtn" onClick={() => setQcOpen(true)} data-testid="button-quick-credit">اعتبارسنجی سریع</button> : null}
         {canCreate && !(cpkOn && isBoard && !isDesktop) ? <button type="button" className={isDesktop ? 'csx-primary' : 'csx-primary csx-fab'} onClick={openCreate} data-testid="button-create-customer"><Plus size={20} aria-hidden="true" /> مشتری جدید</button> : null}
       </div>
@@ -483,11 +486,11 @@ export default function Customers() {
       {isDesktop ? <button type="button" className="csx-fbtn" onClick={() => setFiltersOpen(true)} aria-haspopup="dialog" data-testid="button-open-filters"><SlidersHorizontal size={20} aria-hidden="true" /> فیلتر{activeFilters.length ? <span className="n">{fa(activeFilters.length)}</span> : null}</button> : null}
       {!isBoard ? <p className="csx-cnt" aria-live="polite">{customers.isLoading ? 'در حال دریافت…' : `${fa(total)} مشتری`}{isDesktop ? ' · به‌روزرسانی خودکار هر ۳۰ ثانیه' : ''}</p> : null}
       <span className="grow" />
-      <ExcelExportButton kind="customers" params={(isBoard ? { ...sharedParams, status: cpkOn ? (status || undefined) : 'in_progress', priority: pPriority, hasPriority: pHasPriority } : params) as unknown as Record<string, unknown>} isAdmin={isAdmin} />
       {(isDesktop || cpkOn) ? <div className={`csx-viewseg${cpkOn ? " cpk-show" : ""}`} role="group" aria-label="نوع نمایش">
         <button type="button" className={view === 'table' ? 'active' : ''} aria-pressed={view === 'table'} onClick={() => setView('table')} data-testid="btn-view-table"><LayoutList size={17} aria-hidden="true" /> فهرست</button>
         <button type="button" className={view === 'board' ? 'active' : ''} aria-pressed={view === 'board'} onClick={() => setView('board')} data-testid="btn-view-board"><Kanban size={17} aria-hidden="true" /> {cpkOn ? 'ستون‌ها' : 'بورد'}</button>
       </div> : null}
+      {isDesktop ? <ExcelExportButton kind="customers" params={(isBoard ? { ...sharedParams, status: cpkOn ? (status || undefined) : 'in_progress', priority: pPriority, hasPriority: pHasPriority } : params) as unknown as Record<string, unknown>} isAdmin={isAdmin} /> : null}
       {isAdmin ? <button type="button" className="csx-ghost sm" onClick={() => setDuplicateReviewOpen(true)} data-testid="button-open-duplicate-customers"><UsersRound size={17} aria-hidden="true" /> ادغام تکراری‌ها</button> : null}
       {!(cpkOn && isBoard) ? <button type="button" className="csx-ghost sm" onClick={() => setColorSettingsOpen(true)} data-testid="button-open-priority-colors" aria-label="رنگ اولویت‌ها"><Palette size={17} aria-hidden="true" />{isDesktop ? ' رنگ اولویت‌ها' : ''}</button> : null}
     </div>

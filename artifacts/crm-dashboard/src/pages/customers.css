@@ -463,3 +463,14 @@ a.csx-primary, a.csx-ghost, a.csx-call { text-decoration: none; }
   .sf-mc-page.cpk-on-board .csx-tabs { overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding: 4px 0 10px; }
   .sf-mc-page.cpk-on-board .csx-tab { min-height: 44px; }
 }
+
+/* t1238 «خروجی اکسل» button (Armita r2): same size as «فیلتر»; mobile = 44px icon button */
+.t1238-xlbtn { min-height: 52px; }
+.t1238-xlbtn:disabled { opacity: .6; cursor: progress; }
+@media (max-width: 1023.98px) {
+  .t1238-xlbtn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; flex: 0 0 auto; }
+  .t1238-xlbtn .t1238-xlbtn-txt { display: none; }
+}
+
+/* t1238 mobile: keep the 44px export icon beside «فیلتر» on the customers bar */
+.t1238-mgroup { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }

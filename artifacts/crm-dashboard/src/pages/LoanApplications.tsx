@@ -380,7 +380,7 @@ export default function LoanApplications() {
                 <td><b className="lrx-amt">{fromBaleAmount(app)}</b>{fromBaleAmount(app) !== "—" && duration ? <div className="muted">{fa(Number(duration))} ماهه</div> : null}{app.approvedAmount ? <div className="lrx-ok">مصوب: {toman(app.approvedAmount)}</div> : null}</td>
                 <td><StatusCell app={app} /></td>
                 <td>{app.actionRequired ? <span className="csx-tag bad" title="نیازمند اقدام شما"><AlertCircle size={15} aria-hidden="true" /> شما</span> : <span>{turnLabel(app, bs)}</span>}</td>
-                <td><div>{app.customerSalespersonName || "بدون تخصیص"}</div><div className="muted">ثبت {jalaliDate(app.createdAt)}{app.salespersonNameSnapshot && app.salespersonNameSnapshot !== app.customerSalespersonName ? ` · ثبت‌کننده: ${app.salespersonNameSnapshot}` : ""}</div></td>{lastNoteOn ? <td className="lrx-note-cell" data-testid={`last-note-cell-${app.id}`}><LastNoteLine note={(app as { lastNote?: never }).lastNote} /></td> : null}
+                <td><div>{app.customerSalespersonName || "بدون تخصیص"}</div><div className="muted">ثبت {jalaliDate(app.createdAt)}{app.salespersonNameSnapshot && app.salespersonNameSnapshot !== app.customerSalespersonName ? ` · ثبت‌کننده: ${app.salespersonNameSnapshot}` : ""}</div></td>{lastNoteOn ? <td className="lrx-note-cell" data-testid={`last-note-cell-${app.id}`}><LastNoteLine variant="cell" note={(app as { lastNote?: never }).lastNote} /></td> : null}
                 <td><div className="csx-tact">{actionLink(app, true)}{deleteButton(app)}</div></td>
               </tr>;
             })}
@@ -473,8 +473,8 @@ export default function LoanApplications() {
           <button type="button" className={view !== "board" ? "active" : ""} aria-current={view !== "board" ? "true" : undefined} onClick={() => { setView("table"); setPage(1); }} data-testid="btn-view-table"><LayoutList size={18} /> فهرست</button>
           <button type="button" className={view === "board" ? "active" : ""} aria-current={view === "board" ? "true" : undefined} onClick={() => { setView("board"); setPage(1); }} data-testid="btn-view-board"><Kanban size={18} /> بُرد</button>
         </div>
-        <span className="grow" />
         <ExcelExportButton kind="loan-applications" params={queryParams as unknown as Record<string, unknown>} isAdmin={user?.role === "admin"} />
+        <span className="grow" />
         {adminToggle}
         <span className="muted d-only">به‌روزرسانی خودکار هر ۱۵ ثانیه</span>
       </div>
