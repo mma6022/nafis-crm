@@ -266,3 +266,19 @@ section.ldx { container-type: inline-size; container-name: ldx; }
 .lwz .lwz-done-acts .lwz-done-loan { border: 1px solid var(--nf-brand-300, #c7d2fe); }
 .lwz .lwz-done-close { background: none; border: 0; font: inherit; color: var(--nf-ink-muted, #667); text-decoration: underline; cursor: pointer; min-height: 44px; padding: 0 12px; }
 @media (max-width: 699.98px) { .lwz .lwz-done-acts { grid-template-columns: 1fr; } .lwz .lwz-done { padding-top: 16px; } }
+
+/* t1238 «آخرین یادداشت» در سطر درخواست تسهیلات (flag.requests_last_note_v1) — Armita r2: popover on click/tap */
+.lrx-lastnote { display: flex; flex-direction: column; gap: 2px; max-width: 240px; min-width: 0; margin-top: 4px; }
+.lrx-table .lrx-lastnote { margin-top: 0; }
+.lrx-lastnote-btn { all: unset; cursor: pointer; display: flex; gap: 4px; min-width: 0; max-width: 100%; font-size: 13px; border-radius: 6px; }
+.lrx-lastnote-btn:focus-visible { outline: 2px solid var(--nf-brand-600, #2563eb); outline-offset: 2px; }
+.lrx-lastnote-btn:hover .txt { text-decoration: underline; }
+.lrx-lastnote-btn .lbl { color: var(--nf-muted, #6b7280); white-space: nowrap; }
+.lrx-lastnote-btn .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lrx-lastnote .meta { font-size: 11px; color: var(--nf-muted, #6b7280); }
+.lrx-note-cell { max-width: 260px; }
+.t1238-note-pop { z-index: 1200; box-sizing: border-box; max-width: 360px; direction: rtl; text-align: right; background: #fff; color: var(--nf-ink, #111827); border: 1px solid var(--csx-line-strong, #d1d5db); border-radius: 14px; box-shadow: 0 12px 32px rgba(15, 23, 42, .18); padding: 12px 14px; outline: none; }
+.t1238-note-pop-meta { font-size: 12px; color: var(--nf-muted, #6b7280); margin-bottom: 6px; text-align: right; }
+.t1238-note-pop-meta b { color: var(--nf-ink, #111827); font-weight: 700; }
+.t1238-note-pop-text { font-size: 14px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; text-align: right; max-height: 50vh; overflow: auto; }
+

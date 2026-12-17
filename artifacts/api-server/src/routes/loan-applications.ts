@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { hasPlanSnapshotColumn, snapshotPlanNameSql } from "../lib/plan-label";
+import { lastNoteOn, latestNotes } from "../lib/requests-last-note"; // t1238
 import { customerSearchSql } from "../lib/customer-id-search";
 import { callReportDateBounds } from "../lib/call-report-filters";
 import { conditionAcceptsCreditRank } from "../lib/credit-rank-eligibility";
@@ -1490,7 +1491,12 @@ router.get("/loan-applications", requirePermission("loan_applications.view"), (r
     COALESCE((SELECT MAX(julianday(n.created_at)) FROM loan_application_notes n WHERE n.application_id=a.id),0),
     COALESCE((SELECT MAX(julianday(e.created_at)) FROM site_notification_events e WHERE e.resource_type='loan' AND e.resource_id=a.id),0))`;
   const rows = queryRows<any>(`SELECT a.*,c.name customer_name,cs.name customer_salesperson_name,p.name plan_name, p.bank_name plan_bank_name, ${snapshotPlanNameSql("a", hasPlanSnapshotColumn())} snapshot_plan_name ${source} ORDER BY ${loanRank.sql}${activity} DESC,a.id DESC LIMIT ? OFFSET ?`, [...params, ...loanRank.params, limit, (page - 1) * limit]);
-  const items = rows.map((row) => shape(row, u));
+  let items = rows.map((row) => shape(row, u));
+  // t1238 «آخرین یادداشت» (flag.requests_last_note_v1, OFF → list JSON unchanged): one query for the whole page.
+  if (lastNoteOn()) {
+    const notes = latestNotes(items.map((item: any) => Number(item.id)));
+    items = items.map((item: any) => ({ ...item, lastNote: notes.get(Number(item.id)) ?? null }));
+  }
   if (req.query.mode === "board") {
     const board: Record<string, any[]> = {};
     for (const item of items) (board[item.businessStatus] ??= []).push(item);

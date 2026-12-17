@@ -30,6 +30,7 @@ import "./customers.css";
 import "./loan-requests.css";
 import { CustomerIdBadge, CustomerName, customerNameText } from '@/components/customer/CustomerName';
 import { caseDisplayLabel } from '@/lib/multi-case-plan-label';
+import { ExcelExportButton, LastNoteLine, useT1238Me } from '@/features/admin-excel-export'; // t1238
 
 const STAGE_LABELS: Record<string, string> = {
   draft: "پیش‌نویس",
@@ -110,6 +111,8 @@ export default function LoanApplications() {
     user?.role === "admin" ||
     user?.permissions?.includes("loan_applications.delete");
   const isFunder = user?.role === "funder";
+  const t1238 = useT1238Me(); // t1238 flags (both default OFF)
+  const lastNoteOn = t1238.data?.lastNote?.enabled === true;
   const isSalesperson = user?.role === "salesperson";
 
   const [view, setView] = useTableState<'table' | 'board'>('applications.view', 'table');
@@ -360,13 +363,14 @@ export default function LoanApplications() {
             {stage ? <div className="lrx-stage">مرحله: <b>{stage}</b></div> : null}
             {!app.actionRequired && turnLabel(app, bs) !== "—" ? <div className="muted">نوبت اقدام: {turnLabel(app, bs)}</div> : null}
             <div className="muted">{app.customerSalespersonName || "بدون کارشناس فروش"} · ثبت {jalaliDate(app.createdAt)}</div>
+            {lastNoteOn ? <LastNoteLine note={(app as { lastNote?: never }).lastNote} /> : null}
             <div className="lrx-cact">{actionLink(app)}{deleteButton(app)}</div>
           </article>;
         })}
       </div>
       <div className="csx-tablewrap">
         <table className="csx-table lrx-table" data-testid="loan-table">
-          <thead><tr><th scope="col">مشتری / پرونده · طرح</th><th scope="col">مبلغ (تومان)</th><th scope="col">وضعیت و مرحله</th><th scope="col">نوبت اقدام</th><th scope="col">کارشناس فروش / ثبت</th><th scope="col"><span className="csx-sr">عملیات</span></th></tr></thead>
+          <thead><tr><th scope="col">مشتری / پرونده · طرح</th><th scope="col">مبلغ (تومان)</th><th scope="col">وضعیت و مرحله</th><th scope="col">نوبت اقدام</th><th scope="col">کارشناس فروش / ثبت</th>{lastNoteOn ? <th scope="col">آخرین یادداشت</th> : null}<th scope="col"><span className="csx-sr">عملیات</span></th></tr></thead>
           <tbody>
             {apps.map((app) => {
               const bs = loanBusinessStatus(app);
@@ -376,7 +380,7 @@ export default function LoanApplications() {
                 <td><b className="lrx-amt">{fromBaleAmount(app)}</b>{fromBaleAmount(app) !== "—" && duration ? <div className="muted">{fa(Number(duration))} ماهه</div> : null}{app.approvedAmount ? <div className="lrx-ok">مصوب: {toman(app.approvedAmount)}</div> : null}</td>
                 <td><StatusCell app={app} /></td>
                 <td>{app.actionRequired ? <span className="csx-tag bad" title="نیازمند اقدام شما"><AlertCircle size={15} aria-hidden="true" /> شما</span> : <span>{turnLabel(app, bs)}</span>}</td>
-                <td><div>{app.customerSalespersonName || "بدون تخصیص"}</div><div className="muted">ثبت {jalaliDate(app.createdAt)}{app.salespersonNameSnapshot && app.salespersonNameSnapshot !== app.customerSalespersonName ? ` · ثبت‌کننده: ${app.salespersonNameSnapshot}` : ""}</div></td>
+                <td><div>{app.customerSalespersonName || "بدون تخصیص"}</div><div className="muted">ثبت {jalaliDate(app.createdAt)}{app.salespersonNameSnapshot && app.salespersonNameSnapshot !== app.customerSalespersonName ? ` · ثبت‌کننده: ${app.salespersonNameSnapshot}` : ""}</div></td>{lastNoteOn ? <td className="lrx-note-cell" data-testid={`last-note-cell-${app.id}`}><LastNoteLine variant="cell" note={(app as { lastNote?: never }).lastNote} /></td> : null}
                 <td><div className="csx-tact">{actionLink(app, true)}{deleteButton(app)}</div></td>
               </tr>;
             })}
@@ -469,6 +473,7 @@ export default function LoanApplications() {
           <button type="button" className={view !== "board" ? "active" : ""} aria-current={view !== "board" ? "true" : undefined} onClick={() => { setView("table"); setPage(1); }} data-testid="btn-view-table"><LayoutList size={18} /> فهرست</button>
           <button type="button" className={view === "board" ? "active" : ""} aria-current={view === "board" ? "true" : undefined} onClick={() => { setView("board"); setPage(1); }} data-testid="btn-view-board"><Kanban size={18} /> بُرد</button>
         </div>
+        <ExcelExportButton kind="loan-applications" params={queryParams as unknown as Record<string, unknown>} isAdmin={user?.role === "admin"} />
         <span className="grow" />
         {adminToggle}
         <span className="muted d-only">به‌روزرسانی خودکار هر ۱۵ ثانیه</span>

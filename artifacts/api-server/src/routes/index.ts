@@ -218,6 +218,8 @@ router.use(myPerformanceV12Router); // عملکرد من v1.2 (flag.my_performan
 router.use(planNewsRouter); // t1113 «خبر فوری طرح‌ها» + «اعلام عمومی» (flag.crm_plan_news_popup_v1 / flag.crm_announcements_v1, OFF → empty / 404)
 router.use(documentCatalogRouter); // t1050 «تعریف مدارک» (flag.bale_doc_tagging_v1, OFF → 404)
 router.use(attendanceRouter); // attendance v1 (flag.attendance_v1, absent = OFF → /me enabled:false, other routes 404)
+import adminExcelExportRouter from "./admin-excel-export"; // t1238
+router.use(adminExcelExportRouter); // t1238 خروجی اکسل ادمین (flag.admin_excel_export_v1, absent = OFF → 404)
 router.use(userMonitoringRouter); // t1227 «مانیتورینگ کاربران» (flag.user_monitoring_v1, absent = OFF → /me enabled:false, other routes 404/403)
 router.use(baleBotRouter); // Bale bot inbox v1.0 (flag.bale_bot, OFF → falls through, no network)
 router.use(consultTagsRouter); // t1006 «برچسب‌های مشاوره» (flag.consult_tags_v1, OFF → /me enabled:false, دیگر مسیرها ۴۰۴؛ بدون جدول، بدون ارسال)
