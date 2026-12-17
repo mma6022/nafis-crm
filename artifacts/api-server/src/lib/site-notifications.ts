@@ -155,15 +155,31 @@ export function installSiteNotifications() {
   catch(error){crmDb.exec("ROLLBACK");throw error;}
 }
 
+/** t1241: ISO cutoff for Sarina's extra loan visibility, or null when OFF / not Sarina / malformed updated_at (fail closed). */
+export const REGISTRAR_LOAN_NOTIFICATIONS_FLAG = "flag.registrar_loan_notifications_v1";
+const REGISTRAR_LOAN_NOTIFICATIONS_USER_ID = 7; // سارینا تاجیک
+function registrarLoanCutoff(user: AuthUser): string | null {
+  if (user.role!=="registrar" || Number(user.id)!==REGISTRAR_LOAN_NOTIFICATIONS_USER_ID) return null;
+  try {
+    const row = queryRow<{ value: string; updated_at: string | null }>("SELECT value,updated_at FROM call_queue_settings WHERE key=?", [REGISTRAR_LOAN_NOTIFICATIONS_FLAG]);
+    if (!row || String(row.value)!=="1") return null;
+    const at = String(row.updated_at ?? "");
+    // Must be the same UTC ISO form the triggers write (strftime('%Y-%m-%dT%H:%M:%fZ','now')), otherwise string compare is meaningless.
+    return /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$/.test(at) ? at : null;
+  } catch { return null; }
+}
 function permitted(user: AuthUser) {
   const permissions = user.role==="admin" ? null : [...user.permissions,...(user.role==="registrar"?["instagram.staff"]:[])];
   // Notification delivery is narrower than permission to browse CRM records.
   const assigned = user.role!=="admin";
-  // t1241: the registrar («کارشناس ثبت», customer_scope=all, no salesperson_id) reviews every loan file, but generic rows were
+  // t1241: Sarina («کارشناس ثبت», user 7, role registrar, no salesperson_id) reviews every loan file, but generic rows are
   // limited to customers whose salesperson_id equals hers (NULL -> -1), so loan-file change/note events never reached her bell.
-  // Registrar now also receives loan / loan_draft events of every customer; other generic rows keep the owner rule.
+  // Behind flag.registrar_loan_notifications_v1 (absent/'0' = OFF) she also receives loan / loan_draft events of every customer,
+  // but only those created at/after the flag row's updated_at (= the moment it was switched ON), so old events never flood her.
+  // Only user 7; other registrars and all sales experts keep the owner rule. Other generic rows keep the owner rule.
   const ownerMatch = "(CASE WHEN c.id IS NOT NULL THEN c.salesperson_id ELSE e.owner_id END=?)";
-  const owner = !assigned ? "1" : user.role==="registrar" ? `(${ownerMatch} OR e.resource_type IN ('loan','loan_draft'))` : ownerMatch;
+  const cutoff = registrarLoanCutoff(user);
+  const owner = !assigned ? "1" : cutoff ? `(${ownerMatch} OR (e.resource_type IN ('loan','loan_draft') AND e.created_at>=?))` : ownerMatch;
   // Assistant rows (recipient_user_id set) reach only their addressee, re-checked at read time with the current role scoping:
   // registrar/admin (Sarina) as addressed; a sales expert only while the customer is still theirs (never Sarina rows); trainees / excluded never.
   const blocked = EXCLUDED_USER_IDS.includes(user.id) || (user.role==="salesperson" && (!user.salespersonId || TRAINEE_SALESPERSON_IDS.includes(user.salespersonId)));
@@ -174,7 +190,7 @@ function permitted(user: AuthUser) {
   const mine = blocked ? "0" : `e.recipient_user_id=? AND ((c.id IS NOT NULL${wide ? "" : " AND c.salesperson_id=? AND COALESCE(e.actor_key,'')<>'assistant:sarina'"}) OR e.resource_type='bale-unknown' OR e.kind='urgent-change' OR (e.resource_type IN ('expert-analysis','cq-discipline-me')${wide ? "" : ` AND e.owner_id=${Number(user.salespersonId ?? -1)}`}) OR (e.resource_type='cq-discipline'${wide ? "" : " AND 0"}) OR (e.resource_type='bale-silence'${user.role==="admin" ? "" : " AND 0"}))`;
   return {
     sql:`((e.recipient_user_id IS NULL AND ${owner} ${permissions ? `AND e.permission IN (${permissions.length?permissions.map(()=>"?").join(","):"NULL"})` : ""}) OR (${mine}))`,
-    params:[...(assigned?[user.salespersonId??-1]:[]),...(permissions??[]),...(blocked?[]:[user.id,...(wide?[]:[user.salespersonId??-1])])],
+    params:[...(assigned?[user.salespersonId??-1]:[]),...(cutoff?[cutoff]:[]),...(permissions??[]),...(blocked?[]:[user.id,...(wide?[]:[user.salespersonId??-1])])],
   };
 }
 function from(user: AuthUser) {
@@ -269,7 +285,7 @@ export function createSiteNotificationRouter() {
     // perf t1018: the unread/page counts and the latest id scan every event (and rebuild the customer-merge view) on each 5 s bell poll.
     // Reuse them while nothing that feeds them changed: newest event id, this user's read count and watermark are in the key;
     // the 10 s TTL bounds staleness for customer re-assignment/merge (those change scope without touching the key).
-    const countsKey=`site-notification-counts:${user.id}:${user.role}:${user.salespersonId??""}:${
+    const countsKey=`site-notification-counts:${user.id}:${user.role}:${user.salespersonId??""}:${registrarLoanCutoff(user)??"-"}:${
       queryRow<{n:number}>("SELECT COALESCE(MAX(id),0) n FROM site_notification_events")?.n??0}:${
       queryRow<{n:number}>("SELECT COUNT(*) n FROM site_notification_reads WHERE user_id=?",[user.id])?.n??0}:${
       queryRow<{n:number}>("SELECT COALESCE(MAX(last_read_id),0) n FROM site_notification_watermarks WHERE user_id=?",[user.id])?.n??0}`;
@@ -281,7 +297,7 @@ export function createSiteNotificationRouter() {
         latest:queryRow<{n:number}>(`SELECT COALESCE(MAX(e.id),0) n ${scope.sql}`,scope.params)?.n??0};
     });
     const assigned=user.role!=="admin";
-    const cacheKey=`site-notifications:${user.id}:${user.role}:${user.salespersonId??""}:${before??""}:${limit}:${req.query.page??""}:${req.query.unreadOnly??""}`;
+    const cacheKey=`site-notifications:${user.id}:${user.role}:${user.salespersonId??""}:${registrarLoanCutoff(user)??"-"}:${before??""}:${limit}:${req.query.page??""}:${req.query.unreadOnly??""}`;
     const body=perfCacheGetOrSet(cacheKey,1500,()=>{
       const customerIds=perfCacheGetOrSet(`site-cust-ids:${user.role}:${user.salespersonId??"all"}`,15_000,()=>
         queryRows<{id:number}>(`SELECT id FROM customers WHERE merged_into_customer_id IS NULL ${assigned?"AND salesperson_id=?":""} ORDER BY id`,
