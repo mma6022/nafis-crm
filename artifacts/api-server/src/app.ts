@@ -22,6 +22,7 @@ import { customerChatRouter } from "./routes/customer-chat";
 import instagramWebhookRouter from "./routes/instagram-webhook";
 import whatsappWebhookRouter from "./routes/whatsapp-webhook";
 import { mountMetaKycRoutes } from "./routes/meta-kyc";
+import { mountPublicSocialMediaRoutes } from "./routes/social-bots";
 import { mountMetaLegalRoutes } from "./routes/meta-legal";
 import manychatRouter from "./routes/manychat";
 import simotelCallEventsRouter from "./routes/simotel-call-events";
@@ -84,6 +85,8 @@ mountBroadcastClickRedirect(app);
 mountMetaLegalRoutes(app);
 // Meta-safe KYC web wizard (/meta-kyc/:token & /api/public/meta-kyc/:token/...)
 mountMetaKycRoutes(app);
+// Public HTTPS media fetch for Instagram Graph API content publishing (flag.social_channels_schedule_v1)
+mountPublicSocialMediaRoutes(app);
 app.use(cors({ credentials: true, origin: true }));
 // Meta signature verification must operate on the exact unparsed request bytes.
 app.use(

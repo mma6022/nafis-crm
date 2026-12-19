@@ -85,3 +85,97 @@ html[data-theme="dark"] .sb-pflw{--sb-fade:#141b31}
 .sb-pflw[data-fade-l] .sb-pfl{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 30px);mask-image:linear-gradient(to right,transparent 0,#000 30px)}
 .sb-pflw[data-fade-r][data-fade-l] .sb-pfl{-webkit-mask-image:linear-gradient(to left,transparent 0,#000 30px, #000 calc(100% - 30px),transparent 100%);mask-image:linear-gradient(to left,transparent 0,#000 30px,#000 calc(100% - 30px),transparent 100%)}
 .sb-pflw::before,.sb-pflw::after{display:none}
+
+
+/* ---- Visual Instagram Publishing & Scheduled Queue (flag.social_channels_schedule_v1) ---- */
+.sb-dot.sb-instagram{background:linear-gradient(135deg,#152b6e 0%,#7b2cbf 52%,#bc9252 100%);color:#fff}
+.sh-chip.navy{background:#e8eefc;color:#152b6e;border:1px solid #c5d4f7}
+.sh-chip.gold{background:#fbf5e9;color:#8a6423;border:1px solid #e7d1a4}
+.sh-chip.muted{background:#eef1f6;color:#5a647a;border:1px solid #d7dce6}
+.sbc-tab-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#bc9252;color:#fff;font-size:11px;font-weight:700;margin-inline-start:6px}
+.sh-tab.on .sbc-tab-badge{background:#152b6e;color:#fff}
+
+/* Brand accent consistency (Navy #152b6e & Gold #bc9252) */
+.sbc-page-brand .sh-btn.pri{background:#152b6e;border-color:#152b6e;color:#fff}
+.sbc-page-brand .sh-btn.pri:hover:not(:disabled){background:#1c388c;border-color:#1c388c}
+.sbc-page-brand .sh-tab.on{color:#152b6e;border-bottom-color:#bc9252}
+.sbc-page-brand .sh-stp.on b,.sbc-page-brand .sh-stp.done b{background:#152b6e;color:#fff;border-color:#152b6e}
+
+/* Visual Instagram Banner & Format Selector */
+.sb-ig-banner{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:12px;background:linear-gradient(135deg,#f3f6fd 0%,#fbf6ec 100%);border:1px solid #d9c499;color:#152b6e}
+.sb-ig-banner strong{display:block;font-size:14px;margin-bottom:2px}
+.sb-ig-banner p{margin:0;font-size:12.5px;color:#4a5568;line-height:1.6}
+.sb-ig-formats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sb-ig-fmt{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:68px;padding:10px 8px;border-radius:12px;border:1.5px solid #d7dfef;background:#fff;color:#152b6e;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s;font-family:inherit}
+.sb-ig-fmt b{font-size:13px}
+.sb-ig-fmt small{font-size:11.5px;color:#64748b}
+.sb-ig-fmt.on{border-color:#bc9252;background:#fbf6ec;box-shadow:0 0 0 2px rgba(188,146,82,.2)}
+
+/* Media upload box & thumbnails */
+.sb-upload-box{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:92px;padding:16px;border:1.5px dashed #b9c5dc;border-radius:12px;background:#f8faff;color:#152b6e;cursor:pointer;text-align:center;transition:border-color .15s,background .15s}
+.sb-upload-box:hover{border-color:#bc9252;background:#fbf8f1}
+.sb-upload-box small{color:#64748b;font-size:12px}
+.sb-media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;margin-top:8px}
+.sb-media-thumb{position:relative;border-radius:10px;overflow:hidden;border:1px solid #d7dfef;background:#0f172a;aspect-ratio:1/1}
+.sb-media-thumb img,.sb-media-thumb video{width:100%;height:100%;object-fit:cover;display:block}
+.sb-media-rm{position:absolute;top:4px;left:4px;width:28px;height:28px;border-radius:999px;border:none;background:rgba(15,23,42,.78);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.sb-media-kind{position:absolute;bottom:4px;right:4px;padding:2px 6px;border-radius:6px;background:rgba(21,43,110,.85);color:#fff;font-size:10.5px}
+
+/* Live Instagram Preview Card */
+.sb-ig-preview{border:1px solid #dbe2ef;border-radius:14px;background:#fff;overflow:hidden;max-width:340px;width:100%;margin-inline:auto;box-shadow:0 4px 16px rgba(21,43,110,.06)}
+.sb-ig-prev-h{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #eef2f8}
+.sb-ig-prev-h b{font-size:13px;color:#152b6e}
+.sb-ig-prev-h small{font-size:11px;color:#64748b;margin-inline-start:auto}
+.sb-ig-prev-m{position:relative;aspect-ratio:1/1;background:#f1f4fa;display:flex;align-items:center;justify-content:center;color:#7a8499;font-size:12.5px}
+.sb-ig-prev-m img,.sb-ig-prev-m video{width:100%;height:100%;object-fit:cover;display:block}
+.sb-ig-prev-count{position:absolute;top:8px;left:8px;padding:3px 8px;border-radius:999px;background:rgba(21,43,110,.84);color:#fff;font-size:11px;font-weight:600}
+.sb-ig-prev-cap{padding:10px 12px;font-size:12.5px;line-height:1.65;color:#1e293b;white-space:pre-wrap;max-height:110px;overflow:auto}
+
+/* Schedule Picker */
+.sb-sched-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:end}
+.sb-sched-sel{width:100%;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-family:inherit;font-size:14px}
+.sb-sched-summary{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:10px;background:#f3f6fd;border:1px solid #c5d4f7;color:#152b6e;font-size:13px;font-weight:600}
+.sb-sched-summary svg{flex-shrink:0;color:#bc9252}
+
+/* Scheduled Queue Tab */
+.sb-q-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.sb-q-flt{min-height:38px;padding:6px 14px;border-radius:999px;border:1px solid #d5dceb;background:#fff;color:#334155;font-family:inherit;font-size:13px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.sb-q-flt.on{background:#152b6e;border-color:#152b6e;color:#fff;font-weight:600}
+.sb-sched-card{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:14px;border:1px solid #dbe2ef;background:#fff}
+.sb-sched-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sb-sched-time{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#152b6e;background:#f3f6fd;padding:4px 10px;border-radius:8px}
+.sb-sched-body{display:flex;gap:12px;align-items:flex-start}
+.sb-sched-thumb{width:64px;height:64px;border-radius:10px;overflow:hidden;flex-shrink:0;border:1px solid #dbe2ef;background:#f1f5f9}
+.sb-sched-thumb img,.sb-sched-thumb video{width:100%;height:100%;object-fit:cover;display:block}
+.sb-sched-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid #eef2f8}
+.sb-sched-actions .sh-btn{min-height:40px}
+
+/* Channel visual badge & edit */
+.sb-ch-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:#fbf5e9;color:#8a6423;border:1px solid #e7d1a4;font-size:11.5px;font-weight:600}
+
+/* Dark theme support */
+html[data-theme="dark"] .sb-ig-banner{background:linear-gradient(135deg,#182240 0%,#262019 100%);border-color:#5a4826;color:#e8eefc}
+html[data-theme="dark"] .sb-ig-banner p{color:#b5bfd6}
+html[data-theme="dark"] .sb-ig-fmt{background:#141b31;border-color:#2b3659;color:#e2e8f5}
+html[data-theme="dark"] .sb-ig-fmt.on{background:#262019;border-color:#bc9252}
+html[data-theme="dark"] .sb-upload-box{background:#141b31;border-color:#33406b;color:#e2e8f5}
+html[data-theme="dark"] .sb-ig-preview,html[data-theme="dark"] .sb-sched-card{background:#141b31;border-color:#2b3659}
+html[data-theme="dark"] .sb-ig-prev-cap{color:#d8e0f0}
+html[data-theme="dark"] .sb-sched-sel{background:#141b31;border-color:#33406b;color:#e8eefc}
+html[data-theme="dark"] .sb-sched-summary,html[data-theme="dark"] .sb-sched-time{background:#1a2547;border-color:#33406b;color:#e8eefc}
+html[data-theme="dark"] .sb-q-flt{background:#141b31;border-color:#2b3659;color:#c9d2ea}
+html[data-theme="dark"] .sb-q-flt.on{background:#bc9252;border-color:#bc9252;color:#111827}
+
+/* Mobile (>=44px touch targets, column-reverse wizard footer, no overflow at 390px) */
+@media (max-width:640px){
+  .sbc-tabs .sh-tab{min-height:44px;padding:8px 12px}
+  .sb-q-flt,.sb-sched-actions .sh-btn,.sb-var,.sb-retry{min-height:44px}
+  .sb-ig-formats{grid-template-columns:1fr}
+  .sb-sched-grid{grid-template-columns:1fr 1fr}
+  .sb-sched-grid > :first-child{grid-column:1 / -1}
+  .sh-wz-f{flex-direction:column-reverse;gap:8px;align-items:stretch}
+  .sh-wz-f .sh-sp{display:none}
+  .sh-wz-f .sh-btn{width:100%;min-height:44px;justify-content:center}
+  .sb-sched-body{flex-direction:column}
+  .sb-sched-thumb{width:100%;height:160px}
+}

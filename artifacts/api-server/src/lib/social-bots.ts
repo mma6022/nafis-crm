@@ -29,6 +29,35 @@ import { FLOW_API_BASE, flowFlagOn } from "./customer-bot-platform";
 import { setWaFlowKick, waAttemptSend } from "./whatsapp-bot";
 import { igAttemptSend, setIgFlowKick } from "./instagram-bot";
 import { setMetaKycFlowKick } from "./meta-kyc";
+import {
+  SB_IG_CAPTION_MAX,
+  SB_MEDIA_MAX_BYTES,
+  igCheckBusinessAccount,
+  igPublishChannelPost,
+  jalaliTehranToUtcIso,
+  parseScheduleInput,
+  sbGetMediaFile,
+  sbParseMediaJson,
+  sbResolveMediaTokens,
+  sbStoreMedia,
+  setSbIgPollDelayMs,
+  setSbPublicBaseUrl,
+  utcIsoToJalaliTehran,
+  type IgPostFormat,
+  type SbMediaItem,
+} from "./social-channel-schedule";
+export {
+  SB_IG_CAPTION_MAX,
+  SB_MEDIA_MAX_BYTES,
+  jalaliTehranToUtcIso,
+  sbGetMediaFile,
+  sbStoreMedia,
+  setSbIgPollDelayMs,
+  setSbPublicBaseUrl,
+  utcIsoToJalaliTehran,
+  type IgPostFormat,
+  type SbMediaItem,
+};
 
 /** t1247: wake the Bale outbox (it drains the customer-flow queue and delivers every platform's rows) right after a Telegram
  *  update went through the shared pipeline, instead of waiting for its 10 s tick. Set by routes/bale-bot.ts. */
@@ -37,9 +66,11 @@ export const setSbFlowKick = (k: (() => void) | null) => { flowKick = k; setWaFl
 
 export const SB_FLAG = "flag.social_bots_v1";
 export const SC_FLAG = "flag.social_channels_v1";
+export const SC_SCHED_FLAG = "flag.social_channels_schedule_v1";
 const setting = (k: string) => { try { return queryRow<{ value: string }>("SELECT value FROM call_queue_settings WHERE key=?", [k])?.value; } catch { return undefined; } };
 export const sbOn = () => setting(SB_FLAG) === "1";
 export const scOn = () => setting(SC_FLAG) === "1";
+export const scSchedOn = () => setting(SC_SCHED_FLAG) === "1";
 
 export type Platform = "bale" | "telegram" | "rubika" | "eitaa" | "whatsapp" | "instagram";
 export type PlatformInfo = { key: Platform; label: string; botLabel: string; inbox: boolean; channel: boolean; sentinel: number | null; note: string | null; blocked: string | null };
@@ -75,7 +106,12 @@ export type CallResult<T = any> = { ok: true; result: T } | { ok: false; code: s
 export function sbRedact(s: unknown, ...tokens: (string | null | undefined)[]): string {
   let t = String(s ?? "");
   for (const k of tokens) if (k && k.length >= 8) t = t.split(k).join("<redacted>");
-  return t.replace(/bot[^/\s"']+/gi, m => (/\d+:/.test(m) ? "bot<redacted>" : m)).replace(/\d{3,15}:[A-Za-z0-9_-]{16,}/g, "<redacted>").slice(0, 200);
+  return t
+    .replace(/access_token=[^&\s"']+/gi, "access_token=<redacted>")
+    .replace(/\b(?:EAA|IGAA|IGQV)[A-Za-z0-9_-]{16,}/g, "<redacted>")
+    .replace(/bot[^/\s"']+/gi, m => (/\d+:/.test(m) ? "bot<redacted>" : m))
+    .replace(/\d{3,15}:[A-Za-z0-9_-]{16,}/g, "<redacted>")
+    .slice(0, 200);
 }
 async function post(url: string, body: Record<string, unknown>, timeoutMs = 20_000): Promise<{ status: number; json: any } | { network: true }> {
   const ac = new AbortController(); const t = setTimeout(() => ac.abort(), timeoutMs);
@@ -130,7 +166,23 @@ export function ensureSbSchema(): void {
       error_code TEXT, remote_id TEXT, tries INTEGER NOT NULL DEFAULT 0, retry_at TEXT, sent_at TEXT, UNIQUE(post_id, channel_id));
     CREATE INDEX IF NOT EXISTS ix_sbpt_status ON sb_post_targets(status, retry_at);
     CREATE TABLE IF NOT EXISTS sb_log(id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, user_id INTEGER, action TEXT NOT NULL, outcome TEXT NOT NULL, detail TEXT);
+    CREATE TABLE IF NOT EXISTS sb_media(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, mime_type TEXT NOT NULL, filename TEXT NOT NULL, file_path TEXT NOT NULL, size_bytes INTEGER NOT NULL, created_by INTEGER, created_at TEXT NOT NULL);
   `);
+  // Additive columns for visual Instagram publishing & scheduled posts (flag.social_channels_schedule_v1)
+  const addCol = (table: string, col: string, def: string) => {
+    const cols = queryRows<{ name: string }>(`PRAGMA table_info(${table})`).map(r => r.name);
+    if (!cols.includes(col)) crmDb.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+  };
+  addCol("sb_channels", "token_ct", "TEXT");
+  addCol("sb_channels", "token_key_id", "TEXT");
+  addCol("sb_channels", "ig_user_id", "TEXT");
+  addCol("sb_channels", "meta_json", "TEXT");
+  addCol("sb_posts", "scheduled_at", "TEXT");
+  addCol("sb_posts", "media_json", "TEXT");
+  addCol("sb_posts", "ig_format", "TEXT");
+  addCol("sb_posts", "canceled_at", "TEXT");
+  addCol("sb_posts", "claimed_at", "TEXT");
+  crmDb.exec("CREATE INDEX IF NOT EXISTS ix_sbp_sched ON sb_posts(status, scheduled_at)");
   const seed: Array<[string, string]> = [
     ["brand_name", "نام مجموعه"], ["bale_bot_id", "آیدی ربات بله"], ["telegram_bot_id", "آیدی ربات تلگرام"], ["rubika_bot_id", "آیدی ربات روبیکا"],
     ["bale_channel_id", "آیدی کانال بله"], ["telegram_channel_id", "آیدی کانال تلگرام"], ["rubika_channel_id", "آیدی کانال روبیکا"], ["eitaa_channel_id", "آیدی کانال ایتا"],
@@ -139,7 +191,10 @@ export function ensureSbSchema(): void {
   seed.forEach(([k, l], i) => execute("INSERT OR IGNORE INTO sb_vars(key,label,value,sort) VALUES(?,?,?,?)", [k, l, k === "brand_name" ? "نفیس وام" : "", i]));
   schemaReady = true;
 }
-const now = () => new Date().toISOString();
+let clockImpl: () => Date = () => new Date();
+export const setSbClock = (f: (() => Date) | null) => { clockImpl = f ?? (() => new Date()); };
+const nowDate = () => clockImpl();
+const now = () => nowDate().toISOString();
 export function sbLog(userId: number | null, action: string, outcome: string, detail?: Record<string, unknown>) {
   try { execute("INSERT INTO sb_log(at,user_id,action,outcome,detail) VALUES(?,?,?,?,?)", [now(), userId, action, outcome, detail ? JSON.stringify(detail).slice(0, 800) : null]); } catch { /* never blocks */ }
 }
@@ -227,7 +282,20 @@ export function sbPlatformsView(u: SbUser) {
     if (pi.key === "bale") { connected = !!shared?.token_ct && shared.status === "on"; username = shared?.bot_username ?? null; status = connected ? "on" : "off"; }
     else if (pi.key === "eitaa") { connected = !!pub?.token_ct && pub.status === "on"; username = pub?.username ?? null; status = connected ? "on" : "off"; }
     else { const b = platformBot(pi.key); connected = !!b?.token_ct && b.status === "platform_on"; username = b?.bot_username ?? null; status = b?.last_error ? "err" : connected ? "on" : "off"; }
-    return { key: pi.key, label: pi.label, botLabel: pi.botLabel, inbox: pi.inbox, channel: pi.channel, note: pi.note, blocked: pi.blocked, connected, username, status, canConnect: sbIsSuper(u) && !pi.blocked && pi.key !== "bale" };
+    const igVisual = pi.key === "instagram" && scSchedOn();
+    return {
+      key: pi.key,
+      label: pi.label,
+      botLabel: pi.botLabel,
+      inbox: pi.inbox,
+      channel: igVisual ? true : pi.channel,
+      note: igVisual ? "انتشار تصویری (پست، ریلز و آلبوم اسلایدی) از طریق حساب کسب‌وکار اینستاگرام در Meta." : pi.note,
+      blocked: igVisual ? null : pi.blocked,
+      connected,
+      username,
+      status,
+      canConnect: sbIsSuper(u) && !pi.blocked && pi.key !== "bale",
+    };
   });
 }
 
@@ -389,23 +457,119 @@ export function sbArchiveFooter(u: SbUser, id: number) {
 }
 
 /* ---------------- channels ---------------- */
-const CHAT_REF_RE = /^(@[A-Za-z0-9_]{4,64}|-?\d{5,20}|[A-Za-z0-9_-]{6,64})$/;
+const CHAT_REF_RE = /^(@[A-Za-z0-9_.]{3,64}|-?\d{5,20}|[A-Za-z0-9_-]{6,64})$/;
+const IG_USER_ID_RE = /^\d{5,30}$/;
+const IG_TOKEN_RE = /^[A-Za-z0-9_.:|-]{20,512}$/;
+
+function openChannelToken(c: { id: number; token_ct?: string | null }): string | null {
+  if (!c?.token_ct) return null;
+  try { return openBotToken(envImpl(), c.token_ct, "sb-channel:" + c.id).plaintext; } catch { return null; }
+}
+function openInstagramChannelCreds(c: { id: number; token_ct?: string | null; ig_user_id?: string | null }): { igUserId: string; accessToken: string } | null {
+  const tok = openChannelToken(c);
+  if (tok && c.ig_user_id) return { igUserId: String(c.ig_user_id), accessToken: tok };
+  // Optional fallback to the connected Instagram Business bot (bale_bots user_id = -5) if per-channel token is absent
+  const b = platformBot("instagram");
+  if (b && b.token_ct && b.status === "platform_on") {
+    try {
+      const parsed = JSON.parse(openBotToken(envImpl(), b.token_ct, baleBotAad(b.id, b.user_id)).plaintext);
+      const igId = c.ig_user_id || parsed?.igAccountId || b.bot_user_id;
+      const accessToken = parsed?.accessToken;
+      if (igId && accessToken) return { igUserId: String(igId), accessToken: String(accessToken) };
+    } catch { /* ignore */ }
+  }
+  return null;
+}
+function channelRowReady(c: { id: number; platform: Platform; token_ct?: string | null; ig_user_id?: string | null }): boolean {
+  if (c.platform === "instagram") {
+    if (!scSchedOn()) return false;
+    return !!openInstagramChannelCreds(c);
+  }
+  return channelPublisherReady(c.platform);
+}
 export function sbChannels() {
   ensureSbSchema();
-  return queryRows<any>("SELECT id,platform,title,chat_ref chatRef,status,last_check_at lastCheckAt,last_error lastError FROM sb_channels WHERE archived_at IS NULL ORDER BY platform,id")
-    .map(c => ({ ...c, platformLabel: platformInfo(c.platform)?.label ?? c.platform, ready: channelPublisherReady(c.platform) }));
+  const rows = queryRows<any>(
+    "SELECT id,platform,title,chat_ref chatRef,status,last_check_at lastCheckAt,last_error lastError,ig_user_id igUserId,token_ct FROM sb_channels WHERE archived_at IS NULL ORDER BY platform,id"
+  );
+  return rows
+    .filter(c => c.platform !== "instagram" || scSchedOn())
+    .map(c => ({
+      id: c.id,
+      platform: c.platform as Platform,
+      platformLabel: platformInfo(c.platform)?.label ?? c.platform,
+      title: c.title,
+      chatRef: c.chatRef,
+      status: c.status,
+      lastCheckAt: c.lastCheckAt,
+      lastError: c.lastError,
+      igUserId: c.platform === "instagram" ? (c.igUserId ?? null) : null,
+      hasToken: c.platform === "instagram" ? !!c.token_ct : undefined,
+      visual: c.platform === "instagram",
+      ready: channelRowReady({ id: c.id, platform: c.platform, token_ct: c.token_ct, ig_user_id: c.igUserId }),
+    }));
 }
 export function sbAddChannel(u: SbUser, body: any) {
   ensureSbSchema(); if (!sbIsSuper(u)) throw new SbError(403, "forbidden", "افزودن کانال فقط برای مدیر سیستم است.");
   const p = String(body?.platform ?? "") as Platform; const info = platformInfo(p);
-  if (!info || !info.channel) throw new SbError(400, "unsupported", info?.blocked ?? "این شبکه انتشار در کانال ندارد.");
+  const igAllowed = p === "instagram" && scSchedOn();
+  if (!info || (!info.channel && !igAllowed)) throw new SbError(400, "unsupported", info?.blocked ?? "این شبکه انتشار در کانال ندارد.");
   const title = String(body?.title ?? "").trim(); let ref = String(body?.chatRef ?? "").trim();
-  if (/^[A-Za-z][A-Za-z0-9_]{3,63}$/.test(ref) && p !== "rubika" && p !== "eitaa") ref = "@" + ref;
+  if (/^[A-Za-z][A-Za-z0-9_.]{2,63}$/.test(ref) && p !== "rubika" && p !== "eitaa") ref = "@" + ref;
   if (!title || [...title].length > 60) throw new SbError(400, "bad_title", "نام کانال لازم است.");
   if (!CHAT_REF_RE.test(ref)) throw new SbError(400, "bad_ref", "آیدی کانال درست نیست (مثل ‎@nafisvam‎ یا شناسهٔ عددی).");
   if (queryRow("SELECT 1 FROM sb_channels WHERE platform=? AND chat_ref=? AND archived_at IS NULL", [p, ref])) throw new SbError(409, "exists", "این کانال قبلاً اضافه شده است.");
+
+  if (p === "instagram") {
+    const igUserId = String(body?.igUserId ?? "").trim();
+    const accessToken = String(body?.accessToken ?? "").trim();
+    if (!IG_USER_ID_RE.test(igUserId)) throw new SbError(400, "bad_ig_user_id", "شناسهٔ عددی حساب کسب‌وکار اینستاگرام معتبر نیست.");
+    if (accessToken && !IG_TOKEN_RE.test(accessToken)) throw new SbError(400, "bad_token", "شکل کلید دسترسی اینستاگرام درست نیست.");
+    runImmediateTransaction(() => {
+      const cid = execute(
+        "INSERT INTO sb_channels(platform,title,chat_ref,ig_user_id,created_by,created_at) VALUES(?,?,?,?,?,?)",
+        [p, title, ref, igUserId, u.id, now()]
+      );
+      if (accessToken) {
+        const sealed = sealBotToken(envImpl(), accessToken, "sb-channel:" + cid);
+        executeChanges("UPDATE sb_channels SET token_ct=?, token_key_id=? WHERE id=?", [sealed.value, sealed.keyId, cid]);
+      }
+    });
+    sbLog(u.id, "channel.add", "ok", { platform: p });
+    return sbChannels();
+  }
+
   execute("INSERT INTO sb_channels(platform,title,chat_ref,created_by,created_at) VALUES(?,?,?,?,?)", [p, title, ref, u.id, now()]);
   sbLog(u.id, "channel.add", "ok", { platform: p }); return sbChannels();
+}
+export function sbUpdateChannel(u: SbUser, id: number, body: any) {
+  ensureSbSchema(); if (!sbIsSuper(u)) throw new SbError(403, "forbidden", "ویرایش کانال فقط برای مدیر سیستم است.");
+  if (!scSchedOn()) throw new SbError(404, "not_found", "این قابلیت فعال نیست.");
+  const c = queryRow<any>("SELECT * FROM sb_channels WHERE id=? AND archived_at IS NULL", [id]);
+  if (!c) throw new SbError(404, "not_found", "کانال پیدا نشد.");
+  const title = body?.title !== undefined ? String(body.title).trim() : c.title;
+  if (!title || [...title].length > 60) throw new SbError(400, "bad_title", "نام کانال لازم است.");
+  let ref = body?.chatRef !== undefined ? String(body.chatRef).trim() : c.chat_ref;
+  if (/^[A-Za-z][A-Za-z0-9_.]{2,63}$/.test(ref) && c.platform !== "rubika" && c.platform !== "eitaa") ref = "@" + ref;
+  if (!CHAT_REF_RE.test(ref)) throw new SbError(400, "bad_ref", "آیدی کانال درست نیست.");
+  if (queryRow("SELECT 1 FROM sb_channels WHERE platform=? AND chat_ref=? AND archived_at IS NULL AND id<>?", [c.platform, ref, id])) {
+    throw new SbError(409, "exists", "کانال دیگری با این آیدی ثبت شده است.");
+  }
+  let igUserId: string | null = c.ig_user_id ?? null;
+  if (c.platform === "instagram" && body?.igUserId !== undefined) {
+    const v = String(body.igUserId).trim();
+    if (!IG_USER_ID_RE.test(v)) throw new SbError(400, "bad_ig_user_id", "شناسهٔ عددی حساب کسب‌وکار اینستاگرام معتبر نیست.");
+    igUserId = v;
+  }
+  const accessToken = c.platform === "instagram" && body?.accessToken !== undefined ? String(body.accessToken).trim() : "";
+  if (accessToken && !IG_TOKEN_RE.test(accessToken)) throw new SbError(400, "bad_token", "شکل کلید دسترسی اینستاگرام درست نیست.");
+  executeChanges("UPDATE sb_channels SET title=?, chat_ref=?, ig_user_id=? WHERE id=?", [title, ref, igUserId, id]);
+  if (accessToken) {
+    const sealed = sealBotToken(envImpl(), accessToken, "sb-channel:" + id);
+    executeChanges("UPDATE sb_channels SET token_ct=?, token_key_id=? WHERE id=?", [sealed.value, sealed.keyId, id]);
+  }
+  sbLog(u.id, "channel.update", "ok", { id, platform: c.platform, tokenRotated: !!accessToken });
+  return sbChannels();
 }
 export function sbArchiveChannel(u: SbUser, id: number) {
   ensureSbSchema(); if (!sbIsSuper(u)) throw new SbError(403, "forbidden", "فقط مدیر سیستم.");
@@ -421,67 +585,266 @@ function channelPublisherReady(p: Platform): boolean {
   if (p === "eitaa") { try { const r = queryRow<any>("SELECT token_ct,status FROM sb_publishers WHERE platform='eitaa'"); return !!r?.token_ct && r.status === "on"; } catch { return false; } }
   const b = platformBot(p); return !!b && platformBotLive(b);
 }
-/** Read-only admin check (getChat): is the channel there and does our bot see it. Sends nothing. */
+/** Read-only admin check (getChat / IG Business Account read): is the channel reachable. Sends nothing. */
 export async function sbCheckChannel(u: SbUser, id: number) {
   ensureSbSchema(); if (!sbIsSuper(u)) throw new SbError(403, "forbidden", "فقط مدیر سیستم.");
   const c = queryRow<any>("SELECT * FROM sb_channels WHERE id=? AND archived_at IS NULL", [id]); if (!c) throw new SbError(404, "not_found", "کانال پیدا نشد.");
-  const token = publisherToken(c.platform); let status = "no_bot"; let err: string | null = null;
-  if (token) {
-    const r = c.platform === "telegram" ? await tgCall(token, "getChat", { chat_id: c.chat_ref }) : c.platform === "bale" ? await baleCall(token, "getChat", { chat_id: c.chat_ref }) as any
-      : c.platform === "rubika" ? await rbCall(token, "getChat", { chat_id: c.chat_ref }) : { ok: true, result: null };
-    status = r.ok ? "ok" : "err"; err = r.ok ? null : String((r as any).code ?? (r as any).description ?? "error").slice(0, 60);
+  let status = "no_bot"; let err: string | null = null;
+  if (c.platform === "instagram") {
+    if (!scSchedOn()) throw new SbError(404, "not_found", "این قابلیت فعال نیست.");
+    const creds = openInstagramChannelCreds(c);
+    if (creds) {
+      const r = await igCheckBusinessAccount(fetchImpl, creds.igUserId, creds.accessToken);
+      status = r.ok ? "ok" : "err";
+      err = r.ok ? null : r.code.slice(0, 60);
+    }
+  } else {
+    const token = publisherToken(c.platform);
+    if (token) {
+      const r = c.platform === "telegram" ? await tgCall(token, "getChat", { chat_id: c.chat_ref }) : c.platform === "bale" ? await baleCall(token, "getChat", { chat_id: c.chat_ref }) as any
+        : c.platform === "rubika" ? await rbCall(token, "getChat", { chat_id: c.chat_ref }) : { ok: true, result: null };
+      status = r.ok ? "ok" : "err"; err = r.ok ? null : String((r as any).code ?? (r as any).description ?? "error").slice(0, 60);
+    }
   }
   executeChanges("UPDATE sb_channels SET status=?, last_error=?, last_check_at=? WHERE id=?", [status, err, now(), id]);
   return sbChannels();
 }
 
-/* ---------------- posts (broadcast to channels) ---------------- */
+/* ---------------- posts (broadcast & scheduled publishing) ---------------- */
 export const SB_TEXT_MAX = 4000;
+const MIN_SCHEDULE_LEAD_MS = 30_000; // at least 30 seconds in the future
+const MAX_SCHEDULE_AHEAD_MS = 365 * 24 * 60 * 60 * 1000;
+
 function composeBody(text: string, footerId: number | null) {
   const footer = footerId ? queryRow<{ body: string }>("SELECT body FROM sb_footers WHERE id=? AND archived_at IS NULL", [footerId]) : undefined;
   if (footerId && !footer) throw new SbError(400, "bad_footer", "پانویس پیدا نشد.");
   const raw = String(text ?? "").trim() + (footer ? "\n\n" + footer.body : "");
   return { ...sbRender(raw, sbVars(), { ltr: true }), display: sbRender(raw).text };
 }
+function normalizeIgFormat(raw: unknown, media: SbMediaItem[]): IgPostFormat | null {
+  if (raw === "photo" || raw === "reel" || raw === "carousel") return raw;
+  if (raw != null && String(raw).trim() !== "") return null;
+  if (media.length >= 2) return "carousel";
+  if (media.length === 1 && media[0].kind === "video") return "reel";
+  return "photo";
+}
+function validateScheduleTime(body: any): { scheduled: boolean; scheduledAt: string | null; error: string | null } {
+  const parsed = parseScheduleInput(body);
+  if (!parsed.scheduled) return { scheduled: false, scheduledAt: null, error: null };
+  if (parsed.error || !parsed.utcIso) return { scheduled: true, scheduledAt: null, error: parsed.error ?? "زمان انتشار نامعتبر است." };
+  const targetMs = new Date(parsed.utcIso).getTime();
+  const curMs = nowDate().getTime();
+  if (targetMs < curMs + MIN_SCHEDULE_LEAD_MS) {
+    return { scheduled: true, scheduledAt: null, error: "زمان انتشار زماندار باید دست‌کم ۱ دقیقه در آینده باشد." };
+  }
+  if (targetMs > curMs + MAX_SCHEDULE_AHEAD_MS) {
+    return { scheduled: true, scheduledAt: null, error: "زمان انتشار نمی‌تواند بیشتر از یک سال آینده باشد." };
+  }
+  return { scheduled: true, scheduledAt: parsed.utcIso, error: null };
+}
 export function sbPreview(u: SbUser, body: any) {
   ensureSbSchema(); if (!sbCanPost(u)) throw new SbError(403, "forbidden", "اجازهٔ انتشار در کانال‌ها را ندارید.");
-  const text = String(body?.text ?? ""); if (!text.trim()) throw new SbError(400, "empty", "متن پیام خالی است.");
-  const r = composeBody(text, Number(body?.footerId) || null);
+  const hasNewScheduleFields =
+    (typeof body?.scheduledAt === "string" && body.scheduledAt.trim().length > 0) ||
+    (typeof body?.scheduleJalali === "string" && body.scheduleJalali.trim().length > 0) ||
+    (typeof body?.scheduleTime === "string" && body.scheduleTime.trim().length > 0) ||
+    (Array.isArray(body?.mediaTokens) && body.mediaTokens.length > 0) ||
+    (body?.igFormat != null && String(body.igFormat).trim() !== "");
+  if (hasNewScheduleFields && !scSchedOn()) {
+    throw new SbError(404, "not_found", "قابلیت انتشار تصویری اینستاگرام و زمان‌بندی فعال نیست.");
+  }
+
   const ids: number[] = Array.isArray(body?.channelIds) ? body.channelIds.map(Number).filter((n: number) => Number.isSafeInteger(n) && n > 0) : [];
   const chans = sbChannels().filter(c => ids.includes(c.id));
+  const hasIg = chans.some(c => c.platform === "instagram");
+  const hasTextChannel = chans.some(c => c.platform !== "instagram");
+  const text = String(body?.text ?? "");
+  if (!text.trim() && !hasIg) throw new SbError(400, "empty", "متن پیام خالی است.");
+  const r = text.trim() ? composeBody(text, Number(body?.footerId) || null) : { text: "", display: "", missing: [] as string[], unknown: [] as string[] };
   const problems: string[] = [];
   if (r.unknown.length) problems.push("متغیر ناشناخته: " + r.unknown.join("، "));
   if (r.missing.length) problems.push("این متغیرها مقدار ندارند: " + r.missing.join("، "));
+  if (hasTextChannel && !text.trim()) problems.push("برای کانال‌های متنی نوشتن متن پیام الزامی است.");
   if ([...r.text].length > SB_TEXT_MAX) problems.push("متن نهایی بیش از ۴۰۰۰ نویسه است.");
+  if (hasIg && [...r.text].length > SB_IG_CAPTION_MAX) problems.push("کپشن اینستاگرام نباید بیش از ۲۲۰۰ نویسه باشد.");
   if (!chans.length) problems.push("دست‌کم یک کانال انتخاب کنید.");
-  for (const c of chans) if (!c.ready) problems.push("ربات " + c.platformLabel + " وصل نیست؛ «" + c.title + "» فرستاده نمی‌شود.");
-  return { text: r.text, display: r.display, chars: [...r.text].length, channels: chans, problems, ok: problems.length === 0, missing: r.missing };
+  for (const c of chans) if (!c.ready) problems.push((c.platform === "instagram" ? "حساب " : "ربات ") + c.platformLabel + " وصل نیست؛ «" + c.title + "» فرستاده نمی‌شود.");
+
+  const { items: media, missing: missingMedia } = sbResolveMediaTokens(body?.mediaTokens);
+  if (missingMedia.length) problems.push("برخی فایل‌های رسانه پیدا نشدند؛ دوباره بارگذاری کنید.");
+  let igFormat: IgPostFormat | null = null;
+  if (hasIg) {
+    igFormat = normalizeIgFormat(body?.igFormat, media);
+    if (!igFormat) {
+      problems.push("قالب پست اینستاگرام معتبر نیست.");
+    } else if (!media.length) {
+      problems.push("برای انتشار در اینستاگرام افزودن دست‌کم یک تصویر یا ویدیو الزامی است.");
+    } else if (igFormat === "photo") {
+      if (media.length !== 1 || media[0].kind !== "image") problems.push("قالب «پست تصویری» اینستاگرام دقیقاً به یک تصویر نیاز دارد.");
+    } else if (igFormat === "reel") {
+      if (media.length !== 1 || media[0].kind !== "video") problems.push("قالب «ریلز ویدیویی» اینستاگرام دقیقاً به یک ویدیو نیاز دارد.");
+    } else if (igFormat === "carousel") {
+      if (media.length < 2 || media.length > 10) problems.push("قالب «آلبوم اسلایدی» اینستاگرام به ۲ تا ۱۰ تصویر یا ویدیو نیاز دارد.");
+    }
+  }
+
+  const sched = validateScheduleTime(body);
+  if (sched.error) problems.push(sched.error);
+
+  return {
+    text: r.text,
+    display: r.display,
+    chars: [...r.text].length,
+    channels: chans,
+    media,
+    igFormat,
+    scheduledAt: sched.scheduledAt,
+    scheduleDisplay: sched.scheduledAt ? utcIsoToJalaliTehran(sched.scheduledAt) : null,
+    problems,
+    ok: problems.length === 0,
+    missing: r.missing,
+  };
 }
 export function sbCreatePost(u: SbUser, body: any) {
   const pv = sbPreview(u, body);
   if (body?.confirm !== true) throw new SbError(400, "confirm_needed", "تأیید نهایی لازم است.");
   if (!pv.ok) throw new SbError(400, "not_ready", pv.problems[0]);
   const at = now();
-  const id = execute("INSERT INTO sb_posts(text,footer_id,body,status,created_by,created_at) VALUES(?,?,?,'sending',?,?)", [String(body.text).trim(), Number(body?.footerId) || null, pv.text, u.id, at]);
-  for (const c of pv.channels) execute("INSERT INTO sb_post_targets(post_id,channel_id,status) VALUES(?,?,'queued')", [id, c.id]);
-  sbLog(u.id, "post.create", "ok", { post: id, channels: pv.channels.length });
-  kickWorker();
+  const isScheduled = !!pv.scheduledAt;
+  const postStatus = isScheduled ? "scheduled" : "sending";
+  const targetStatus = isScheduled ? "scheduled" : "queued";
+  const mediaJson = pv.media.length ? JSON.stringify(pv.media.map(m => ({ token: m.token, kind: m.kind, mimeType: m.mimeType, filename: m.filename, size: m.size }))) : null;
+  const id = execute(
+    "INSERT INTO sb_posts(text,footer_id,body,status,created_by,created_at,scheduled_at,media_json,ig_format) VALUES(?,?,?,?,?,?,?,?,?)",
+    [String(body.text ?? "").trim(), Number(body?.footerId) || null, pv.text, postStatus, u.id, at, pv.scheduledAt, mediaJson, pv.igFormat]
+  );
+  for (const c of pv.channels) execute("INSERT INTO sb_post_targets(post_id,channel_id,status) VALUES(?,?,?)", [id, c.id, targetStatus]);
+  sbLog(u.id, isScheduled ? "post.schedule" : "post.create", "ok", { post: id, channels: pv.channels.length, scheduledAt: pv.scheduledAt, igFormat: pv.igFormat });
+  if (!isScheduled) kickWorker();
   return sbPost(id);
 }
 export function sbPost(id: number) {
   const p = queryRow<any>("SELECT p.*, u.full_name, u.username FROM sb_posts p LEFT JOIN users u ON u.id=p.created_by WHERE p.id=?", [id]); if (!p) return null;
-  const targets = queryRows<any>("SELECT t.id, t.status, t.error_code errorCode, t.sent_at sentAt, c.title, c.platform, c.chat_ref chatRef FROM sb_post_targets t JOIN sb_channels c ON c.id=t.channel_id WHERE t.post_id=? ORDER BY c.platform, c.id", [id])
+  const targets = queryRows<any>("SELECT t.id, t.status, t.error_code errorCode, t.sent_at sentAt, t.remote_id remoteId, c.title, c.platform, c.chat_ref chatRef FROM sb_post_targets t JOIN sb_channels c ON c.id=t.channel_id WHERE t.post_id=? ORDER BY c.platform, c.id", [id])
     .map(t => ({ ...t, platformLabel: platformInfo(t.platform)?.label ?? t.platform }));
-  return { id: p.id, body: p.body, status: p.status, createdAt: p.created_at, finishedAt: p.finished_at, by: p.full_name || p.username || null, targets };
+  return {
+    id: p.id,
+    body: p.body,
+    status: p.status,
+    createdAt: p.created_at,
+    finishedAt: p.finished_at,
+    scheduledAt: p.scheduled_at ?? null,
+    scheduleDisplay: p.scheduled_at ? utcIsoToJalaliTehran(p.scheduled_at) : null,
+    canceledAt: p.canceled_at ?? null,
+    igFormat: p.ig_format ?? null,
+    media: sbParseMediaJson(p.media_json),
+    by: p.full_name || p.username || null,
+    targets,
+  };
+}
+/** Lists scheduled posts (both upcoming and historical scheduled runs) for the Scheduled Posts Queue tab. */
+export function sbScheduledPosts(limit = 50) {
+  ensureSbSchema();
+  if (!scSchedOn()) throw new SbError(404, "not_found", "این قابلیت فعال نیست.");
+  return queryRows<{ id: number }>(
+    "SELECT id FROM sb_posts WHERE scheduled_at IS NOT NULL ORDER BY CASE status WHEN 'scheduled' THEN 0 WHEN 'sending' THEN 1 ELSE 2 END, scheduled_at ASC, id DESC LIMIT ?",
+    [limit]
+  ).map(r => sbPost(r.id)!);
+}
+/** Atomically cancels a queued scheduled post before the scheduler claims it. */
+export function sbCancelScheduledPost(u: SbUser, postId: number) {
+  ensureSbSchema();
+  if (!scSchedOn()) throw new SbError(404, "not_found", "این قابلیت فعال نیست.");
+  if (!sbCanPost(u)) throw new SbError(403, "forbidden", "اجازهٔ لغو انتشار را ندارید.");
+  const p = queryRow<any>("SELECT id, status FROM sb_posts WHERE id=? AND scheduled_at IS NOT NULL", [postId]);
+  if (!p) throw new SbError(404, "not_found", "پست زمان‌بندی‌شده پیدا نشد.");
+  const at = now();
+  const changed = runImmediateTransaction(() => {
+    const n = executeChanges(
+      "UPDATE sb_posts SET status='canceled', canceled_at=?, finished_at=? WHERE id=? AND status='scheduled' AND claimed_at IS NULL",
+      [at, at, postId]
+    );
+    if (n === 1) executeChanges("UPDATE sb_post_targets SET status='canceled' WHERE post_id=? AND status='scheduled'", [postId]);
+    return n;
+  });
+  if (changed !== 1) throw new SbError(409, "not_cancelable", "این پست در حال انتشار یا قبلاً پردازش شده است و قابل لغو نیست.");
+  sbLog(u.id, "post.cancel", "ok", { post: postId });
+  return sbPost(postId);
+}
+/** Reschedules a queued scheduled post to a new Jalali/Tehran or UTC time. */
+export function sbReschedulePost(u: SbUser, postId: number, body: any) {
+  ensureSbSchema();
+  if (!scSchedOn()) throw new SbError(404, "not_found", "این قابلیت فعال نیست.");
+  if (!sbCanPost(u)) throw new SbError(403, "forbidden", "اجازهٔ ویرایش زمان انتشار را ندارید.");
+  const p = queryRow<any>("SELECT id, status FROM sb_posts WHERE id=? AND scheduled_at IS NOT NULL", [postId]);
+  if (!p) throw new SbError(404, "not_found", "پست زمان‌بندی‌شده پیدا نشد.");
+  const sched = validateScheduleTime(body);
+  if (!sched.scheduled || !sched.scheduledAt || sched.error) {
+    throw new SbError(400, "bad_schedule", sched.error ?? "زمان جدید معتبر نیست.");
+  }
+  const n = executeChanges(
+    "UPDATE sb_posts SET scheduled_at=? WHERE id=? AND status='scheduled' AND claimed_at IS NULL",
+    [sched.scheduledAt, postId]
+  );
+  if (n !== 1) throw new SbError(409, "not_reschedulable", "فقط پست‌هایی که هنوز در صف زمان‌بندی هستند قابل ویرایش‌اند.");
+  sbLog(u.id, "post.reschedule", "ok", { post: postId, scheduledAt: sched.scheduledAt });
+  return sbPost(postId);
+}
+/** Retries all failed targets of a failed/partial scheduled post. */
+export function sbRetryScheduledPost(u: SbUser, postId: number) {
+  ensureSbSchema();
+  if (!scSchedOn()) throw new SbError(404, "not_found", "این قابلیت فعال نیست.");
+  if (!sbCanPost(u)) throw new SbError(403, "forbidden", "اجازهٔ تلاش مجدد را ندارید.");
+  const p = queryRow<any>("SELECT id, status FROM sb_posts WHERE id=?", [postId]);
+  if (!p) throw new SbError(404, "not_found", "پست پیدا نشد.");
+  if (p.status !== "failed" && p.status !== "partial") {
+    throw new SbError(409, "not_failed", "فقط پست‌های ناموفق یا ناقص قابل تلاش مجدد هستند.");
+  }
+  const n = executeChanges(
+    "UPDATE sb_post_targets SET status='queued', error_code=NULL, tries=0, retry_at=NULL WHERE post_id=? AND status='failed'",
+    [postId]
+  );
+  if (!n) throw new SbError(409, "no_failed_targets", "کانال ناموفقی برای تلاش مجدد وجود ندارد.");
+  executeChanges("UPDATE sb_posts SET status='sending', finished_at=NULL WHERE id=?", [postId]);
+  sbLog(u.id, "post.retry_scheduled", "ok", { post: postId, targets: n });
+  kickWorker();
+  return sbPost(postId);
+}
+/**
+ * Atomically promotes due scheduled posts (scheduled_at <= now, status='scheduled', claimed_at IS NULL)
+ * to 'sending' and moves their targets to 'queued'. Safe against double-publishing.
+ */
+export function sbPromoteDueScheduledPosts(max = 20): number {
+  if (!scOn() || !scSchedOn()) return 0;
+  ensureSbSchema();
+  const at = now();
+  return runImmediateTransaction(() => {
+    const due = queryRows<{ id: number }>(
+      "SELECT id FROM sb_posts WHERE status='scheduled' AND scheduled_at IS NOT NULL AND scheduled_at<=? AND claimed_at IS NULL ORDER BY scheduled_at ASC, id ASC LIMIT ?",
+      [at, max]
+    );
+    let promoted = 0;
+    for (const row of due) {
+      const n = executeChanges(
+        "UPDATE sb_posts SET status='sending', claimed_at=? WHERE id=? AND status='scheduled' AND claimed_at IS NULL",
+        [at, row.id]
+      );
+      if (n === 1) {
+        executeChanges("UPDATE sb_post_targets SET status='queued' WHERE post_id=? AND status='scheduled'", [row.id]);
+        promoted++;
+      }
+    }
+    return promoted;
+  });
 }
 /** t1154 r2 (Armita, optional): an expert asks to post again ONLY to one channel whose target failed. Explicit action; nothing is retried automatically. */
 export function sbRetryTarget(u: SbUser, postId: number, targetId: number) {
   ensureSbSchema(); if (!sbCanPost(u)) throw new SbError(403, "forbidden", "اجازهٔ انتشار در کانال‌ها را ندارید.");
-  const t = queryRow<any>("SELECT t.*, c.archived_at, c.platform FROM sb_post_targets t JOIN sb_channels c ON c.id=t.channel_id WHERE t.id=? AND t.post_id=?", [targetId, postId]);
+  const t = queryRow<any>("SELECT t.*, c.archived_at, c.platform, c.id cid, c.token_ct, c.ig_user_id FROM sb_post_targets t JOIN sb_channels c ON c.id=t.channel_id WHERE t.id=? AND t.post_id=?", [targetId, postId]);
   if (!t) throw new SbError(404, "not_found", "این کانال در این انتشار پیدا نشد.");
   if (t.status !== "failed") throw new SbError(409, "not_failed", "فقط کانالی که انتشار در آن ناموفق بوده دوباره فرستاده می‌شود.");
   if (t.archived_at) throw new SbError(409, "channel_gone", "این کانال برداشته شده است.");
-  if (!channelPublisherReady(t.platform)) throw new SbError(409, "bot_off", "ربات این پیام‌رسان وصل نیست.");
+  if (!channelRowReady({ id: t.cid, platform: t.platform, token_ct: t.token_ct, ig_user_id: t.ig_user_id })) throw new SbError(409, "bot_off", "ربات این پیام‌رسان وصل نیست.");
   executeChanges("UPDATE sb_post_targets SET status='queued', error_code=NULL, tries=0, retry_at=NULL WHERE id=? AND status='failed'", [targetId]);
   executeChanges("UPDATE sb_posts SET status='sending', finished_at=NULL WHERE id=?", [postId]);
   sbLog(u.id, "post.retry_target", "ok", { post: postId, target: targetId });
@@ -490,17 +853,43 @@ export function sbRetryTarget(u: SbUser, postId: number, targetId: number) {
 }
 export function sbPosts(limit = 30) { ensureSbSchema(); return queryRows<{ id: number }>("SELECT id FROM sb_posts ORDER BY id DESC LIMIT ?", [limit]).map(r => sbPost(r.id)!); }
 async function sendTarget(t: any): Promise<void> {
-  const c = queryRow<any>("SELECT * FROM sb_channels WHERE id=?", [t.channel_id]); const p = queryRow<any>("SELECT body FROM sb_posts WHERE id=?", [t.post_id]);
+  const c = queryRow<any>("SELECT * FROM sb_channels WHERE id=?", [t.channel_id]);
+  const p = queryRow<any>("SELECT body, media_json, ig_format FROM sb_posts WHERE id=?", [t.post_id]);
   const fail = (code: string) => executeChanges("UPDATE sb_post_targets SET status='failed', error_code=?, retry_at=NULL WHERE id=?", [code, t.id]);
   if (!c || !p || c.archived_at) return void fail("channel_gone");
-  const token = publisherToken(c.platform); if (!token) return void fail("bot_off");
   executeChanges("UPDATE sb_post_targets SET tries=tries+1 WHERE id=?", [t.id]);
+
+  if (c.platform === "instagram") {
+    if (!scSchedOn()) return void fail("flag_off");
+    const creds = openInstagramChannelCreds(c);
+    if (!creds) return void fail("bot_off");
+    const media = sbParseMediaJson(p.media_json);
+    const fmt: IgPostFormat = p.ig_format === "reel" || p.ig_format === "carousel" ? p.ig_format : "photo";
+    const r = await igPublishChannelPost(fetchImpl, {
+      igUserId: creds.igUserId,
+      accessToken: creds.accessToken,
+      format: fmt,
+      media,
+      caption: p.body || "",
+    });
+    if (r.ok) {
+      executeChanges("UPDATE sb_post_targets SET status='sent', remote_id=?, sent_at=?, error_code=NULL, retry_at=NULL WHERE id=?", [r.mediaId, now(), t.id]);
+      return;
+    }
+    if ((r.code === "rate_limited" || r.network || r.retryAfter) && Number(t.tries) < 3) {
+      executeChanges("UPDATE sb_post_targets SET error_code=?, retry_at=? WHERE id=?", [r.code, new Date(nowDate().getTime() + 1000 * Math.max(5, Number(r.retryAfter) || 30)).toISOString(), t.id]);
+      return;
+    }
+    return void fail(r.code);
+  }
+
+  const token = publisherToken(c.platform); if (!token) return void fail("bot_off");
   const body = { chat_id: c.chat_ref, text: p.body };
   const r: any = c.platform === "telegram" ? await tgCall(token, "sendMessage", body) : c.platform === "bale" ? await baleCall(token, "sendMessage", body)
     : c.platform === "rubika" ? await rbCall(token, "sendMessage", body) : c.platform === "eitaa" ? await eyCall(token, "sendMessage", { chat_id: String(c.chat_ref).replace(/^@/, ""), text: p.body }) : { ok: false, code: "unsupported" };
   if (r.ok) { executeChanges("UPDATE sb_post_targets SET status='sent', remote_id=?, sent_at=?, error_code=NULL, retry_at=NULL WHERE id=?", [String(r.result?.message_id ?? "") || null, now(), t.id]); return; }
   const code = String(r.code ?? (r.network ? "network" : "error"));
-  if ((code === "rate_limited" || r.network || r.retryAfter) && Number(t.tries) < 3) { executeChanges("UPDATE sb_post_targets SET error_code=?, retry_at=? WHERE id=?", [code, new Date(Date.now() + 1000 * Math.max(5, Number(r.retryAfter) || 30)).toISOString(), t.id]); return; }
+  if ((code === "rate_limited" || r.network || r.retryAfter) && Number(t.tries) < 3) { executeChanges("UPDATE sb_post_targets SET error_code=?, retry_at=? WHERE id=?", [code, new Date(nowDate().getTime() + 1000 * Math.max(5, Number(r.retryAfter) || 30)).toISOString(), t.id]); return; }
   fail(code);
 }
 function finishPosts() {
@@ -513,7 +902,9 @@ function finishPosts() {
   }
 }
 export async function sbFlushPosts(max = 20): Promise<number> {
-  if (!scOn()) return 0; ensureSbSchema(); let n = 0;
+  if (!scOn()) return 0; ensureSbSchema();
+  if (scSchedOn()) sbPromoteDueScheduledPosts(max);
+  let n = 0;
   for (; n < max; n++) {
     const t = queryRow<any>("SELECT * FROM sb_post_targets WHERE status='queued' AND (retry_at IS NULL OR retry_at<=?) ORDER BY id LIMIT 1", [now()]);
     if (!t) break; await sendTarget(t);

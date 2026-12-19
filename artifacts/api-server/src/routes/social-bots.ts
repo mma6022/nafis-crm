@@ -3,7 +3,8 @@
  * GET /social-bots/me always answers (enabled:false while both flags are OFF, no table read or created); every other route 404 while its flag is OFF.
  * Connect / channels / grants: super admin only. Tokens arrive only in a POST body from the masked field; they are never returned or logged.
  */
-import express, { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
+import express, { Router, type Express, type IRouter, type NextFunction, type Request, type Response } from "express";
+import multer from "multer";
 import { requireAuth, getAuthenticatedUser, type AuthUser } from "../lib/auth";
 import * as S from "../lib/social-bots";
 import { WaConfigError, waDisconnect, waPublicConfigView, waSaveConfig } from "../lib/whatsapp-bot";
@@ -19,12 +20,21 @@ function user(req: Request, res: Response, next: NextFunction) {
 const me = (res: Response) => res.locals.authUser as AuthUser as unknown as S.SbUser;
 const botsOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.sbOn() && !S.scOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
 const chOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
+const schedOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn() || !S.scSchedOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
+const mediaUploadMulter = multer({ storage: multer.memoryStorage(), limits: { fileSize: S.SB_MEDIA_MAX_BYTES } });
+const mediaUpload = (req: Request, res: Response, next: NextFunction) =>
+  mediaUploadMulter.single("file")(req, res, (e: any) => {
+    if (!e) { next(); return; }
+    if (e?.code === "LIMIT_FILE_SIZE") { fail(res, 400, "bad_media_size", "حجم فایل نباید بیش از ۲۵ مگابایت باشد."); return; }
+    fail(res, 400, "bad_media", "خطا در بارگذاری فایل رسانه.");
+  });
 const superOnly = (_q: Request, res: Response, next: NextFunction) => { if (!S.sbIsSuper(me(res))) { fail(res, 403, "forbidden", "این بخش فقط برای مدیر سیستم است."); return; } next(); };
 const id = (v: unknown) => { const n = Number(v); return Number.isSafeInteger(n) && n > 0 ? n : 0; };
 const plat = (v: unknown) => (S.platformInfo(String(v)) ? (String(v) as S.Platform) : null);
 function run(res: Response, fn: () => unknown, status = 200) {
   void Promise.resolve().then(fn).then((v) => res.status(status).json(v)).catch((e) => {
     if (e instanceof S.SbError || e instanceof WaConfigError || e instanceof IgConfigError) { fail(res, e.status, e.code, e.message); return; }
+    if (e && typeof (e as any).status === "number" && typeof (e as any).code === "string") { fail(res, (e as any).status, (e as any).code, (e as any).message); return; }
     console.error("[social-bots]", S.sbRedact((e as Error)?.message)); fail(res, 500, "unknown", "انجام نشد؛ دوباره امتحان کنید.");
   });
 }
@@ -34,7 +44,7 @@ router.get("/social-bots/me", requireAuth, user, (_q, res) => {
   const a = S.sbOn(), b = S.scOn();
   if (!a && !b) { res.json({ enabled: false }); return; }
   S.ensureSbSchema(); const u = me(res);
-  res.json({ enabled: true, bots: a, channels: b, isSuper: S.sbIsSuper(u), canPost: b && S.sbCanPost(u), canVars: b && S.sbCanVars(u), platforms: S.sbPlatformsView(u) });
+  res.json({ enabled: true, bots: a, channels: b, schedule: b && S.scSchedOn(), isSuper: S.sbIsSuper(u), canPost: b && S.sbCanPost(u), canVars: b && S.sbCanVars(u), platforms: S.sbPlatformsView(u) });
 });
 router.get("/social-bots/platforms", requireAuth, user, botsOn, (_q, res) => run(res, () => ({ platforms: S.sbPlatformsView(me(res)) })));
 router.post("/social-bots/platforms/:p/test", requireAuth, user, botsOn, superOnly, json, (req, res) => run(res, async () => {
@@ -53,6 +63,7 @@ router.post("/social-bots/platforms/:p/disconnect", requireAuth, user, botsOn, s
 
 router.get("/social-bots/channels", requireAuth, user, chOn, (_q, res) => run(res, () => ({ channels: S.sbChannels() })));
 router.post("/social-bots/channels", requireAuth, user, chOn, json, (req, res) => run(res, () => ({ channels: S.sbAddChannel(me(res), req.body) }), 201));
+router.patch("/social-bots/channels/:id", requireAuth, user, schedOn, json, (req, res) => run(res, () => ({ channels: S.sbUpdateChannel(me(res), id(req.params.id), req.body) })));
 router.post("/social-bots/channels/:id/check", requireAuth, user, chOn, (req, res) => run(res, () => S.sbCheckChannel(me(res), id(req.params.id)).then((channels) => ({ channels }))));
 router.delete("/social-bots/channels/:id", requireAuth, user, chOn, (req, res) => run(res, () => ({ channels: S.sbArchiveChannel(me(res), id(req.params.id)) })));
 
@@ -67,6 +78,29 @@ router.get("/social-bots/posts", requireAuth, user, chOn, (_q, res) => run(res, 
 router.post("/social-bots/posts/preview", requireAuth, user, chOn, json, (req, res) => run(res, () => S.sbPreview(me(res), req.body)));
 router.post("/social-bots/posts", requireAuth, user, chOn, json, (req, res) => run(res, () => ({ post: S.sbCreatePost(me(res), req.body) }), 201));
 router.post("/social-bots/posts/:id/targets/:tid/retry", requireAuth, user, chOn, (req, res) => run(res, () => ({ post: S.sbRetryTarget(me(res), Number(req.params.id), Number(req.params.tid)) }))); // t1154 r2: explicit re-post to one failed channel
+
+// Visual media upload & scheduled publishing queue (flag.social_channels_schedule_v1, default OFF)
+router.post("/social-bots/media", requireAuth, user, schedOn, mediaUpload, (req, res) => run(res, () => {
+  if (!S.sbCanPost(me(res))) throw new S.SbError(403, "forbidden", "اجازهٔ بارگذاری رسانه ندارید.");
+  const f = (req as any).file;
+  if (!f) throw new S.SbError(400, "no_file", "فایلی انتخاب نشده است.");
+  return { media: S.sbStoreMedia(me(res).id, f, new Date().toISOString()) };
+}, 201));
+router.get("/social-bots/media/:token", requireAuth, user, schedOn, (req, res) => {
+  const m = S.sbGetMediaFile(String(req.params.token ?? ""));
+  if (!m) { fail(res, 404, "not_found"); return; }
+  res.setHeader("Content-Type", m.mimeType);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "private, max-age=3600");
+  res.sendFile(m.filePath);
+});
+router.get("/social-bots/scheduled", requireAuth, user, schedOn, (_q, res) => run(res, () => {
+  if (!S.sbCanPost(me(res))) throw new S.SbError(403, "forbidden", "اجازهٔ مشاهدهٔ صف زمان‌بندی را ندارید.");
+  return { posts: S.sbScheduledPosts() };
+}));
+router.patch("/social-bots/scheduled/:id", requireAuth, user, schedOn, json, (req, res) => run(res, () => ({ post: S.sbReschedulePost(me(res), id(req.params.id), req.body) })));
+router.post("/social-bots/scheduled/:id/cancel", requireAuth, user, schedOn, (req, res) => run(res, () => ({ post: S.sbCancelScheduledPost(me(res), id(req.params.id)) })));
+router.post("/social-bots/scheduled/:id/retry", requireAuth, user, schedOn, (req, res) => run(res, () => ({ post: S.sbRetryScheduledPost(me(res), id(req.params.id)) })));
 
 router.get("/social-bots/grants", requireAuth, user, chOn, superOnly, (_q, res) => run(res, () => ({ users: S.sbGrants() })));
 router.put("/social-bots/grants", requireAuth, user, chOn, superOnly, json, (req, res) => run(res, () => ({ users: S.sbSaveGrants(me(res), req.body?.users) })));
@@ -83,5 +117,19 @@ router.post("/whatsapp-bot/disconnect", requireAuth, user, superOnly, (_q, res) 
 router.get("/instagram-bot/config", requireAuth, user, superOnly, (_q, res) => run(res, () => igPublicConfigView()));
 router.post("/instagram-bot/config", requireAuth, user, superOnly, json, (req, res) => run(res, () => igSaveConfig(me(res).id, req.body ?? {}), 201));
 router.post("/instagram-bot/disconnect", requireAuth, user, superOnly, (_q, res) => run(res, () => igDisconnect(me(res).id)));
+
+/** Public HTTPS media endpoint for Meta Instagram Graph API to fetch uploaded images/videos. Gated by flag.social_channels_schedule_v1. */
+export function mountPublicSocialMediaRoutes(app: Express) {
+  app.get("/api/public/social-media/:token", (req, res) => {
+    if (!S.scOn() || !S.scSchedOn()) { res.status(404).json({ error: "not_found" }); return; }
+    S.ensureSbSchema();
+    const m = S.sbGetMediaFile(String(req.params.token ?? ""));
+    if (!m) { res.status(404).json({ error: "not_found" }); return; }
+    res.setHeader("Content-Type", m.mimeType);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.sendFile(m.filePath);
+  });
+}
 
 export default router;
