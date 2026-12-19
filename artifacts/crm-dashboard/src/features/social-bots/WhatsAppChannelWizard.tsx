@@ -109,7 +109,7 @@ export function WhatsAppChannelWizard({ onClose, onDone }: { onClose: () => void
           <>
             {back}
             <button type="button" className="sh-btn pri" disabled={!step1Ok || busy} onClick={() => void connect()} data-testid="sbc-wa-connect">
-              {busy ? 'در حال بررسی…' : 'بررسی اتصال و ادامه'}
+              {busy ? 'در حال بررسی…' : 'بررسی اتصال و ادامه ←'}
             </button>
           </>
         ) : step === 1 ? (
@@ -135,7 +135,7 @@ export function WhatsAppChannelWizard({ onClose, onDone }: { onClose: () => void
             <PlatformDot p="whatsapp" size={32} />
             <div>
               <strong>اتصال اکانت شخصی واتساپ</strong>
-              <p>توکن API را از پنل Whapi.Cloud کپی کنید. پیشنهاد: از یک شمارهٔ شخصیِ جداگانه برای انتشار محتوا استفاده کنید.</p>
+              <p>توکن <bdi dir="ltr">API</bdi> را از پنل <bdi dir="ltr">Whapi.Cloud</bdi> کپی کنید. پیشنهاد: از یک شمارهٔ شخصیِ جداگانه برای انتشار محتوا استفاده کنید.</p>
             </div>
           </div>
           {accounts.length ? (

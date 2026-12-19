@@ -201,9 +201,23 @@ try {
     await overflow("wizard-step3");
     await shot("05-wizard-step3-confirm");
     await page.click('[data-testid="sbc-wa-save"]');
+    await page.waitForSelector('[data-testid="sh-toast"]', { timeout: 10000 });
+    if (suffix === "390") {
+      await page.waitForTimeout(250);
+      const tb = await page.locator('[data-testid="sh-toast"]').boundingBox();
+      console.log("toast box 390:", JSON.stringify(tb));
+      console.log("toast css:", JSON.stringify(await page.evaluate(() => { const t = document.querySelector('.sh-toast'); const cs = getComputedStyle(t); return { cls: t.className, parent: t.parentElement.tagName, page: !!document.querySelector('.sbc-page'), has: document.body.matches(':has(.sbc-page)'), top: cs.top, bottom: cs.bottom, sheets: [...document.styleSheets].flatMap(s => { try { return [...s.cssRules].filter(r => r.cssText.includes('sh-toast')).map(r => r.cssText.slice(0,160)); } catch { return []; } }) }; })));
+      await page.screenshot({ path: path.join(shotsDir, "09-mobile-toast-top-390.png") });
+      console.log("shot 09-mobile-toast-top-390.png");
+    }
     await page.waitForSelector('[data-testid="sbc-wawz"]', { state: "detached", timeout: 10000 });
     await page.waitForTimeout(500);
     await overflow("channels-with-whatsapp");
+    if (suffix === "1280") {
+      await page.waitForSelector('[data-testid="sh-toast"]', { state: "detached", timeout: 10000 }).catch(() => {});
+      await page.screenshot({ path: path.join(shotsDir, "10-channels-tab-subtitle-1280.png") });
+      console.log("shot 10-channels-tab-subtitle-1280.png", (await page.locator('.sh-sech .sh-sub').first().textContent()).trim());
+    }
     await shot("06-channels-with-whatsapp");
 
     const wa = S.sbChannels().find((c) => c.platform === "whatsapp");

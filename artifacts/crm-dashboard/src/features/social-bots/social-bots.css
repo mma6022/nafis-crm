@@ -354,3 +354,7 @@ html[data-theme="dark"] .sb-wa-card.on{background:#13261b;border-color:#25a244}
 html[data-theme="dark"] .sb-wa-banner{background:#13261b;border-color:#2f6b45;color:#d8f3e1}
 html[data-theme="dark"] .sb-wa-banner p{color:#b5d6c2}
 @media (max-width:480px){.sbc-page-brand .sh-sech{flex-wrap:wrap;row-gap:8px}.sb-wa-connect-btn{flex:1 1 auto;justify-content:center}}
+
+/* Armita review: on «انتشار در کانال‌ها» show toasts at the top so they never cover wizard/modal bottom buttons (desktop & mobile). */
+body:has([data-testid="sbc-page"]) .sh-toast{top:calc(76px + env(safe-area-inset-top, 0px));bottom:auto;z-index:1400;pointer-events:none;max-width:calc(100vw - 32px)}
+@media (max-width:480px){body:has([data-testid="sbc-page"]) .sh-toast{top:calc(68px + env(safe-area-inset-top, 0px));width:auto;max-width:calc(100vw - 32px)}}
