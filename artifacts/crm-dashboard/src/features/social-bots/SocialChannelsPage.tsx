@@ -3,7 +3,7 @@
    Jalali+Tehran publishing, previews, and confirms. Nothing is posted without the last-step confirm. */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Camera, Clock, Edit3, Film, Images, Megaphone, Plus, RefreshCw, Trash2, Upload, Wand2, X } from 'lucide-react';
+import { AlertTriangle, BarChart3, Bookmark, CalendarClock, Camera, Clock, Edit3, ExternalLink, Eye, Film, Heart, Images, Megaphone, MessageCircle, Plus, RefreshCw, Share2, Trash2, TrendingUp, Upload, Users, Wand2, X } from 'lucide-react';
 import { CheckBox, Radio, Wizard, useShToast } from '@/features/social-hub/ui';
 import { PersianDatePicker } from '@/components/PersianDatePicker';
 import { dateToJalaliValue } from '@/lib/jalali';
@@ -11,14 +11,23 @@ import {
   errText,
   fa,
   faDateTime,
+  faDuration,
   faFullSchedule,
+  faNum,
+  faPercent,
   IG_FORMAT_LABEL,
+  IG_MEDIA_TYPE_LABEL,
   PlatformDot,
   POST_STATUS,
   sbApi,
   sbUploadMedia,
   TARGET_ERR,
   useSbMe,
+  type IgInsightPost,
+  type IgInsightsDays,
+  type IgInsightsSort,
+  type IgInsightsSummaryResponse,
+  type IgInsightsSyncResponse,
   type IgPostFormat,
   type SbChannel,
   type SbFooter,
@@ -33,7 +42,7 @@ import '@/features/social-hub/social-hub.css';
 import { Ltr, LtrLines } from './ltr';
 import './social-bots.css';
 
-type Tab = 'posts' | 'scheduled' | 'channels' | 'vars' | 'access';
+type Tab = 'posts' | 'scheduled' | 'insights' | 'channels' | 'vars' | 'access';
 
 /** Persian (۰-۹) and Arabic-Indic (٠-٩) digits → ASCII, then keep digits only (typing or pasting Persian digits works). */
 const asciiDigitsOnly = (v: string) => v
@@ -53,6 +62,7 @@ export default function SocialChannelsPage() {
   const { toast, node } = useShToast();
   const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(window.location.search).get('tab') as Tab) || 'posts');
   const scheduleOn = !!me.data?.schedule;
+  const insightsOn = !!me.data?.insights;
   const schedCountQ = useQuery<{ posts: SbPost[] }>({
     queryKey: ['sbc-scheduled'],
     queryFn: () => sbApi('/scheduled'),
@@ -84,18 +94,14 @@ export default function SocialChannelsPage() {
     };
   }, []);
 
-  if (me.isLoading) return null;
   const m = me.data;
-  if (!m?.enabled || !m.channels || !(m.canPost || m.canVars || m.isSuper)) {
-    return <div className="sh sh-page" dir="rtl"><p className="sh-sub">این بخش در دسترس نیست.</p></div>;
-  }
-
   const tabs: Array<[Tab, string, number?]> = [
     ['posts', 'انتشارها'],
-    ...(scheduleOn && m.canPost ? [['scheduled', 'صف زمان‌بندی‌شده', upcomingCount] as [Tab, string, number]] : []),
+    ...(scheduleOn && m?.canPost ? [['scheduled', 'صف زمان‌بندی‌شده', upcomingCount] as [Tab, string, number]] : []),
+    ...(insightsOn && (m?.canPost || m?.isSuper) ? [['insights', 'آمار اینستاگرام'] as [Tab, string]] : []),
     ['channels', 'کانال‌ها'],
     ['vars', 'متغیرها و پانویس‌ها'],
-    ...(m.isSuper ? [['access', 'دسترسی‌ها'] as [Tab, string]] : []),
+    ...(m?.isSuper ? [['access', 'دسترسی‌ها'] as [Tab, string]] : []),
   ];
   const activeTab: Tab = tabs.some(([k]) => k === tab) ? tab : 'posts';
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -103,7 +109,12 @@ export default function SocialChannelsPage() {
     const bar = tabsRef.current;
     const on = bar?.querySelector<HTMLElement>('.sh-tab.on');
     if (bar && on && bar.scrollWidth > bar.clientWidth) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-  }, [activeTab, scheduleOn]);
+  }, [activeTab, scheduleOn, insightsOn]);
+
+  if (me.isLoading) return null;
+  if (!m?.enabled || !m.channels || !(m.canPost || m.canVars || m.isSuper)) {
+    return <div className="sh sh-page" dir="rtl"><p className="sh-sub">این بخش در دسترس نیست.</p></div>;
+  }
 
   return (
     <div className="sh sh-page sbc-page-brand" dir="rtl" data-testid="sbc-page">
@@ -128,6 +139,8 @@ export default function SocialChannelsPage() {
           <PostsTab canPost={!!m.canPost} scheduleOn={scheduleOn} toast={toast} />
         ) : activeTab === 'scheduled' ? (
           <ScheduledTab canPost={!!m.canPost} toast={toast} />
+        ) : activeTab === 'insights' ? (
+          <InstagramInsightsTab toast={toast} />
         ) : activeTab === 'channels' ? (
           <ChannelsTab isSuper={!!m.isSuper} scheduleOn={scheduleOn} toast={toast} />
         ) : activeTab === 'vars' ? (
@@ -1736,6 +1749,416 @@ function TokenArea({ taRef, value, onChange, vars, placeholder, testId }: { taRe
         {value.endsWith('\n') ? '\n' : null}
       </div>
       <textarea ref={taRef} className="sh-ta sb-tok-t" rows={8} value={value} onChange={(e) => onChange(e.target.value)} onScroll={sync} placeholder={placeholder} data-testid={testId} spellCheck={false} />
+    </div>
+  );
+}
+
+
+/* ---------------- Instagram Post Insights Tab (flag.social_channels_insights_v1) ---------------- */
+const INSIGHTS_DAYS_OPTS: Array<[IgInsightsDays, string]> = [
+  ['7', '۷ روز اخیر'],
+  ['30', '۳۰ روز اخیر'],
+  ['90', '۹۰ روز اخیر'],
+  ['all', 'همه'],
+];
+
+const INSIGHTS_SORT_OPTS: Array<[IgInsightsSort, string]> = [
+  ['recent', 'جدیدترین'],
+  ['views', 'بیشترین بازدید'],
+  ['reach', 'بیشترین دسترسی'],
+  ['interactions', 'بیشترین تعامل'],
+];
+
+function InsightThumb({ url, mediaType }: { url: string | null; mediaType: IgInsightPost['mediaType'] }) {
+  const [broken, setBroken] = useState(false);
+  if (url && !broken) {
+    return (
+      <div className="sb-ins-thumb">
+        <img src={url} alt="" loading="lazy" onError={() => setBroken(true)} />
+      </div>
+    );
+  }
+  return (
+    <div className="sb-ins-thumb sb-ins-thumb-ph" aria-hidden="true">
+      {mediaType === 'REELS' || mediaType === 'VIDEO' ? (
+        <Film size={28} strokeWidth={1.8} />
+      ) : mediaType === 'CAROUSEL_ALBUM' ? (
+        <Images size={28} strokeWidth={1.8} />
+      ) : (
+        <Camera size={28} strokeWidth={1.8} />
+      )}
+    </div>
+  );
+}
+
+function InstagramInsightsTab({ toast }: { toast: (t: string) => void }) {
+  const qc = useQueryClient();
+  const [channelId, setChannelId] = useState<number | ''>('');
+  const [days, setDays] = useState<IgInsightsDays>('30');
+  const [sort, setSort] = useState<IgInsightsSort>('recent');
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [syncingPostId, setSyncingPostId] = useState<string | null>(null);
+  const [permissionBanner, setPermissionBanner] = useState<string | null>(null);
+
+  const qs = useMemo(() => {
+    const p = new URLSearchParams();
+    if (channelId) p.set('channel_id', String(channelId));
+    p.set('days', days);
+    p.set('sort', sort);
+    return p.toString();
+  }, [channelId, days, sort]);
+
+  const q = useQuery<IgInsightsSummaryResponse>({
+    queryKey: ['sbc-insights', channelId, days, sort],
+    queryFn: () => sbApi<IgInsightsSummaryResponse>('/insights?' + qs),
+    retry: false,
+  });
+
+  const data = q.data;
+  const channels = data?.channels ?? [];
+  const posts = data?.posts ?? [];
+  const summary = data?.summary;
+
+  const syncAll = async () => {
+    if (syncingAll) return;
+    setSyncingAll(true);
+    setPermissionBanner(null);
+    try {
+      const res = await sbApi<IgInsightsSyncResponse>('/insights/sync', 'POST', channelId ? { channel_id: channelId } : {});
+      if (res.permissionError) {
+        setPermissionBanner(res.permissionError);
+      } else {
+        const count = res.syncedCount ?? 0;
+        toast(count > 0 ? 'آمار ' + faNum(count) + ' پست اینستاگرام به‌روزرسانی شد.' : 'همگام‌سازی آمار انجام شد.');
+      }
+      await qc.invalidateQueries({ queryKey: ['sbc-insights'] });
+    } catch (e) {
+      const msg = errText(e);
+      if (msg.includes('instagram_manage_insights')) {
+        setPermissionBanner(msg);
+      } else {
+        toast(msg);
+      }
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
+  const syncSingle = async (post: IgInsightPost) => {
+    if (syncingPostId) return;
+    setSyncingPostId(post.igMediaId);
+    setPermissionBanner(null);
+    try {
+      const res = await sbApi<IgInsightsSyncResponse>('/insights/sync', 'POST', {
+        channel_id: post.channelId,
+        ig_media_id: post.igMediaId,
+      });
+      if (res.permissionError) {
+        setPermissionBanner(res.permissionError);
+      } else {
+        toast('آمار پست به‌روزرسانی شد.');
+      }
+      await qc.invalidateQueries({ queryKey: ['sbc-insights'] });
+    } catch (e) {
+      const msg = errText(e);
+      if (msg.includes('instagram_manage_insights')) {
+        setPermissionBanner(msg);
+      } else {
+        toast(msg);
+      }
+    } finally {
+      setSyncingPostId(null);
+    }
+  };
+
+  return (
+    <div className="sb-ins-wrap" data-testid="sbc-insights-tab">
+      <div className="sb-ins-head">
+        <div className="sb-ins-head-top">
+          <div className="sb-ins-title-group">
+            <p className="sh-sub" style={{ margin: 0 }}>
+              عملکرد و تعامل پست‌ها و ریلزهای منتشرشده در اینستاگرام
+              {data?.lastSyncedAt ? (
+                <span className="sb-ins-synced-at">
+                  {' · آخرین به‌روزرسانی: '}
+                  {faFullSchedule(data.lastSyncedAt)} (تهران)
+                </span>
+              ) : null}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="sh-btn pri sb-ins-sync-btn"
+            onClick={syncAll}
+            disabled={syncingAll || channels.length === 0}
+            data-testid="sbc-insights-sync-all"
+          >
+            <RefreshCw size={16} className={syncingAll ? 'sb-spin' : undefined} />
+            {syncingAll ? 'در حال به‌روزرسانی...' : 'به‌روزرسانی آمار'}
+          </button>
+        </div>
+
+        <div className="sb-ins-controls">
+          <div className="sb-ins-chips" role="group" aria-label="بازه زمانی">
+            {INSIGHTS_DAYS_OPTS.map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                className={'sb-ins-chip' + (days === val ? ' on' : '')}
+                onClick={() => setDays(val)}
+                data-testid={'sbc-ins-days-' + val}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="sb-ins-selects">
+            {channels.length > 1 ? (
+              <select
+                className="sh-in sb-sched-sel sb-ins-sel"
+                value={channelId}
+                onChange={(e) => setChannelId(e.target.value ? Number(e.target.value) : '')}
+                aria-label="انتخاب کانال اینستاگرام"
+                data-testid="sbc-ins-channel-select"
+              >
+                <option value="">همهٔ کانال‌های اینستاگرام ({faNum(channels.length)})</option>
+                {channels.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title} ({c.chatRef})
+                  </option>
+                ))}
+              </select>
+            ) : channels.length === 1 ? (
+              <span className="sb-ins-ch-pill">
+                <PlatformDot p="instagram" size={20} />
+                <span>{channels[0].title}</span>
+                <span className="sb-ins-ch-ref"><Ltr text={channels[0].chatRef} /></span>
+              </span>
+            ) : null}
+
+            <select
+              className="sh-in sb-sched-sel sb-ins-sel"
+              value={sort}
+              onChange={(e) => setSort(e.target.value as IgInsightsSort)}
+              aria-label="مرتب‌سازی"
+              data-testid="sbc-ins-sort-select"
+            >
+              {INSIGHTS_SORT_OPTS.map(([val, label]) => (
+                <option key={val} value={val}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {permissionBanner ? (
+        <div className="sb-ins-banner" role="alert" data-testid="sbc-ins-permission-banner">
+          <AlertTriangle size={20} className="sb-ins-banner-ic" />
+          <div className="sb-ins-banner-body">
+            <strong>نیاز به تأیید مجوز آمار در متا</strong>
+            <p>
+              {permissionBanner.split('instagram_manage_insights').map((part, idx, arr) => (
+                <Fragment key={idx}>
+                  {part}
+                  {idx < arr.length - 1 ? <bdi dir="ltr">instagram_manage_insights</bdi> : null}
+                </Fragment>
+              ))}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {q.isLoading ? (
+        <div className="sb-ins-loading">در حال بارگذاری آمار اینستاگرام...</div>
+      ) : q.isError ? (
+        <div className="sb-ins-empty" data-testid="sbc-ins-error">
+          <AlertTriangle size={32} />
+          <h3>خطا در دریافت آمار</h3>
+          <p>{errText(q.error)}</p>
+        </div>
+      ) : channels.length === 0 ? (
+        <div className="sb-ins-empty" data-testid="sbc-ins-empty-no-channel">
+          <div className="sb-ins-empty-ic">
+            <Camera size={28} />
+          </div>
+          <h3>هنوز کانال اینستاگرامی متصل نشده است</h3>
+          <p>
+            برای مشاهدهٔ بازدید، دسترسی و تعامل پست‌ها، ابتدا حساب حرفه‌ای اینستاگرام خود را در تب «کانال‌ها» ثبت و متصل کنید.
+          </p>
+        </div>
+      ) : posts.length === 0 ? (
+        <div className="sb-ins-empty" data-testid="sbc-ins-empty-no-posts">
+          <div className="sb-ins-empty-ic">
+            <BarChart3 size={28} />
+          </div>
+          <h3>هنوز آماری برای این بازه ثبت نشده است</h3>
+          <p>
+            با زدن دکمهٔ زیر، آخرین پست‌ها و ریلزهای حساب اینستاگرام همراه با بازدید، دسترسی و تعامل‌ها دریافت می‌شود.
+          </p>
+          <button
+            type="button"
+            className="sh-btn pri sb-ins-sync-btn"
+            onClick={syncAll}
+            disabled={syncingAll}
+            data-testid="sbc-ins-empty-sync-btn"
+          >
+            <RefreshCw size={16} className={syncingAll ? 'sb-spin' : undefined} />
+            {syncingAll ? 'در حال دریافت آمار...' : 'دریافت آمار از اینستاگرام'}
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="sb-ins-kpis" data-testid="sbc-ins-kpis">
+            <div className="sb-ins-kpi">
+              <div className="sb-ins-kpi-head">
+                <span>بازدید کل</span>
+                <span className="sb-ins-kpi-ic navy"><Eye size={16} /></span>
+              </div>
+              <strong className="sb-ins-kpi-val">{faNum(summary?.views)}</strong>
+              <span className="sb-ins-kpi-sub">در {faNum(summary?.postCount)} پست منتشرشده</span>
+            </div>
+
+            <div className="sb-ins-kpi">
+              <div className="sb-ins-kpi-head">
+                <span>دسترسی یکتا</span>
+                <span className="sb-ins-kpi-ic navy"><Users size={16} /></span>
+              </div>
+              <strong className="sb-ins-kpi-val">{faNum(summary?.reach)}</strong>
+              <span className="sb-ins-kpi-sub">حساب‌های یکتای بازدیدکننده</span>
+            </div>
+
+            <div className="sb-ins-kpi">
+              <div className="sb-ins-kpi-head">
+                <span>مجموع تعامل‌ها</span>
+                <span className="sb-ins-kpi-ic navy"><Heart size={16} /></span>
+              </div>
+              <strong className="sb-ins-kpi-val">{faNum(summary?.totalInteractions)}</strong>
+              <span className="sb-ins-kpi-sub">
+                {faNum(summary?.likes)} لایک · {faNum(summary?.comments)} کامنت · {faNum(summary?.saves)} ذخیره · {faNum(summary?.shares)} اشتراک
+              </span>
+            </div>
+
+            <div className="sb-ins-kpi gold">
+              <div className="sb-ins-kpi-head">
+                <span>نرخ تعامل</span>
+                <span className="sb-ins-kpi-ic gold"><TrendingUp size={16} /></span>
+              </div>
+              <strong className="sb-ins-kpi-val">{faPercent(summary?.engagementRate)}</strong>
+              <span className="sb-ins-kpi-sub">نسبت کل تعامل به دسترسی یکتا</span>
+            </div>
+          </div>
+
+          <div className="sb-ins-list" data-testid="sbc-ins-list">
+            {posts.map((p) => {
+              const isRefreshing = syncingPostId === p.igMediaId;
+              const isReel = p.mediaType === 'REELS';
+              const hasWatchTime = isReel && (p.avgWatchTimeMs != null || p.totalWatchTimeMs != null);
+              return (
+                <article key={p.channelId + ':' + p.igMediaId} className="sb-ins-card" data-testid={'sbc-ins-post-' + p.igMediaId}>
+                  <InsightThumb url={p.thumbnailUrl} mediaType={p.mediaType} />
+                  <div className="sb-ins-card-body">
+                    <div className="sb-ins-card-top">
+                      <div className="sb-ins-badges">
+                        <span className={'sb-ins-type-badge ' + p.mediaType.toLowerCase()}>
+                          {IG_MEDIA_TYPE_LABEL[p.mediaType] ?? 'پست تصویری'}
+                        </span>
+                        {p.postId != null ? (
+                          <span className="sb-ins-crm-badge">منتشرشده از CRM</span>
+                        ) : null}
+                        {p.channelTitle ? (
+                          <span className="sb-ins-ch-tag">
+                            {p.channelTitle}
+                            {p.channelRef ? <> · <Ltr text={p.channelRef} /></> : null}
+                          </span>
+                        ) : null}
+                      </div>
+                      {p.publishedAt ? (
+                        <time className="sb-ins-date" dateTime={p.publishedAt}>
+                          {faFullSchedule(p.publishedAt)} (تهران)
+                        </time>
+                      ) : null}
+                    </div>
+
+                    <p className="sb-ins-caption">
+                      {p.caption ? p.caption : 'بدون کپشن'}
+                    </p>
+
+                    <div className="sb-ins-metrics">
+                      <div className="sb-ins-metric">
+                        <span className="sb-ins-m-lbl"><Eye size={13} /> بازدید</span>
+                        <strong>{faNum(p.views)}</strong>
+                      </div>
+                      <div className="sb-ins-metric">
+                        <span className="sb-ins-m-lbl"><Users size={13} /> دسترسی</span>
+                        <strong>{faNum(p.reach)}</strong>
+                      </div>
+                      <div className="sb-ins-metric">
+                        <span className="sb-ins-m-lbl"><Heart size={13} /> لایک</span>
+                        <strong>{faNum(p.likes)}</strong>
+                      </div>
+                      <div className="sb-ins-metric">
+                        <span className="sb-ins-m-lbl"><MessageCircle size={13} /> کامنت</span>
+                        <strong>{faNum(p.comments)}</strong>
+                      </div>
+                      <div className="sb-ins-metric">
+                        <span className="sb-ins-m-lbl"><Bookmark size={13} /> ذخیره</span>
+                        <strong>{faNum(p.saves)}</strong>
+                      </div>
+                      <div className="sb-ins-metric">
+                        <span className="sb-ins-m-lbl"><Share2 size={13} /> اشتراک</span>
+                        <strong>{faNum(p.shares)}</strong>
+                      </div>
+                    </div>
+
+                    {hasWatchTime ? (
+                      <div className="sb-ins-reel-watch">
+                        <span>
+                          <Clock size={13} /> میانگین زمان تماشا: <strong>{faDuration(p.avgWatchTimeMs)}</strong>
+                        </span>
+                        <span>
+                          <Film size={13} /> مجموع زمان پخش: <strong>{faDuration(p.totalWatchTimeMs)}</strong>
+                        </span>
+                      </div>
+                    ) : null}
+
+                    <div className="sb-ins-card-foot">
+                      <span className="sb-ins-eng-pill">
+                        نرخ تعامل: <strong>{faPercent(p.engagementRate)}</strong>
+                      </span>
+                      <div className="sb-ins-actions">
+                        {p.permalink ? (
+                          <a
+                            href={p.permalink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="sh-btn sb-ins-act-btn"
+                          >
+                            <ExternalLink size={14} />
+                            مشاهده در اینستاگرام
+                          </a>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="sh-btn sb-ins-act-btn"
+                          onClick={() => syncSingle(p)}
+                          disabled={isRefreshing || syncingAll}
+                          data-testid={'sbc-ins-refresh-' + p.igMediaId}
+                        >
+                          <RefreshCw size={14} className={isRefreshing ? 'sb-spin' : undefined} />
+                          {isRefreshing ? 'در حال بروزرسانی...' : 'به‌روزرسانی'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { requireAuth, getAuthenticatedUser, type AuthUser } from "../lib/auth";
 import * as S from "../lib/social-bots";
 import { WaConfigError, waDisconnect, waPublicConfigView, waSaveConfig } from "../lib/whatsapp-bot";
 import { IgConfigError, igDisconnect, igPublicConfigView, igSaveConfig } from "../lib/instagram-bot";
+import { getInstagramInsightsSummary, syncAllInstagramChannelsInsights, syncInstagramChannelInsights, syncSingleInstagramPostInsights } from "../lib/instagram-insights";
 
 const router: IRouter = Router();
 const fail = (res: Response, status: number, error: string, message?: string) => res.status(status).json({ error, ...(message ? { message } : {}) });
@@ -21,6 +22,7 @@ const me = (res: Response) => res.locals.authUser as AuthUser as unknown as S.Sb
 const botsOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.sbOn() && !S.scOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
 const chOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
 const schedOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn() || !S.scSchedOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
+const insightsOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn() || !S.scInsightsOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
 const mediaUploadMulter = multer({ storage: multer.memoryStorage(), limits: { fileSize: S.SB_MEDIA_MAX_BYTES } });
 const mediaUpload = (req: Request, res: Response, next: NextFunction) =>
   mediaUploadMulter.single("file")(req, res, (e: any) => {
@@ -44,7 +46,7 @@ router.get("/social-bots/me", requireAuth, user, (_q, res) => {
   const a = S.sbOn(), b = S.scOn();
   if (!a && !b) { res.json({ enabled: false }); return; }
   S.ensureSbSchema(); const u = me(res);
-  res.json({ enabled: true, bots: a, channels: b, schedule: b && S.scSchedOn(), isSuper: S.sbIsSuper(u), canPost: b && S.sbCanPost(u), canVars: b && S.sbCanVars(u), platforms: S.sbPlatformsView(u) });
+  res.json({ enabled: true, bots: a, channels: b, schedule: b && S.scSchedOn(), insights: b && S.scInsightsOn(), isSuper: S.sbIsSuper(u), canPost: b && S.sbCanPost(u), canVars: b && S.sbCanVars(u), platforms: S.sbPlatformsView(u) });
 });
 router.get("/social-bots/platforms", requireAuth, user, botsOn, (_q, res) => run(res, () => ({ platforms: S.sbPlatformsView(me(res)) })));
 router.post("/social-bots/platforms/:p/test", requireAuth, user, botsOn, superOnly, json, (req, res) => run(res, async () => {
@@ -131,5 +133,28 @@ export function mountPublicSocialMediaRoutes(app: Express) {
     res.sendFile(m.filePath);
   });
 }
+
+router.get("/social-bots/insights", requireAuth, user, insightsOn, (req, res) => run(res, () => {
+  const u = me(res);
+  if (!S.sbCanPost(u) && !S.sbIsSuper(u)) throw new S.SbError(403, "forbidden", "اجازهٔ مشاهدهٔ آمار را ندارید.");
+  const channelId = id(req.query.channel_id ?? req.query.channelId) || null;
+  const days = typeof req.query.days === "string" ? req.query.days : undefined;
+  const sort = typeof req.query.sort === "string" ? req.query.sort : undefined;
+  return getInstagramInsightsSummary({ channelId, days, sort });
+}));
+router.post("/social-bots/insights/sync", requireAuth, user, insightsOn, json, (req, res) => run(res, async () => {
+  const u = me(res);
+  if (!S.sbCanPost(u) && !S.sbIsSuper(u)) throw new S.SbError(403, "forbidden", "اجازهٔ به‌روزرسانی آمار را ندارید.");
+  const channelId = id(req.body?.channel_id ?? req.body?.channelId) || null;
+  const igMediaId = String(req.body?.ig_media_id ?? req.body?.igMediaId ?? "").trim();
+  if (igMediaId) {
+    if (!channelId) throw new S.SbError(400, "bad_request", "شناسهٔ کانال برای به‌روزرسانی تک‌پست الزامی است.");
+    return syncSingleInstagramPostInsights(channelId, igMediaId, u.id);
+  }
+  if (channelId) {
+    return syncInstagramChannelInsights(channelId, u.id);
+  }
+  return syncAllInstagramChannelsInsights(u.id);
+}));
 
 export default router;

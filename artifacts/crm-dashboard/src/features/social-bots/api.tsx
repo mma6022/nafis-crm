@@ -8,7 +8,66 @@ export type SbPlatformKey = 'bale' | 'telegram' | 'rubika' | 'eitaa' | 'whatsapp
 export type IgPostFormat = 'photo' | 'reel' | 'carousel';
 export type SbMediaItem = { token: string; kind: 'image' | 'video'; mimeType: string; filename: string; size: number; url: string };
 export type SbPlatform = { key: SbPlatformKey; label: string; botLabel: string; inbox: boolean; channel: boolean; note: string | null; blocked: string | null; connected: boolean; username: string | null; status: string; canConnect: boolean };
-export type SbMe = { enabled: boolean; bots?: boolean; channels?: boolean; schedule?: boolean; isSuper?: boolean; canPost?: boolean; canVars?: boolean; platforms?: SbPlatform[] };
+export type SbMe = { enabled: boolean; bots?: boolean; channels?: boolean; schedule?: boolean; insights?: boolean; isSuper?: boolean; canPost?: boolean; canVars?: boolean; platforms?: SbPlatform[] };
+export type IgMediaType = 'IMAGE' | 'VIDEO' | 'REELS' | 'CAROUSEL_ALBUM';
+export type IgInsightsDays = '7' | '30' | '90' | 'all';
+export type IgInsightsSort = 'recent' | 'views' | 'reach' | 'interactions';
+export type IgInsightChannelOption = { id: number; title: string; chatRef: string; igUserId: string | null; hasCreds: boolean };
+export type IgInsightPost = {
+  id: number;
+  igMediaId: string;
+  channelId: number;
+  channelTitle: string;
+  channelRef: string;
+  postId: number | null;
+  mediaType: IgMediaType;
+  caption: string;
+  permalink: string | null;
+  thumbnailUrl: string | null;
+  publishedAt: string | null;
+  views: number;
+  reach: number;
+  likes: number;
+  comments: number;
+  saves: number;
+  shares: number;
+  totalInteractions: number;
+  engagementRate: number;
+  avgWatchTimeMs: number | null;
+  totalWatchTimeMs: number | null;
+  syncedAt: string;
+  lastError: string | null;
+};
+export type IgInsightsSummaryResponse = {
+  channels: IgInsightChannelOption[];
+  selectedChannelId: number | null;
+  days: IgInsightsDays;
+  sort: IgInsightsSort;
+  lastSyncedAt: string | null;
+  summary: {
+    postCount: number;
+    views: number;
+    reach: number;
+    likes: number;
+    comments: number;
+    saves: number;
+    shares: number;
+    totalInteractions: number;
+    engagementRate: number;
+  };
+  topPosts: IgInsightPost[];
+  posts: IgInsightPost[];
+};
+export type IgInsightsSyncResponse = {
+  channelId?: number;
+  channelsSynced?: number;
+  syncedCount?: number;
+  failedCount?: number;
+  ok?: boolean;
+  post?: IgInsightPost | null;
+  permissionError?: string | null;
+  syncedAt: string;
+};
 export type SbChannel = { id: number; platform: SbPlatformKey; platformLabel: string; title: string; chatRef: string; status: string; lastCheckAt: string | null; lastError: string | null; ready: boolean; igUserId?: string | null; hasToken?: boolean; visual?: boolean };
 export type SbVar = { key: string; label: string; value: string; updated_at: string | null };
 export type SbFooter = { id: number; title: string; body: string; updated_at: string | null };
@@ -59,6 +118,35 @@ export function useSbMe(enabled = true) {
   return useQuery<SbMe>({ queryKey: ['sb-me'], queryFn: () => sbApi<SbMe>('/me').catch(() => ({ enabled: false })), retry: false, staleTime: 60_000, enabled });
 }
 export const fa = (n: string | number | null | undefined) => String(n ?? '').replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d]);
+export const faNum = (n: number | null | undefined) => {
+  const v = Number(n ?? 0);
+  if (!Number.isFinite(v)) return '۰';
+  try {
+    return new Intl.NumberFormat('fa-IR').format(Math.round(v));
+  } catch {
+    return fa(Math.round(v));
+  }
+};
+export const faPercent = (rate: number | null | undefined) => {
+  const v = Number(rate ?? 0);
+  if (!Number.isFinite(v)) return '۰٪';
+  try {
+    return new Intl.NumberFormat('fa-IR', { minimumFractionDigits: v > 0 && v < 10 ? 1 : 0, maximumFractionDigits: 2 }).format(v) + '٪';
+  } catch {
+    return fa(v.toFixed(1)) + '٪';
+  }
+};
+export const faDuration = (ms: number | null | undefined) => {
+  if (ms == null || !Number.isFinite(ms) || ms <= 0) return '—';
+  const totalSec = Math.round(ms / 1000);
+  if (totalSec < 60) return faNum(totalSec) + ' ثانیه';
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  if (mins < 60) return secs > 0 ? faNum(mins) + ' دقیقه و ' + faNum(secs) + ' ثانیه' : faNum(mins) + ' دقیقه';
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return remMins > 0 ? faNum(hours) + ' ساعت و ' + faNum(remMins) + ' دقیقه' : faNum(hours) + ' ساعت';
+};
 export const faDateTime = (d: string) => {
   try {
     return new Intl.DateTimeFormat('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(d));
@@ -79,6 +167,7 @@ export const faFullSchedule = (d: string) => {
 export const errText = (e: unknown) => (e instanceof Error ? e.message : 'انجام نشد؛ دوباره امتحان کنید.');
 export const PLATFORM_LETTER: Record<string, string> = { bale: 'ب', telegram: 'ت', rubika: 'ر', eitaa: 'ا', whatsapp: 'و', instagram: 'ای' };
 export const IG_FORMAT_LABEL: Record<IgPostFormat, string> = { photo: 'پست تصویری', reel: 'ریلز ویدیویی', carousel: 'آلبوم اسلایدی' };
+export const IG_MEDIA_TYPE_LABEL: Record<IgMediaType, string> = { IMAGE: 'پست تصویری', VIDEO: 'ویدیو', REELS: 'ریلز', CAROUSEL_ALBUM: 'آلبوم اسلایدی' };
 export const POST_STATUS: Record<SbPost['status'], [string, string]> = {
   scheduled: ['زمان‌بندی‌شده', 'navy'],
   sending: ['در حال انتشار', 'amber'],

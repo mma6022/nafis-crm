@@ -67,10 +67,12 @@ export const setSbFlowKick = (k: (() => void) | null) => { flowKick = k; setWaFl
 export const SB_FLAG = "flag.social_bots_v1";
 export const SC_FLAG = "flag.social_channels_v1";
 export const SC_SCHED_FLAG = "flag.social_channels_schedule_v1";
+export const SC_INSIGHTS_FLAG = "flag.social_channels_insights_v1";
 const setting = (k: string) => { try { return queryRow<{ value: string }>("SELECT value FROM call_queue_settings WHERE key=?", [k])?.value; } catch { return undefined; } };
 export const sbOn = () => setting(SB_FLAG) === "1";
 export const scOn = () => setting(SC_FLAG) === "1";
 export const scSchedOn = () => setting(SC_SCHED_FLAG) === "1";
+export const scInsightsOn = () => setting(SC_INSIGHTS_FLAG) === "1";
 
 export type Platform = "bale" | "telegram" | "rubika" | "eitaa" | "whatsapp" | "instagram";
 export type PlatformInfo = { key: Platform; label: string; botLabel: string; inbox: boolean; channel: boolean; sentinel: number | null; note: string | null; blocked: string | null };
@@ -96,6 +98,7 @@ export class SbError extends Error { constructor(public status: number, public c
 type FetchLike = (url: string, init?: any) => Promise<{ ok: boolean; status: number; json: () => Promise<any>; text?: () => Promise<string> }>;
 let fetchImpl: FetchLike = (u, i) => fetch(u, i) as any;
 export const setSbFetch = (f: FetchLike | null) => { fetchImpl = f ?? ((u, i) => fetch(u, i) as any); };
+export const getSbFetch = () => fetchImpl;
 let envImpl: () => BotKeyEnv = () => process.env as BotKeyEnv;
 export const setSbEnv = (f: () => BotKeyEnv) => { envImpl = f; };
 
@@ -183,6 +186,32 @@ export function ensureSbSchema(): void {
   addCol("sb_posts", "canceled_at", "TEXT");
   addCol("sb_posts", "claimed_at", "TEXT");
   crmDb.exec("CREATE INDEX IF NOT EXISTS ix_sbp_sched ON sb_posts(status, scheduled_at)");
+  crmDb.exec(`
+    CREATE TABLE IF NOT EXISTS sb_instagram_insights(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ig_media_id TEXT NOT NULL,
+      channel_id INTEGER NOT NULL,
+      post_id INTEGER,
+      media_type TEXT,
+      caption TEXT,
+      permalink TEXT,
+      thumbnail_url TEXT,
+      published_at TEXT,
+      views INTEGER NOT NULL DEFAULT 0,
+      reach INTEGER NOT NULL DEFAULT 0,
+      likes INTEGER NOT NULL DEFAULT 0,
+      comments INTEGER NOT NULL DEFAULT 0,
+      saves INTEGER NOT NULL DEFAULT 0,
+      shares INTEGER NOT NULL DEFAULT 0,
+      total_interactions INTEGER NOT NULL DEFAULT 0,
+      avg_watch_time_ms INTEGER,
+      total_watch_time_ms INTEGER,
+      synced_at TEXT NOT NULL,
+      last_error TEXT,
+      UNIQUE(channel_id, ig_media_id)
+    );
+    CREATE INDEX IF NOT EXISTS ix_sb_ig_ins_ch_pub ON sb_instagram_insights(channel_id, published_at);
+  `);
   const seed: Array<[string, string]> = [
     ["brand_name", "نام مجموعه"], ["bale_bot_id", "آیدی ربات بله"], ["telegram_bot_id", "آیدی ربات تلگرام"], ["rubika_bot_id", "آیدی ربات روبیکا"],
     ["bale_channel_id", "آیدی کانال بله"], ["telegram_channel_id", "آیدی کانال تلگرام"], ["rubika_channel_id", "آیدی کانال روبیکا"], ["eitaa_channel_id", "آیدی کانال ایتا"],
@@ -195,6 +224,8 @@ let clockImpl: () => Date = () => new Date();
 export const setSbClock = (f: (() => Date) | null) => { clockImpl = f ?? (() => new Date()); };
 const nowDate = () => clockImpl();
 const now = () => nowDate().toISOString();
+export const getSbNowDate = () => nowDate();
+export const getSbNow = () => now();
 export function sbLog(userId: number | null, action: string, outcome: string, detail?: Record<string, unknown>) {
   try { execute("INSERT INTO sb_log(at,user_id,action,outcome,detail) VALUES(?,?,?,?,?)", [now(), userId, action, outcome, detail ? JSON.stringify(detail).slice(0, 800) : null]); } catch { /* never blocks */ }
 }
@@ -465,7 +496,7 @@ function openChannelToken(c: { id: number; token_ct?: string | null }): string |
   if (!c?.token_ct) return null;
   try { return openBotToken(envImpl(), c.token_ct, "sb-channel:" + c.id).plaintext; } catch { return null; }
 }
-function openInstagramChannelCreds(c: { id: number; token_ct?: string | null; ig_user_id?: string | null }): { igUserId: string; accessToken: string } | null {
+export function openInstagramChannelCreds(c: { id: number; token_ct?: string | null; ig_user_id?: string | null }): { igUserId: string; accessToken: string } | null {
   const tok = openChannelToken(c);
   if (tok && c.ig_user_id) return { igUserId: String(c.ig_user_id), accessToken: tok };
   // Optional fallback to the connected Instagram Business bot (bale_bots user_id = -5) if per-channel token is absent
@@ -873,7 +904,21 @@ async function sendTarget(t: any): Promise<void> {
       caption: p.body || "",
     });
     if (r.ok) {
-      executeChanges("UPDATE sb_post_targets SET status='sent', remote_id=?, sent_at=?, error_code=NULL, retry_at=NULL WHERE id=?", [r.mediaId, now(), t.id]);
+      const sentAt = now();
+      executeChanges("UPDATE sb_post_targets SET status='sent', remote_id=?, sent_at=?, error_code=NULL, retry_at=NULL WHERE id=?", [r.mediaId, sentAt, t.id]);
+      try {
+        const mediaType = fmt === "reel" ? "REELS" : fmt === "carousel" ? "CAROUSEL_ALBUM" : "IMAGE";
+        execute(
+          `INSERT INTO sb_instagram_insights(ig_media_id, channel_id, post_id, media_type, caption, published_at, synced_at)
+           VALUES(?,?,?,?,?,?,?)
+           ON CONFLICT(channel_id, ig_media_id) DO UPDATE SET
+             post_id = COALESCE(excluded.post_id, sb_instagram_insights.post_id),
+             media_type = COALESCE(sb_instagram_insights.media_type, excluded.media_type),
+             caption = COALESCE(sb_instagram_insights.caption, excluded.caption),
+             published_at = COALESCE(sb_instagram_insights.published_at, excluded.published_at)`,
+          [r.mediaId, c.id, t.post_id, mediaType, String(p.body || "").slice(0, 2200), sentAt, sentAt]
+        );
+      } catch { /* never block publishing */ }
       return;
     }
     if ((r.code === "rate_limited" || r.network || r.retryAfter) && Number(t.tries) < 3) {
