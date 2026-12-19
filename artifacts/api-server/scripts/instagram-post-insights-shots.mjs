@@ -12,7 +12,7 @@ const srcDb = process.env.FIXTURE_DB || "/workspace/t861/masked.db";
 if (fs.realpathSync(srcDb) === "/var/lib/nafisvam/customers.db") throw new Error("refusing live DB");
 
 const uiDist = process.env.SHOTS_UI || "/workspace/t1305-ig-insights/artifacts/crm-dashboard/dist/public";
-const shotsDir = process.env.SHOTS_DIR || "/workspace/ig-insights-v1";
+const shotsDir = process.env.SHOTS_DIR || "/workspace/ig-insights-v2";
 fs.mkdirSync(shotsDir, { recursive: true });
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-ig-ins-shots-"));
@@ -178,7 +178,7 @@ try {
     await page.waitForSelector('[data-testid="sbc-ins-empty-no-posts"]');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     console.log("02-ig-insights-empty-390 overflow:", overflow, "px");
-    await page.screenshot({ path: path.join(shotsDir, "02-ig-insights-empty-390.png"), fullPage: true });
+    await page.screenshot({ path: path.join(shotsDir, "03-ig-insights-empty-390.png"), fullPage: true });
     await ctx.close();
   }
 
@@ -277,7 +277,18 @@ try {
       return { overflow, minBtnH: Math.min(...btns.map((b) => b.h)), btns };
     });
     console.log("01-ig-insights-390 overflow:", metrics.overflow, "px | min touch target height:", metrics.minBtnH, "px");
+    const chips = await page.evaluate(() => { const tops = [...document.querySelectorAll('.sb-ins-chip')].map((e) => Math.round(e.getBoundingClientRect().top)); return { count: tops.length, rows: new Set(tops).size }; });
+    console.log("01-ig-insights-390 chips:", JSON.stringify(chips));
     await page.screenshot({ path: path.join(shotsDir, "01-ig-insights-390.png"), fullPage: true });
+    const card = page.locator('[data-testid^="sbc-ins-post-"]').first();
+    await card.evaluate((el) => { const dock = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sbc-dock')) || 0; const r = el.getBoundingClientRect(); window.scrollBy(0, r.bottom - (innerHeight - dock - 16)); });
+    await page.waitForTimeout(400);
+    const box = await card.boundingBox();
+    const dbg = await card.evaluate((el) => { const f = el.querySelector('.sb-ins-card-foot'); const acts = [...el.querySelectorAll('.sb-ins-act-btn')].map((b) => { const r = b.getBoundingClientRect(); const cs = getComputedStyle(b); return { t: b.textContent.trim(), y: Math.round(r.y), h: Math.round(r.height), w: Math.round(r.width), d: cs.display, v: cs.visibility, o: cs.opacity, c: cs.color }; }); return { cardH: Math.round(el.getBoundingClientRect().height), footH: f ? Math.round(f.getBoundingClientRect().height) : null, acts, scrollY }; }); console.log("CARD DBG", JSON.stringify(dbg));
+    await page.addStyleTag({ content: "body *{}" });
+    await page.evaluate(() => { for (const el of document.querySelectorAll("body *")) { const cs = getComputedStyle(el); if (cs.position === "fixed" && !el.closest('[data-testid="sbc-insights-tab"]')) el.style.setProperty("visibility", "hidden", "important"); } });
+    await page.waitForTimeout(200);
+    await card.screenshot({ path: path.join(shotsDir, "02-ig-insights-post-card-390.png") });
     await ctx.close();
   }
 

@@ -325,3 +325,11 @@ html[data-theme="dark"] .sb-ins-empty-ic{background:#1e2d54;color:#a5bef7}
   .sb-ins-actions{width:100%}
   .sb-ins-act-btn{flex:1;min-height:44px}
 }
+
+/* Armita v2: last-sync on its own line; 4 time-range chips single row on mobile */
+.sb-ins-synced-at{display:block;margin:4px 0 0}
+@media (max-width:480px){
+  .sb-ins-chips{flex-wrap:nowrap;overflow-x:auto;max-width:100%;gap:5px;padding-bottom:2px;scrollbar-width:none}
+  .sb-ins-chips::-webkit-scrollbar{display:none}
+  .sb-ins-chip{flex:0 0 auto;white-space:nowrap;padding:8px 10px;font-size:12px}
+}

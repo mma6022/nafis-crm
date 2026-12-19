@@ -111,7 +111,7 @@ export function translateIgGraphError(
     return {
       code: "missing_permission",
       message:
-        "مجوز دسترسی به آمار اینستاگرام (instagram_manage_insights) برای این حساب فعال نیست. لطفاً این مجوز را در پنل Meta Developers بررسی و تأیید کنید.",
+        "مجوز دسترسی به آمار اینستاگرام (instagram_manage_insights) برای این حساب فعال نیست. لطفاً این مجوز را در پنل توسعه‌دهندگان متا بررسی و تأیید کنید.",
       isPermissionError: true,
     };
   }

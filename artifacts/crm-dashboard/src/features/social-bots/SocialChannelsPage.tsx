@@ -1878,13 +1878,13 @@ function InstagramInsightsTab({ toast }: { toast: (t: string) => void }) {
           <div className="sb-ins-title-group">
             <p className="sh-sub" style={{ margin: 0 }}>
               عملکرد و تعامل پست‌ها و ریلزهای منتشرشده در اینستاگرام
-              {data?.lastSyncedAt ? (
-                <span className="sb-ins-synced-at">
-                  {' · آخرین به‌روزرسانی: '}
-                  {faFullSchedule(data.lastSyncedAt)} (تهران)
-                </span>
-              ) : null}
             </p>
+            {data?.lastSyncedAt ? (
+              <p className="sb-ins-synced-at">
+                {'آخرین به‌روزرسانی: '}
+                {faFullSchedule(data.lastSyncedAt)} (تهران)
+              </p>
+            ) : null}
           </div>
           <button
             type="button"
@@ -2046,7 +2046,7 @@ function InstagramInsightsTab({ toast }: { toast: (t: string) => void }) {
                 <span>نرخ تعامل</span>
                 <span className="sb-ins-kpi-ic gold"><TrendingUp size={16} /></span>
               </div>
-              <strong className="sb-ins-kpi-val">{faPercent(summary?.engagementRate)}</strong>
+              <strong className="sb-ins-kpi-val"><bdi dir="ltr">{faPercent(summary?.engagementRate)}</bdi></strong>
               <span className="sb-ins-kpi-sub">نسبت کل تعامل به دسترسی یکتا</span>
             </div>
           </div>
@@ -2066,7 +2066,7 @@ function InstagramInsightsTab({ toast }: { toast: (t: string) => void }) {
                           {IG_MEDIA_TYPE_LABEL[p.mediaType] ?? 'پست تصویری'}
                         </span>
                         {p.postId != null ? (
-                          <span className="sb-ins-crm-badge">منتشرشده از CRM</span>
+                          <span className="sb-ins-crm-badge">منتشرشده از سامانه</span>
                         ) : null}
                         {p.channelTitle ? (
                           <span className="sb-ins-ch-tag">
@@ -2126,7 +2126,7 @@ function InstagramInsightsTab({ toast }: { toast: (t: string) => void }) {
 
                     <div className="sb-ins-card-foot">
                       <span className="sb-ins-eng-pill">
-                        نرخ تعامل: <strong>{faPercent(p.engagementRate)}</strong>
+                        نرخ تعامل: <strong><bdi dir="ltr">{faPercent(p.engagementRate)}</bdi></strong>
                       </span>
                       <div className="sb-ins-actions">
                         {p.permalink ? (
@@ -2148,7 +2148,7 @@ function InstagramInsightsTab({ toast }: { toast: (t: string) => void }) {
                           data-testid={'sbc-ins-refresh-' + p.igMediaId}
                         >
                           <RefreshCw size={14} className={isRefreshing ? 'sb-spin' : undefined} />
-                          {isRefreshing ? 'در حال بروزرسانی...' : 'به‌روزرسانی'}
+                          {isRefreshing ? 'در حال به‌روزرسانی...' : 'به‌روزرسانی'}
                         </button>
                       </div>
                     </div>
