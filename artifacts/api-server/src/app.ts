@@ -20,6 +20,7 @@ import customerPortalProfileRouter from "./routes/customer-portal-profile";
 import customerPortalIntakeRouter from "./routes/customer-portal-intake";
 import { customerChatRouter } from "./routes/customer-chat";
 import instagramWebhookRouter from "./routes/instagram-webhook";
+import whatsappWebhookRouter from "./routes/whatsapp-webhook";
 import manychatRouter from "./routes/manychat";
 import simotelCallEventsRouter from "./routes/simotel-call-events";
 import { mobileCallIngress } from "./routes/mobile-calls";
@@ -83,6 +84,11 @@ app.use(
   "/api/instagram/webhook",
   express.raw({ type: "application/json", limit: "1mb" }),
   instagramWebhookRouter,
+);
+app.use(
+  "/api/whatsapp/webhook",
+  express.raw({ type: "application/json", limit: "1mb" }),
+  whatsappWebhookRouter,
 );
 // Smart-filing runner: Bearer token, own 2 MB JSON limit and own 404, so it must run before the global 100 KB parser.
 app.use("/api/smart-filing-runner", smartFilingRunnerRouter);

@@ -6,6 +6,7 @@
 import express, { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { requireAuth, getAuthenticatedUser, type AuthUser } from "../lib/auth";
 import * as S from "../lib/social-bots";
+import { WaConfigError, waDisconnect, waPublicConfigView, waSaveConfig } from "../lib/whatsapp-bot";
 
 const router: IRouter = Router();
 const fail = (res: Response, status: number, error: string, message?: string) => res.status(status).json({ error, ...(message ? { message } : {}) });
@@ -22,7 +23,7 @@ const id = (v: unknown) => { const n = Number(v); return Number.isSafeInteger(n)
 const plat = (v: unknown) => (S.platformInfo(String(v)) ? (String(v) as S.Platform) : null);
 function run(res: Response, fn: () => unknown, status = 200) {
   void Promise.resolve().then(fn).then((v) => res.status(status).json(v)).catch((e) => {
-    if (e instanceof S.SbError) { fail(res, e.status, e.code, e.message); return; }
+    if (e instanceof S.SbError || e instanceof WaConfigError) { fail(res, e.status, e.code, e.message); return; }
     console.error("[social-bots]", S.sbRedact((e as Error)?.message)); fail(res, 500, "unknown", "انجام نشد؛ دوباره امتحان کنید.");
   });
 }
@@ -71,5 +72,10 @@ router.put("/social-bots/grants", requireAuth, user, chOn, superOnly, json, (req
 
 // Worker: two settings reads per tick while both flags are OFF. Same switch as the bot worker (BALE_BOT_WORKER=0 → never starts).
 if (process.env.BALE_BOT_WORKER !== "0" && process.env.SOCIAL_BOTS_WORKER !== "0" && process.env.NODE_ENV !== "test") S.sbWorker.start();
+
+// WhatsApp Cloud API config (super admin only; secrets are sealed in bale_bots user_id=-4 and never returned)
+router.get("/whatsapp-bot/config", requireAuth, user, superOnly, (_q, res) => run(res, () => waPublicConfigView()));
+router.post("/whatsapp-bot/config", requireAuth, user, superOnly, json, (req, res) => run(res, () => waSaveConfig(me(res).id, req.body ?? {}), 201));
+router.post("/whatsapp-bot/disconnect", requireAuth, user, superOnly, (_q, res) => run(res, () => waDisconnect(me(res).id)));
 
 export default router;

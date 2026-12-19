@@ -26,11 +26,12 @@ import { crmDb, execute, executeChanges, queryRow, queryRows, runImmediateTransa
 import { baleBotAad, openBotToken, sealBotToken, type BotKeyEnv } from "./bale-bot-crypto";
 import { baleCall, bbLog, bbUser, bbView, botById, botToken as baleBotToken, matchPhone, sharedSendBot, type BbUser, storeUpdate, copyInboundFile, outboundReplyMarkup } from "./bale-bot";
 import { FLOW_API_BASE, flowFlagOn } from "./customer-bot-platform";
+import { setWaFlowKick, waAttemptSend } from "./whatsapp-bot";
 
 /** t1247: wake the Bale outbox (it drains the customer-flow queue and delivers every platform's rows) right after a Telegram
  *  update went through the shared pipeline, instead of waiting for its 10 s tick. Set by routes/bale-bot.ts. */
 let flowKick: (() => void) | null = null;
-export const setSbFlowKick = (k: (() => void) | null) => { flowKick = k; };
+export const setSbFlowKick = (k: (() => void) | null) => { flowKick = k; setWaFlowKick(k); };
 
 export const SB_FLAG = "flag.social_bots_v1";
 export const SC_FLAG = "flag.social_channels_v1";
@@ -214,7 +215,7 @@ export function sbDisconnect(u: SbUser, p: Platform) {
   sbLog(u.id, "disconnect", "ok", { platform: p });
   return sbPlatformsView(u);
 }
-export const platformBotLive = (b: { user_id: number; status: string; token_ct: string | null } | null | undefined) => !!b && Number(b.user_id) < 0 && b.status === "platform_on" && !!b.token_ct && sbOn();
+export const platformBotLive = (b: { user_id: number; status: string; token_ct: string | null } | null | undefined) => !!b && Number(b.user_id) < 0 && b.status === "platform_on" && !!b.token_ct && (platformOfOwner(b.user_id) === "whatsapp" ? flowFlagOn("whatsapp") : sbOn());
 export function sbPlatformsView(u: SbUser) {
   const pub = (() => { try { return queryRow<any>("SELECT * FROM sb_publishers WHERE platform='eitaa'"); } catch { return undefined; } })();
   const shared = queryRow<any>("SELECT bot_username, status, token_ct FROM bale_bots WHERE user_id=0");
@@ -305,6 +306,7 @@ export async function sbPollOnce(p: Platform): Promise<number> {
 /* ---------------- outbound (reply from the inbox) ---------------- */
 /** Called from bale-bot attemptSend for a row whose bot has user_id<0. Text only; settles the row itself. */
 export async function sbAttemptPlatformSend(m: any, bot: BotRow): Promise<void> {
+  if (platformOfOwner(bot.user_id) === "whatsapp") { await waAttemptSend(m, bot as any); return; }
   const settle = (status: "sent" | "failed", code: string | null, remote: number | null = null) => {
     if (status === "sent") executeChanges("UPDATE bale_bot_messages SET status='sent', bale_message_id=?, sent_at=?, error_code=NULL, retry_at=NULL WHERE id=?", [remote, now(), m.id]);
     else executeChanges("UPDATE bale_bot_messages SET status='failed', error_code=?, retry_at=NULL WHERE id=?", [code, m.id]);
