@@ -655,7 +655,27 @@ export function buildWaPayloadFromMarkup(
     };
   }
 
-  // 2. Inline keyboard (e.g. sign-reminder URL button)
+  // 2a. Official Meta CTA URL button (e.g. Meta-safe KYC web wizard link)
+  const metaCta = (mk as any)?.meta_cta_url;
+  if (metaCta?.url && bodyRaw.length <= 1024) {
+    return {
+      ...base,
+      type: "interactive",
+      interactive: {
+        type: "cta_url",
+        body: { text: bodyRaw },
+        action: {
+          name: "cta_url",
+          parameters: {
+            display_text: truncateWa(String(metaCta.text || "ادامه"), 20),
+            url: String(metaCta.url),
+          },
+        },
+      },
+    };
+  }
+
+  // 2b. Inline keyboard (e.g. sign-reminder URL button)
   if (Array.isArray((mk as any)?.inline_keyboard)) {
     const links: string[] = [];
     for (const row of (mk as any).inline_keyboard) {

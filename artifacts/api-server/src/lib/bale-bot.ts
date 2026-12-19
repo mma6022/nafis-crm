@@ -31,7 +31,8 @@ import * as customerBale from "./customer-bale";
 import * as contactSync from "./bale-contact-sync";
 import { cbMakeIdentityFn } from "./customer-bale-identity";
 import { cbMakeCreditFns } from "./customer-bale-credit";
-import { FLOW_API_BASE } from "./customer-bot-platform";
+import { FLOW_API_BASE, botPlatform, isMetaPlatform } from "./customer-bot-platform";
+import { META_KYC_KB_PREFIX, createMetaKycSession, isMetaKycTrigger, metaKycPromptText, metaKycReplyMarkup } from "./meta-kyc";
 import * as signReminder from "./bale-sign-reminder";
 import { isTraineeSalesperson, BASE_TRAINEE_SALESPERSON_IDS } from "./multi-team";
 
@@ -491,6 +492,25 @@ export function storeUpdate(bot: BotRow, u: any): number[] {
   if (!c.customer_id && !(Number(bot.user_id) < 0)) contactSync.csOnInbound(c.id);
   // bale-contact v1.1 (flag.bale_contact_v1): when ON, first-ask / typed-pending / auto-lead replace this block.
   // When the flag is OFF this block is unchanged (parity with today's inbox).
+  // Meta-safe KYC wizard for unlinked WhatsApp/Instagram users who directly tap/type «درخواست تسهیلات»
+  const _metaPlat = botPlatform(bot);
+  if (!c.customer_id && isMetaPlatform(_metaPlat) && p.kind === "text" && isMetaKycTrigger(p.text)) {
+    const session = createMetaKycSession({
+      platform: _metaPlat as "whatsapp" | "instagram",
+      chatId,
+      chatRow: c.id,
+      botId: bot.id,
+      customerId: null,
+      at: t,
+    });
+    const prompt = metaKycPromptText(_metaPlat as "whatsapp" | "instagram");
+    execute(
+      "INSERT INTO bale_bot_messages(chat_row,dir,kind,text,keyboard,status,created_at) VALUES(?,'out','text',?,?,'sending',?)",
+      [c.id, prompt, META_KYC_KB_PREFIX + session.token, t],
+    );
+    executeChanges("UPDATE bale_bot_chats SET last_at=?, last_preview=?, last_out=1 WHERE id=?", [t, preview("text", prompt), c.id]);
+    return fileState === "pending" ? [mid] : [];
+  }
   if (baleContact.bcFlagOn()) {
     baleContact.ensureBaleContactSchema();
     baleContact.bcAfterInbound(bot, c.id, { kind: p.kind, text: p.text, contact: p.contact, fromId, contactOwn: own, isNewChat: false });
@@ -562,6 +582,8 @@ const ERR_CODE = (r: Extract<ApiResult, { ok: false }>) => r.network ? "network"
  *  sbAttemptPlatformSend), so the customer sees the same buttons everywhere. */
 export function outboundReplyMarkup(keyboard: string | null | undefined): Record<string, unknown> | null {
   if (keyboard === "contact") return { keyboard: [[{ text: ASK_CONTACT_BUTTON, request_contact: true }]], resize_keyboard: true, one_time_keyboard: true };
+  const metaKyc = metaKycReplyMarkup(keyboard ?? null);
+  if (metaKyc) return metaKyc;
   const sr = signReminder.srReplyMarkup(keyboard ?? null);
   let mk = sr ?? customerBale.cbReplyMarkup(keyboard ?? null);
   if (!mk && keyboard && shSendHooks) mk = shSendHooks.shReplyMarkup(keyboard) ?? mk;

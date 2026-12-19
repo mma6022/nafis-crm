@@ -21,6 +21,8 @@ import customerPortalIntakeRouter from "./routes/customer-portal-intake";
 import { customerChatRouter } from "./routes/customer-chat";
 import instagramWebhookRouter from "./routes/instagram-webhook";
 import whatsappWebhookRouter from "./routes/whatsapp-webhook";
+import { mountMetaKycRoutes } from "./routes/meta-kyc";
+import { mountMetaLegalRoutes } from "./routes/meta-legal";
 import manychatRouter from "./routes/manychat";
 import simotelCallEventsRouter from "./routes/simotel-call-events";
 import { mobileCallIngress } from "./routes/mobile-calls";
@@ -78,6 +80,10 @@ mountPublicLinkPage(app);
 mountPublicSiteAnalytics(app);
 // t1122 r3: Bale broadcast click tracking — public GET /api/r/<opaque token> → 302 to the stored https target (404 while flag.bale_broadcast_v1 is OFF)
 mountBroadcastClickRedirect(app);
+// Meta App Review public legal pages (/privacy-policy, /data-deletion, POST /api/meta/data-deletion)
+mountMetaLegalRoutes(app);
+// Meta-safe KYC web wizard (/meta-kyc/:token & /api/public/meta-kyc/:token/...)
+mountMetaKycRoutes(app);
 app.use(cors({ credentials: true, origin: true }));
 // Meta signature verification must operate on the exact unparsed request bytes.
 app.use(

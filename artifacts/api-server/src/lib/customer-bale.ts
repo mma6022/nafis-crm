@@ -5,7 +5,8 @@
 import { execute, executeChanges, queryRow, queryRows } from "./crm-db";
 import { shOnPlanLinked } from "./social-hub";
 import { bcMaySendFromBot } from "./bale-contact";
-import { isCompanyCustomerBot, platformLabelOfChat } from "./customer-bot-platform";
+import { botPlatform, isCompanyCustomerBot, isMetaPlatform, platformLabelOfChat } from "./customer-bot-platform";
+import { META_KYC_KB_PREFIX, createMetaKycSession, isMetaKycTrigger, metaKycPromptText } from "./meta-kyc";
 import { BDT_CB_NAME_TO_TYPE, bdtOn } from "./bale-doc-tagging";
 import { customerDoc, dcList, ensureDcSchema, openReturn, planRequirements, resolveReturns } from "./document-catalog";
 type BotRow = { id: number; user_id: number; [k: string]: unknown };
@@ -1117,6 +1118,16 @@ function cbMarkCreditReportWait(f: FilingRow, at: string) {
   f.credit_draft_json = JSON.stringify({ ...d, rw: typeof d.rw === "string" ? d.rw : at });
   saveFiling(f, at);
 }
+/** Called after a customer completes the Meta web KYC wizard (/meta-kyc/:token) to seamlessly resume step 3 in WhatsApp/Instagram chat. */
+export function cbResumeAfterMetaKyc(chat: ChatRow, bot: BotRow, customerId: number, f: FilingRow, reportPending = false, at = nowIso()): CbReply {
+  const ctx: InboundCtx = { chat, bot, customerId, customerName: null, text: "", at };
+  if (reportPending && !cbCustomerRank(customerId)) {
+    cbMarkCreditReportWait(f, at);
+    return send(ctx, creditReportWaitReply());
+  }
+  return send(ctx, filingPrompt(f, customerId));
+}
+
 /** After a correct OTP: true → the report is still being prepared (waiting note queued by the caller is NOT done here; caller sends it). */
 async function cbAfterCreditOk(ctx: InboundCtx, f: FilingRow, customerId: number, at: string): Promise<boolean> {
   if (!ctx.creditRefreshFn || cbCustomerRank(customerId)) return false;
@@ -1367,8 +1378,24 @@ export async function cbHandleInbound(ctx: InboundCtx): Promise<CbReply | null> 
   }
 
   /* ---- filing ---- */
-  if (t === CB_TEXTS.menuApply || t === CB_BTNS.apply || t === CB_BTNS.resume || isBtn(t, CB_BTNS.continueApply)) {
+  if (t === CB_TEXTS.menuApply || t === CB_BTNS.apply || t === CB_BTNS.resume || isBtn(t, CB_BTNS.continueApply) || isMetaKycTrigger(t)) {
     if (!cbFlagOn("filing")) return send(ctx, { text: CB_TEXTS.featureOff, keyboard: "cb_menu" });
+    // WhatsApp & Instagram ONLY: collect mobile, national ID, birth date & credit OTP via secure web wizard link
+    const _plat = botPlatform(ctx.bot);
+    if (isMetaPlatform(_plat) && (!filing || filing.cancelled !== 0 || filing.step <= 2)) {
+      const session = createMetaKycSession({
+        platform: _plat as "whatsapp" | "instagram",
+        chatId: String((ctx.chat as any).chat_id ?? ""),
+        chatRow: ctx.chat.id,
+        botId: ctx.bot.id,
+        customerId: ctx.customerId,
+        at,
+      });
+      return send(ctx, {
+        text: metaKycPromptText(_plat as "whatsapp" | "instagram"),
+        keyboard: META_KYC_KB_PREFIX + session.token,
+      });
+    }
     const f = cbStartOrResumeFiling(ctx.chat, ctx.customerId as number, cbAssignedSalespersonId(ctx.customerId) ?? (ctx.chat.owner_id && ctx.chat.owner_id > 0 ? ctx.chat.owner_id : null), at);
     // t1165: the customer (not the bot) restarts the auto flow: pause + open question are cleared, the current step is asked again once.
     if (filing && (f.flow_pause_at || f.offer_asked_at)) {

@@ -1,24 +1,28 @@
+/**
+ * Meta Instagram Messaging API webhook endpoint: /api/instagram/webhook
+ * Mounted in app.ts BEFORE express.json() with express.raw({ type: "application/json", limit: "1mb" })
+ * so X-Hub-Signature-256 is verified against the exact unparsed request bytes.
+ */
 import { Router, type IRouter } from "express";
+import { flowFlagOn } from "../lib/customer-bot-platform";
 import {
-  acceptInstagramMessage,
-  instagramConfig,
-  verifyInstagramSignature,
-} from "../lib/instagram";
+  handleIgWebhookPayload,
+  igOpenConfig,
+  igRedact,
+  verifyIgSignature,
+  verifyIgWebhookChallenge,
+  type IgWebhookPayload,
+} from "../lib/instagram-bot";
 
 const router: IRouter = Router();
 
 router.get("/", (req, res): void => {
-  const config = instagramConfig();
-  const mode = req.query["hub.mode"];
-  const token = req.query["hub.verify_token"];
-  const challenge = req.query["hub.challenge"];
-  if (
-    mode === "subscribe" &&
-    typeof token === "string" &&
-    config.verifyToken &&
-    token === config.verifyToken &&
-    typeof challenge === "string"
-  ) {
+  const challenge = verifyIgWebhookChallenge(
+    req.query["hub.mode"],
+    req.query["hub.verify_token"],
+    req.query["hub.challenge"],
+  );
+  if (challenge !== null) {
     res.status(200).type("text/plain").send(challenge);
     return;
   }
@@ -26,53 +30,30 @@ router.get("/", (req, res): void => {
 });
 
 router.post("/", (req, res): void => {
+  // Feature flag OFF → safely no-op (return 200 so Meta does not retry endlessly, store/send nothing).
+  if (!flowFlagOn("instagram")) {
+    res.sendStatus(200);
+    return;
+  }
   const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-  if (!verifyInstagramSignature(body, req.header("x-hub-signature-256"))) {
+  const cfg = igOpenConfig();
+  if (!cfg || !verifyIgSignature(body, req.header("x-hub-signature-256"), cfg.appSecret)) {
     res.sendStatus(401);
     return;
   }
-  let payload: {
-    object?: string;
-    entry?: Array<{
-      id?: string;
-      messaging?: Array<{
-        sender?: { id?: string };
-        recipient?: { id?: string };
-        timestamp?: number;
-        message?: { mid?: string; text?: string; is_echo?: boolean };
-      }>;
-    }>;
-  };
+  let payload: IgWebhookPayload;
   try {
-    payload = JSON.parse(body.toString("utf8")) as typeof payload;
+    payload = JSON.parse(body.toString("utf8")) as IgWebhookPayload;
   } catch {
     res.sendStatus(400);
     return;
   }
-  if (payload.object !== "instagram" || !Array.isArray(payload.entry)) {
-    res.sendStatus(200);
+  try {
+    handleIgWebhookPayload(payload);
+  } catch (err) {
+    console.error("[instagram-webhook]", igRedact((err as Error)?.message, cfg.accessToken, cfg.appSecret, cfg.verifyToken));
+    res.sendStatus(500);
     return;
-  }
-  for (const entry of payload.entry) {
-    if (!entry || !Array.isArray(entry.messaging)) continue;
-    for (const event of entry.messaging) {
-      if (!event || typeof event !== "object") continue;
-      const message = event.message;
-      if (!message || message.is_echo || !message.mid || typeof message.text !== "string") continue;
-      try {
-        acceptInstagramMessage({
-          senderId: event.sender?.id ?? "",
-          recipientId: event.recipient?.id ?? entry.id ?? "",
-          mid: message.mid,
-          text: message.text,
-          timestamp: event.timestamp,
-        });
-      } catch {
-        // A signed event whose persistence fails must be retried by Meta.
-        res.sendStatus(500);
-        return;
-      }
-    }
   }
   res.sendStatus(200);
 });

@@ -7,6 +7,7 @@ import express, { Router, type IRouter, type NextFunction, type Request, type Re
 import { requireAuth, getAuthenticatedUser, type AuthUser } from "../lib/auth";
 import * as S from "../lib/social-bots";
 import { WaConfigError, waDisconnect, waPublicConfigView, waSaveConfig } from "../lib/whatsapp-bot";
+import { IgConfigError, igDisconnect, igPublicConfigView, igSaveConfig } from "../lib/instagram-bot";
 
 const router: IRouter = Router();
 const fail = (res: Response, status: number, error: string, message?: string) => res.status(status).json({ error, ...(message ? { message } : {}) });
@@ -23,7 +24,7 @@ const id = (v: unknown) => { const n = Number(v); return Number.isSafeInteger(n)
 const plat = (v: unknown) => (S.platformInfo(String(v)) ? (String(v) as S.Platform) : null);
 function run(res: Response, fn: () => unknown, status = 200) {
   void Promise.resolve().then(fn).then((v) => res.status(status).json(v)).catch((e) => {
-    if (e instanceof S.SbError || e instanceof WaConfigError) { fail(res, e.status, e.code, e.message); return; }
+    if (e instanceof S.SbError || e instanceof WaConfigError || e instanceof IgConfigError) { fail(res, e.status, e.code, e.message); return; }
     console.error("[social-bots]", S.sbRedact((e as Error)?.message)); fail(res, 500, "unknown", "انجام نشد؛ دوباره امتحان کنید.");
   });
 }
@@ -77,5 +78,10 @@ if (process.env.BALE_BOT_WORKER !== "0" && process.env.SOCIAL_BOTS_WORKER !== "0
 router.get("/whatsapp-bot/config", requireAuth, user, superOnly, (_q, res) => run(res, () => waPublicConfigView()));
 router.post("/whatsapp-bot/config", requireAuth, user, superOnly, json, (req, res) => run(res, () => waSaveConfig(me(res).id, req.body ?? {}), 201));
 router.post("/whatsapp-bot/disconnect", requireAuth, user, superOnly, (_q, res) => run(res, () => waDisconnect(me(res).id)));
+
+// Instagram Messaging API config (super admin only; secrets are sealed in bale_bots user_id=-5 and never returned)
+router.get("/instagram-bot/config", requireAuth, user, superOnly, (_q, res) => run(res, () => igPublicConfigView()));
+router.post("/instagram-bot/config", requireAuth, user, superOnly, json, (req, res) => run(res, () => igSaveConfig(me(res).id, req.body ?? {}), 201));
+router.post("/instagram-bot/disconnect", requireAuth, user, superOnly, (_q, res) => run(res, () => igDisconnect(me(res).id)));
 
 export default router;

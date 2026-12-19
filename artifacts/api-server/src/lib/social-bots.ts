@@ -27,11 +27,13 @@ import { baleBotAad, openBotToken, sealBotToken, type BotKeyEnv } from "./bale-b
 import { baleCall, bbLog, bbUser, bbView, botById, botToken as baleBotToken, matchPhone, sharedSendBot, type BbUser, storeUpdate, copyInboundFile, outboundReplyMarkup } from "./bale-bot";
 import { FLOW_API_BASE, flowFlagOn } from "./customer-bot-platform";
 import { setWaFlowKick, waAttemptSend } from "./whatsapp-bot";
+import { igAttemptSend, setIgFlowKick } from "./instagram-bot";
+import { setMetaKycFlowKick } from "./meta-kyc";
 
 /** t1247: wake the Bale outbox (it drains the customer-flow queue and delivers every platform's rows) right after a Telegram
  *  update went through the shared pipeline, instead of waiting for its 10 s tick. Set by routes/bale-bot.ts. */
 let flowKick: (() => void) | null = null;
-export const setSbFlowKick = (k: (() => void) | null) => { flowKick = k; setWaFlowKick(k); };
+export const setSbFlowKick = (k: (() => void) | null) => { flowKick = k; setWaFlowKick(k); setIgFlowKick(k); setMetaKycFlowKick(k); };
 
 export const SB_FLAG = "flag.social_bots_v1";
 export const SC_FLAG = "flag.social_channels_v1";
@@ -39,7 +41,7 @@ const setting = (k: string) => { try { return queryRow<{ value: string }>("SELEC
 export const sbOn = () => setting(SB_FLAG) === "1";
 export const scOn = () => setting(SC_FLAG) === "1";
 
-export type Platform = "bale" | "telegram" | "rubika" | "eitaa" | "whatsapp";
+export type Platform = "bale" | "telegram" | "rubika" | "eitaa" | "whatsapp" | "instagram";
 export type PlatformInfo = { key: Platform; label: string; botLabel: string; inbox: boolean; channel: boolean; sentinel: number | null; note: string | null; blocked: string | null };
 export const SB_PLATFORMS: PlatformInfo[] = [
   { key: "bale", label: "بله", botLabel: "ربات بله", inbox: true, channel: true, sentinel: null, note: "ربات «نفیس وام» همین حالا وصل است؛ برای کانال، آن را مدیر کانال کنید.", blocked: null },
@@ -47,6 +49,7 @@ export const SB_PLATFORMS: PlatformInfo[] = [
   { key: "rubika", label: "روبیکا", botLabel: "ربات روبیکا", inbox: true, channel: true, sentinel: -2, note: "کلید از ‎@BotFather‎ روبیکا؛ برای کانال، ربات را مدیر کانال کنید.", blocked: null },
   { key: "eitaa", label: "ایتا", botLabel: "ایتایار", inbox: false, channel: true, sentinel: null, note: "ایتا ربات گفتگو ندارد؛ فقط انتشار در کانال با کلید «ایتایار» (کانال باید در پنل ایتایار ثبت شده باشد).", blocked: null },
   { key: "whatsapp", label: "واتساپ", botLabel: "ربات واتساپ", inbox: false, channel: false, sentinel: -4, note: null, blocked: "واتساپ فقط با حساب کسب‌وکار تأییدشده در Meta وصل می‌شود و کانال واتساپ راه ارسال خودکار ندارد." },
+  { key: "instagram", label: "اینستاگرام", botLabel: "ربات اینستاگرام", inbox: false, channel: false, sentinel: -5, note: null, blocked: "اینستاگرام فقط با حساب کسب‌وکار متصل در Meta وصل می‌شود." },
 ];
 export const platformInfo = (p: string) => SB_PLATFORMS.find(x => x.key === p);
 export const platformOfOwner = (ownerId: number | null | undefined): Platform => {
@@ -215,7 +218,7 @@ export function sbDisconnect(u: SbUser, p: Platform) {
   sbLog(u.id, "disconnect", "ok", { platform: p });
   return sbPlatformsView(u);
 }
-export const platformBotLive = (b: { user_id: number; status: string; token_ct: string | null } | null | undefined) => !!b && Number(b.user_id) < 0 && b.status === "platform_on" && !!b.token_ct && (platformOfOwner(b.user_id) === "whatsapp" ? flowFlagOn("whatsapp") : sbOn());
+export const platformBotLive = (b: { user_id: number; status: string; token_ct: string | null } | null | undefined) => !!b && Number(b.user_id) < 0 && b.status === "platform_on" && !!b.token_ct && (platformOfOwner(b.user_id) === "whatsapp" ? flowFlagOn("whatsapp") : platformOfOwner(b.user_id) === "instagram" ? flowFlagOn("instagram") : sbOn());
 export function sbPlatformsView(u: SbUser) {
   const pub = (() => { try { return queryRow<any>("SELECT * FROM sb_publishers WHERE platform='eitaa'"); } catch { return undefined; } })();
   const shared = queryRow<any>("SELECT bot_username, status, token_ct FROM bale_bots WHERE user_id=0");
@@ -307,6 +310,7 @@ export async function sbPollOnce(p: Platform): Promise<number> {
 /** Called from bale-bot attemptSend for a row whose bot has user_id<0. Text only; settles the row itself. */
 export async function sbAttemptPlatformSend(m: any, bot: BotRow): Promise<void> {
   if (platformOfOwner(bot.user_id) === "whatsapp") { await waAttemptSend(m, bot as any); return; }
+  if (platformOfOwner(bot.user_id) === "instagram") { await igAttemptSend(m, bot as any); return; }
   const settle = (status: "sent" | "failed", code: string | null, remote: number | null = null) => {
     if (status === "sent") executeChanges("UPDATE bale_bot_messages SET status='sent', bale_message_id=?, sent_at=?, error_code=NULL, retry_at=NULL WHERE id=?", [remote, now(), m.id]);
     else executeChanges("UPDATE bale_bot_messages SET status='failed', error_code=?, retry_at=NULL WHERE id=?", [code, m.id]);

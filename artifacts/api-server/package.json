@@ -106,6 +106,7 @@
     "test:customer-bale": "bash scripts/run-customer-bale-fixture.sh",
     "test:t1247-telegram-flow": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1247-telegram-flow-fixture.mjs",
     "test:whatsapp-bot": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/whatsapp-cloud-api-bot-fixture.mjs",
+    "test:meta-instagram-kyc-privacy": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/meta-instagram-kyc-privacy-fixture.mjs",
     "test:diagnostic-report-resolution": "node scripts/run-bundled-fixture.mjs scripts/diagnostic-report-resolution-fixture.ts",
     "test:bale-contact-sync": "NODE_ENV=production node scripts/run-bundled-fixture.mjs scripts/t1036-contact-sync-fixture.mjs",
     "test:bale-sign-reminder": "node scripts/run-bale-sign-reminder-test.mjs",
