@@ -535,7 +535,11 @@ try {
     assert.ok(pp.text.includes("Nafis Financial Group"));
     assert.ok(pp.text.includes("Nafisvam_official"));
     assert.ok(pp.text.includes("nafisvam.com"));
-    assert.ok(pp.text.includes("niroomand360@gmail.com"));
+    assert.ok(pp.text.includes("support@nafisvam.com"));
+    assert.ok(!pp.text.includes("niroomand360@gmail.com"));
+    const fontRes = await httpReq(socketPath, "GET", "/fonts/vazirmatn-arabic-84a382e4.woff2");
+    assert.equal(fontRes.status, 200);
+    assert.ok(fontRes.contentType.includes("font/woff2"));
     assert.ok(pp.text.includes("/data-deletion"));
 
     const dd = await httpReq(socketPath, "GET", "/data-deletion?code=nfg_del_test1234");

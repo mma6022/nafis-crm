@@ -11,6 +11,7 @@ import {
   verifyMetaKycOtp,
 } from "../lib/meta-kyc";
 import { renderMetaKycWizardHtml } from "../lib/meta-kyc-page";
+import { mountMetaFontRoutes } from "../lib/meta-fonts";
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX = 30;
@@ -42,6 +43,7 @@ function handleErr(res: Response, err: unknown): void {
 }
 
 export function mountMetaKycRoutes(app: Express): void {
+  mountMetaFontRoutes(app);
   const json = express.json({ limit: "32kb" });
 
   // Clean RTL Persian step-by-step wizard page
