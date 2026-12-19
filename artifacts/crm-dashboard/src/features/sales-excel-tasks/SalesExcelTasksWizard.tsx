@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Download, FileSpreadsheet, ShieldCheck, Upload, UserCheck, Users } from 'lucide-react';
 import './sales-excel-tasks.css';
+import { CustomerIdBadge } from '@/components/customer/CustomerName';
 import {
   applySalesExcelTasks,
   downloadSalesExcelTemplate,
@@ -287,7 +288,6 @@ export function SalesExcelTasksWizard({ embedded = false }: { embedded?: boolean
       <div className={embedded ? '' : 'sed-card'}>
         <div className="sed-head">
           <div>
-            <h2 className="sed-title">آپلود اکسل مشتریان و ثبت در لیست کارهای روزانه</h2>
             <p className="sed-sub">
               فایل اکسل شماره موبایل یا شناسه مشتری را بارگذاری کنید، اطلاعات و کارشناس هر طرح را بررسی و ویرایش کنید و مشتریان منتخب را به لیست کارهای روزانه امروز اضافه کنید.
             </p>
@@ -621,11 +621,15 @@ export function SalesExcelTasksWizard({ embedded = false }: { embedded?: boolean
                         <td>
                           {isMatched ? (
                             <div>
-                              <div style={{ fontWeight: 800, color: 'var(--sed-navy)' }}>{r.customerName}</div>
-                              <div style={{ fontSize: 12, color: 'var(--sed-muted)', marginTop: 2 }}>
-                                شناسه: <bdi dir="ltr">{fa(cid)}</bdi>
-                                {r.customerPhone ? <> · <bdi dir="ltr">{fa(r.customerPhone)}</bdi></> : null}
+                              <div className="sed-name-line">
+                                <span style={{ fontWeight: 800, color: 'var(--sed-navy)' }}>{r.customerName}</span>
+                                <CustomerIdBadge id={cid} testId={`sed-id-badge-${cid}`} />
                               </div>
+                              {r.customerPhone ? (
+                                <div style={{ fontSize: 12, color: 'var(--sed-muted)', marginTop: 2 }}>
+                                  <bdi dir="ltr">{fa(r.customerPhone)}</bdi>
+                                </div>
+                              ) : null}
                             </div>
                           ) : (
                             <div>
@@ -759,12 +763,13 @@ export function SalesExcelTasksWizard({ embedded = false }: { embedded?: boolean
                           </label>
                         ) : null}
                         <div>
-                          <div style={{ fontWeight: 800, fontSize: 14, color: isMatched ? 'var(--sed-navy)' : 'var(--sed-err)' }}>
-                            {isMatched ? r.customerName : 'مشتری پیدا نشد'}
+                          <div className="sed-name-line" style={{ fontWeight: 800, fontSize: 14, color: isMatched ? 'var(--sed-navy)' : 'var(--sed-err)' }}>
+                            <span>{isMatched ? r.customerName : 'مشتری پیدا نشد'}</span>
+                            {isMatched ? <CustomerIdBadge id={cid} testId={`sed-id-badge-m-${cid}`} /> : null}
                           </div>
                           <div style={{ fontSize: 12, color: 'var(--sed-muted)', marginTop: 2 }}>
                             {isMatched ? (
-                              <>شناسه <bdi dir="ltr">{fa(cid)}</bdi>{r.customerPhone ? <> · <bdi dir="ltr">{fa(r.customerPhone)}</bdi></> : null}</>
+                              <>{r.customerPhone ? <bdi dir="ltr">{fa(r.customerPhone)}</bdi> : null}</>
                             ) : (
                               <>{r.rawMobile ? <bdi dir="ltr">{fa(r.rawMobile)}</bdi> : null}{r.rawCrmId ? <> · <bdi dir="ltr">{fa(r.rawCrmId)}</bdi></> : null}</>
                             )}
@@ -886,7 +891,7 @@ export function SalesExcelTasksWizard({ embedded = false }: { embedded?: boolean
                   <div className="sed-kpi">
                     <div className="sed-kpi-lbl">نام فایل اکسل</div>
                     <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--sed-navy)', marginTop: 6, wordBreak: 'break-word' }}>
-                      {parsed.fileName}
+                      <bdi dir="auto">{parsed.fileName}</bdi>
                     </div>
                   </div>
                 </div>

@@ -25,7 +25,7 @@
 .sed-page-wrap {
   max-width: 1220px;
   margin: 0 auto;
-  padding: 18px 16px 110px;
+  padding: 18px 16px calc(var(--ss-dock-h, var(--dock-h, 68px)) + 110px);
 }
 
 .sed-card {
@@ -308,10 +308,18 @@
 .sed-chips {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
   max-width: 100%;
+  min-width: 0;
   padding-bottom: 2px;
+}
+.sed-name-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
 }
 
 .sed-chip {
@@ -607,8 +615,10 @@
   .sed-summary-box { grid-template-columns: 1fr; }
 }
 
+.sed-root .sed-card { scroll-margin-bottom: 120px; }
+
 @media (max-width: 480px) {
-  .sed-page-wrap { padding: 12px 10px 110px; }
+  .sed-page-wrap { padding: 12px 10px calc(var(--ss-dock-h, var(--dock-h, 68px)) + 110px); }
   .sed-card { padding: 14px 12px; }
   .sed-stepper { grid-template-columns: 1fr; gap: 6px; padding: 8px; }
   .sed-step { padding: 6px 8px; font-size: 12.5px; }

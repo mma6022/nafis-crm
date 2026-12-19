@@ -156,7 +156,7 @@ const allNavItems: NavItem[] = [
   { href: '/sales-teams', label: 'تیم‌های فروش', icon: UsersRound, mt: true },
   { href: '/sales-team-admin', label: 'مدیریت تیم', icon: UsersRound, smc: true }, // «مدیریت تیم فروش» v1.1 (flag.sales_manager_console_v1)
   { href: '/sales-admin', label: 'مدیریت فروش', icon: UsersRound, sam: true },
-  { href: '/sales-excel-tasks', label: 'آپلود اکسل لیست روزانه', icon: FileSpreadsheet, sed: true }, // «مدیریت فروش» v1.2 (flag.sales_admin_merge_v12): replaces the item above and the five merged pages
+  { href: '/sales-excel-tasks', label: 'اکسل لیست روزانه', icon: FileSpreadsheet, sed: true }, // «مدیریت فروش» v1.2 (flag.sales_admin_merge_v12): replaces the item above and the five merged pages
   { href: '/call-center', label: 'گزارش مرکز تماس', icon: Headset, ct: true },
   { href: '/lead-annotator', label: 'یادداشت سرنخ (اینستاگرام)', icon: Instagram, leadAnnotator: true },
   { href: '/users', label: 'کاربران CRM', icon: UserCog, permission: 'users.view' },
