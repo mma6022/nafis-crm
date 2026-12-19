@@ -68,7 +68,10 @@ export const faDateTime = (d: string) => {
 };
 export const faFullSchedule = (d: string) => {
   try {
-    return new Intl.DateTimeFormat('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(d));
+    // Natural Persian order (Armita v2): «یکشنبه ۲۹ آذر ۱۴۰۵، ساعت ۰۹:۵۶»
+    const parts = new Intl.DateTimeFormat('fa-IR', { calendar: 'persian', timeZone: 'Asia/Tehran', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(d));
+    const get = (t: Intl.DateTimeFormatPartTypes) => parts.find((x) => x.type === t)?.value ?? '';
+    return get('weekday') + ' ' + get('day') + ' ' + get('month') + ' ' + get('year') + '، ساعت ' + get('hour') + ':' + get('minute');
   } catch {
     return '';
   }

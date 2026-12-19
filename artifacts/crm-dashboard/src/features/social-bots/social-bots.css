@@ -179,3 +179,38 @@ html[data-theme="dark"] .sb-q-flt.on{background:#bc9252;border-color:#bc9252;col
   .sb-sched-body{flex-direction:column}
   .sb-sched-thumb{width:100%;height:160px}
 }
+
+/* ---- Armita v2 review fixes (UI polish) ---- */
+/* 1: on narrow screens the 5-tab bar scrolls horizontally on one line; labels never wrap or clip */
+@media (max-width:760px){
+  .sh-tabs.sbc-tabs{display:flex;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;-webkit-overflow-scrolling:touch;scrollbar-width:none;scroll-padding-inline:8px}
+  .sh-tabs.sbc-tabs::-webkit-scrollbar{display:none}
+  .sbc-tabs .sh-tab{flex:0 0 auto;flex-shrink:0;white-space:nowrap;padding-inline:14px}
+  .sbc-tab-badge{flex:0 0 auto}
+}
+/* 2: destructive confirmation modal */
+.sh-btn.sb-btn-danger{background:#b42318;border-color:#b42318;color:#fff}
+.sh-btn.sb-btn-danger:hover:not(:disabled){background:#912018;border-color:#912018}
+.sb-confirm{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border-radius:12px;background:#fef3f2;border:1px solid #fecdca;color:#7a271a}
+.sb-confirm p{margin:0;font-size:13.5px;line-height:1.8}
+.sb-confirm-ic{flex:0 0 auto;width:40px;height:40px;border-radius:50%;background:#fee4e2;color:#b42318;display:inline-flex;align-items:center;justify-content:center}
+html[data-theme="dark"] .sb-confirm{background:#3a1d22;border-color:#6b2a31;color:#f3c1c1}
+html[data-theme="dark"] .sb-confirm-ic{background:#4a2228;color:#f0a0a0}
+/* 4: radio card descriptions wrap instead of truncating with «…» */
+[data-testid="sbc-wz-wrap"] .sh-rd .rb span,[data-testid="sbc-addch-wrap"] .sh-rd .rb span{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.6}
+/* 4: tighter stepper on phones so «پیش‌نمایش و تأیید» keeps space from the left edge */
+@media (max-width:480px){
+  [data-testid="sbc-wz-wrap"] .sh-steps{padding:4px 6px 10px;gap:2px}
+  [data-testid="sbc-wz-wrap"] .sh-stp{gap:3px}
+  [data-testid="sbc-wz-wrap"] .sh-stp span{font-size:10.5px;padding-inline:2px}
+  [data-testid="sbc-wz-wrap"] .sh-stl{min-width:4px;flex:0.3}
+}
+/* optional: uniform chevron on hour/minute selects */
+.sb-sched-sel{appearance:none;-webkit-appearance:none;-moz-appearance:none;padding-inline:12px 34px;background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23152b6e' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-size:14px 14px;background-position:left 12px center;cursor:pointer}
+html[data-theme="dark"] .sb-sched-sel{background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23c9d2ea' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")}
+/* optional: >=44px touch target for the media remove button on phones */
+@media (max-width:640px){
+  .sb-media-grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
+  .sb-media-rm{top:0;left:0;width:44px;height:44px;border-radius:0 0 10px 0;background:rgba(15,23,42,.8)}
+  .sb-media-rm svg{width:18px;height:18px}
+}

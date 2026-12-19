@@ -35,6 +35,11 @@ import './social-bots.css';
 
 type Tab = 'posts' | 'scheduled' | 'channels' | 'vars' | 'access';
 
+/** Persian (۰-۹) and Arabic-Indic (٠-٩) digits → ASCII, then keep digits only (typing or pasting Persian digits works). */
+const asciiDigitsOnly = (v: string) => v
+  .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+  .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+  .replace(/[^0-9]/g, '');
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
 
@@ -93,10 +98,16 @@ export default function SocialChannelsPage() {
     ...(m.isSuper ? [['access', 'دسترسی‌ها'] as [Tab, string]] : []),
   ];
   const activeTab: Tab = tabs.some(([k]) => k === tab) ? tab : 'posts';
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = tabsRef.current;
+    const on = bar?.querySelector<HTMLElement>('.sh-tab.on');
+    if (bar && on && bar.scrollWidth > bar.clientWidth) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }, [activeTab, scheduleOn]);
 
   return (
     <div className="sh sh-page sbc-page-brand" dir="rtl" data-testid="sbc-page">
-      <div className="sh-tabs sbc-tabs" role="tablist">
+      <div className="sh-tabs sbc-tabs" role="tablist" ref={tabsRef}>
         {tabs.map(([k, l, badge]) => (
           <button
             key={k}
@@ -258,6 +269,7 @@ function ScheduledTab({ canPost, toast }: { canPost: boolean; toast: (t: string)
   const [filter, setFilter] = useState<'all' | 'scheduled' | 'done' | 'failed' | 'canceled'>('all');
   const [wiz, setWiz] = useState(false);
   const [editing, setEditing] = useState<SbPost | null>(null);
+  const [canceling, setCanceling] = useState<SbPost | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const posts = useMemo(() => {
@@ -307,7 +319,6 @@ function ScheduledTab({ canPost, toast }: { canPost: boolean; toast: (t: string)
     <>
       <div className="sh-sech">
         <div>
-          <h2 className="sh-h2">صف پست‌های زمان‌بندی‌شده</h2>
           <div className="sh-sub">همهٔ زمان‌ها به وقت رسمی تهران نمایش داده می‌شوند</div>
         </div>
         <span className="sh-sp" />
@@ -394,7 +405,7 @@ function ScheduledTab({ canPost, toast }: { canPost: boolean; toast: (t: string)
                         type="button"
                         className="sh-btn ghost sm"
                         disabled={busyId === p.id}
-                        onClick={() => void cancelPost(p.id)}
+                        onClick={() => setCanceling(p)}
                         data-testid={'sbc-cancel-' + p.id}
                       >
                         <X size={15} aria-hidden="true" />
@@ -433,6 +444,17 @@ function ScheduledTab({ canPost, toast }: { canPost: boolean; toast: (t: string)
           }}
         />
       ) : null}
+      {canceling ? (
+        <ConfirmDanger
+          title="لغو انتشار زماندار"
+          text="با لغو این انتشار، پست از صف زمان‌بندی خارج می‌شود و در زمان تعیین‌شده در هیچ کانالی منتشر نخواهد شد."
+          confirmLabel="لغو انتشار"
+          busy={busyId === canceling.id}
+          testId="sbc-cancel-confirm"
+          onClose={() => setCanceling(null)}
+          onConfirm={async () => { const id = canceling.id; await cancelPost(id); setCanceling(null); }}
+        />
+      ) : null}
       {editing ? (
         <RescheduleModal
           post={editing}
@@ -446,6 +468,32 @@ function ScheduledTab({ canPost, toast }: { canPost: boolean; toast: (t: string)
         />
       ) : null}
     </>
+  );
+}
+
+/** Standard destructive confirmation (Armita v2): red confirm + cancel; nothing is executed before the confirm. */
+function ConfirmDanger({ title, text, confirmLabel, busy = false, testId, onClose, onConfirm }: { title: string; text: string; confirmLabel: string; busy?: boolean; testId: string; onClose: () => void; onConfirm: () => Promise<void> | void }) {
+  return (
+    <Wizard
+      title={title}
+      short
+      onClose={onClose}
+      testId={testId}
+      foot={
+        <>
+          <button type="button" className="sh-btn ghost" disabled={busy} onClick={onClose} data-testid={testId + '-cancel'}>انصراف</button>
+          <span className="sh-sp" />
+          <button type="button" className="sh-btn sb-btn-danger" disabled={busy} onClick={() => void onConfirm()} data-testid={testId + '-ok'}>
+            {confirmLabel}
+          </button>
+        </>
+      }
+    >
+      <div className="sb-confirm" role="alertdialog" aria-label={title}>
+        <span className="sb-confirm-ic" aria-hidden="true"><Trash2 size={22} /></span>
+        <p>{text}</p>
+      </div>
+    </Wizard>
   );
 }
 
@@ -1149,6 +1197,7 @@ export function ComposeWizard({
 
 function ChannelsTab({ isSuper, scheduleOn, toast }: { isSuper: boolean; scheduleOn: boolean; toast: (t: string) => void }) {
   const qc = useQueryClient();
+  const [deleting, setDeleting] = useState<SbChannel | null>(null);
   const q = useQuery<{ channels: SbChannel[] }>({ queryKey: ['sbc-channels'], queryFn: () => sbApi('/channels'), retry: false });
   const [add, setAdd] = useState(false);
   const [editing, setEditing] = useState<SbChannel | null>(null);
@@ -1224,7 +1273,7 @@ function ChannelsTab({ isSuper, scheduleOn, toast }: { isSuper: boolean; schedul
                     <RefreshCw aria-hidden="true" />
                     بررسی
                   </button>
-                  <button type="button" className="sh-ib" aria-label="حذف کانال" onClick={() => void del(c.id)} data-testid={'sbc-cdel-' + c.id}>
+                  <button type="button" className="sh-ib" aria-label="حذف کانال" onClick={() => setDeleting(c)} data-testid={'sbc-cdel-' + c.id}>
                     <Trash2 aria-hidden="true" />
                   </button>
                 </>
@@ -1242,6 +1291,16 @@ function ChannelsTab({ isSuper, scheduleOn, toast }: { isSuper: boolean; schedul
             void qc.invalidateQueries({ queryKey: ['sbc-channels'] });
             toast('کانال اضافه شد.');
           }}
+        />
+      ) : null}
+      {deleting ? (
+        <ConfirmDanger
+          title="حذف کانال"
+          text={'کانال «' + deleting.title + '» از فهرست کانال‌های انتشار برداشته می‌شود و دیگر نمی‌توان در آن منتشر کرد. انتشارهای قبلی این کانال در تاریخچه باقی می‌مانند.'}
+          confirmLabel="حذف کانال"
+          testId="sbc-del-confirm"
+          onClose={() => setDeleting(null)}
+          onConfirm={async () => { const id = deleting.id; await del(id); setDeleting(null); }}
         />
       ) : null}
       {editing ? (
@@ -1366,7 +1425,7 @@ export function AddChannelWizard({ onClose, onDone, scheduleOn = false }: { onCl
               <label className="sh-frow">
                 <span className="sh-lbl">شناسهٔ عددی حساب کسب‌وکار اینستاگرام</span>
                 <div className="sh-fld">
-                  <input dir="ltr" inputMode="numeric" value={igUserId} maxLength={30} onChange={(e) => setIgUserId(e.target.value.replace(/[^\d]/g, ''))} placeholder="17841400008460056" />
+                  <input dir="ltr" inputMode="numeric" value={igUserId} maxLength={30} onChange={(e) => setIgUserId(asciiDigitsOnly(e.target.value))} placeholder="۱۷۸۴۱۴۰۰۰۰۸۴۶۰۰۵۶" />
                 </div>
               </label>
               <label className="sh-frow">
@@ -1444,7 +1503,7 @@ function EditChannelWizard({ channel, onClose, onDone }: { channel: SbChannel; o
       <div className="sh-stack">
         <label className="sh-frow"><span className="sh-lbl">نام کانال</span><div className="sh-fld"><input value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} /></div></label>
         <label className="sh-frow"><span className="sh-lbl">آیدی صفحه</span><div className="sh-fld"><input dir="ltr" value={ref} maxLength={64} onChange={(e) => setRef(e.target.value)} /></div></label>
-        <label className="sh-frow"><span className="sh-lbl">شناسهٔ حساب کسب‌وکار</span><div className="sh-fld"><input dir="ltr" inputMode="numeric" value={igUserId} maxLength={30} onChange={(e) => setIgUserId(e.target.value.replace(/[^\d]/g, ''))} /></div></label>
+        <label className="sh-frow"><span className="sh-lbl">شناسهٔ حساب کسب‌وکار</span><div className="sh-fld"><input dir="ltr" inputMode="numeric" value={igUserId} maxLength={30} onChange={(e) => setIgUserId(asciiDigitsOnly(e.target.value))} /></div></label>
         <label className="sh-frow"><span className="sh-lbl">کلید دسترسی جدید (در صورت تغییر)</span><div className="sh-fld"><input dir="ltr" type="password" autoComplete="new-password" value={accessToken} onChange={(e) => setAccessToken(e.target.value)} placeholder="خالی بگذارید تا کلید فعلی حفظ شود" /></div></label>
         {err ? <p className="sh-err" role="alert">{err}</p> : null}
       </div>

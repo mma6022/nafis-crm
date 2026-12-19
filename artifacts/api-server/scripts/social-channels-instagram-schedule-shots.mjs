@@ -12,7 +12,7 @@ const srcDb = process.env.FIXTURE_DB || "/workspace/t861/masked.db";
 if (fs.realpathSync(srcDb) === "/var/lib/nafisvam/customers.db") throw new Error("refusing live DB");
 
 const uiDist = process.env.SHOTS_UI || "/workspace/t1247/repo/artifacts/crm-dashboard/dist/public";
-const shotsDir = process.env.SHOTS_DIR || "/workspace/social-channels-v1";
+const shotsDir = process.env.SHOTS_DIR || "/workspace/social-channels-v2";
 fs.mkdirSync(shotsDir, { recursive: true });
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-ig-shots-"));
@@ -195,31 +195,40 @@ try {
     args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
   });
 
+  const results = [];
   async function captureSet(width, height, suffix) {
-    const ctx = await browser.newContext({ viewport: { width, height }, locale: "fa-IR", timezoneId: "Asia/Tehran" });
+    const ctx = await browser.newContext({ viewport: { width, height }, locale: "fa-IR", timezoneId: "Asia/Tehran", isMobile: width < 600, hasTouch: width < 600 });
     await ctx.addCookies([{ name: "crm_session", value: cookieVal, domain: "127.0.0.1", path: "/" }]);
     const page = await ctx.newPage();
+    page.on("pageerror", (e) => console.log("pageerror", String(e).slice(0, 300)));
+    const shot = async (name) => { await page.waitForTimeout(350); const f = name + "-" + suffix + ".png"; await page.screenshot({ path: path.join(shotsDir, f), fullPage: false }); console.log("shot", f); };
+    const overflow = async (label) => {
+      const m = await page.evaluate(() => {
+        const bar = document.querySelector(".sbc-tabs");
+        const tabs = bar ? [...bar.querySelectorAll(".sh-tab")].map((t) => ({ t: t.textContent.trim(), clipped: t.scrollWidth > t.clientWidth + 1, h: Math.round(t.getBoundingClientRect().height) })) : [];
+        const doc = document.documentElement;
+        return { page: doc.scrollWidth - doc.clientWidth, barScrollable: bar ? bar.scrollWidth > bar.clientWidth : null, tabs };
+      });
+      results.push({ vp: suffix, label, pageOverflow: m.page, barScrollable: m.barScrollable, clippedTabs: m.tabs.filter((t) => t.clipped).map((t) => t.t), tabHeights: m.tabs.map((t) => t.h) });
+    };
 
     // 1. Scheduled Posts Queue Tab
     await page.goto(`${baseUrl}/social-channels?tab=scheduled`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector('[data-testid="sbc-page"]', { timeout: 15000 });
     await page.waitForSelector(`[data-testid="sbc-sched-post-${p1.id}"]`, { timeout: 15000 });
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: path.join(shotsDir, `01-scheduled-queue-${suffix}.png`), fullPage: true });
+    await overflow("scheduled-queue");
+    const dateText = await page.textContent(`[data-testid="sbc-sched-time-${p1.id}"]`);
+    console.log("  [" + suffix + "] queue date text:", dateText.trim());
+    await shot("01-scheduled-queue");
 
-    // Check zero horizontal overflow on mobile
-    if (width <= 400) {
-      const ov = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      console.log(`  [mobile ${suffix}] scheduled-queue overflow: ${ov}px`);
-    }
+    // 2. Cancel confirmation modal
+    await page.click(`[data-testid="sbc-cancel-${p1.id}"]`);
+    await page.waitForSelector('[data-testid="sbc-cancel-confirm"]', { timeout: 10000 });
+    await shot("02-cancel-confirm-modal");
+    await page.click('[data-testid="sbc-cancel-confirm-cancel"]');
+    await page.waitForSelector('[data-testid="sbc-cancel-confirm"]', { state: "detached", timeout: 10000 });
 
-    // 2. Channels Tab (showing Instagram visual channel)
-    await page.click('[data-testid="sbc-tab-channels"]');
-    await page.waitForSelector(`[data-testid="sbc-crow-${igCh.id}"]`, { timeout: 10000 });
-    await page.waitForTimeout(250);
-    await page.screenshot({ path: path.join(shotsDir, `02-channels-instagram-${suffix}.png`), fullPage: true });
-
-    // 3. Compose Wizard Step 2 (Instagram Visual Composer with uploaded photo & live preview)
+    // 3. Compose wizard: Instagram visual composer (step 2) then scheduler (step 3)
     await page.click('[data-testid="sbc-tab-posts"]');
     await page.waitForSelector('[data-testid="sbc-new"]', { timeout: 10000 });
     await page.click('[data-testid="sbc-new"]');
@@ -230,19 +239,44 @@ try {
     await page.setInputFiles('[data-testid="sbc-media-input"]', sampleFile);
     await page.waitForSelector('[data-testid="sbc-media-grid"]', { timeout: 10000 });
     await page.fill('[data-testid="sbc-text"]', "طرح تسهیلات فوری نفیس وام بدون ضامن رسمی\nبرای ثبت درخواست به سایت مراجعه کنید.\n#نفیس_وام #وام_فوری");
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: path.join(shotsDir, `03-compose-ig-visual-${suffix}.png`), fullPage: false });
+    const rm = await page.locator(".sb-media-rm").first().boundingBox();
+    results.push({ vp: suffix, label: "media-remove", w: Math.round(rm.width), h: Math.round(rm.height) });
+    await page.locator('[data-testid="sbc-media-grid"]').scrollIntoViewIfNeeded();
+    await shot("04-compose-ig-visual");
 
-    // 4. Compose Wizard Step 3 (Jalali Date + Tehran Hour/Minute Scheduler)
     await page.click('[data-testid="sbc-next"]');
     await page.waitForSelector('[data-testid="sbc-mode-scheduled"]', { timeout: 10000 });
     await page.click('[data-testid="sbc-mode-scheduled"]');
     await page.waitForSelector('[data-testid="sbc-sched-picker"]', { timeout: 10000 });
     await page.selectOption('[data-testid="sbc-sched-hour"]', "14");
     await page.selectOption('[data-testid="sbc-sched-min"]', "30");
-    await page.waitForTimeout(250);
-    await page.screenshot({ path: path.join(shotsDir, `04-compose-schedule-${suffix}.png`), fullPage: false });
+    const subs = await page.evaluate(() => [...document.querySelectorAll('[data-testid="sbc-mode-now"] .rb span, [data-testid="sbc-mode-scheduled"] .rb span')].map((e) => ({ clipped: e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1, ws: getComputedStyle(e).whiteSpace })));
+    const steps = await page.evaluate(() => { const last = [...document.querySelectorAll('[data-testid="sbc-wz-wrap"] .sh-stp')].pop(); const r = last.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(innerWidth - r.right) }; });
+    results.push({ vp: suffix, label: "step3-radio-subs", subs, lastStepEdges: steps });
+    await page.locator('[data-testid="sbc-wz"] .sh-wz-b').evaluate((e) => { e.scrollTop = 0; });
+    await shot("03-compose-schedule");
+    await page.locator('[data-testid="sbc-wz"] button[aria-label="بستن"]').click();
 
+    // 5. Channels tab + delete confirmation + Instagram add channel id field
+    await page.click('[data-testid="sbc-tab-channels"]');
+    await page.waitForSelector(`[data-testid="sbc-crow-${igCh.id}"]`, { timeout: 10000 });
+    await overflow("channels");
+    await shot("05-channels");
+    await page.click(`[data-testid="sbc-cdel-${igCh.id}"]`);
+    await page.waitForSelector('[data-testid="sbc-del-confirm"]', { timeout: 10000 });
+    await shot("06-delete-channel-confirm");
+    await page.click('[data-testid="sbc-del-confirm-cancel"]');
+    await page.waitForSelector('[data-testid="sbc-del-confirm"]', { state: "detached", timeout: 10000 });
+    await page.click('[data-testid="sbc-ch-add"]');
+    await page.waitForSelector('[data-testid="sbc-addch"]', { timeout: 10000 });
+    await page.click('[data-testid="sbc-addch-p-instagram"]');
+    await page.locator('[data-testid="sbc-addch"] button', { hasText: "ادامه" }).click();
+    const igInput = page.locator('[data-testid="sbc-addch"] input[inputmode="numeric"]').first();
+    await igInput.waitFor({ timeout: 10000 });
+    await igInput.fill("۱۷۸۴۱۴۰۰۰۰۸۴۶۰۰۵۶");
+    const igVal = await igInput.inputValue();
+    results.push({ vp: suffix, label: "igUserId-persian-input", value: igVal, placeholder: await igInput.getAttribute("placeholder") });
+    await shot("07-add-ig-channel-id");
     await ctx.close();
   }
 
@@ -250,7 +284,8 @@ try {
   await captureSet(1280, 900, "1280");
   console.log("Capturing 390px mobile screenshots...");
   await captureSet(390, 844, "390");
-  console.log("Saved 8 screenshots to", shotsDir);
+  console.log(JSON.stringify(results, null, 1));
+  console.log("Saved screenshots to", shotsDir);
 } finally {
   if (browser) await browser.close();
   if (server) server.close();
