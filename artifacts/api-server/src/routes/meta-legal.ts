@@ -9,7 +9,7 @@ import express, { type Express } from "express";
 import { metaKycPublicBaseUrl } from "../lib/meta-kyc";
 import { VAZIRMATN_FONT_FACE_CSS, mountMetaFontRoutes } from "../lib/meta-fonts";
 
-export const NAFIS_SUPPORT_EMAIL = "support@nafisvam.com";
+export const NAFIS_SUPPORT_EMAIL = "info@nafisvam.com";
 
 function escHtml(s: string): string {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -107,6 +107,17 @@ function layout(title: string, body: string): string {
     }
     .code-box code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     bdi { unicode-bidi: isolate; }
+    .scope {
+      background: var(--navy-soft);
+      border: 1px solid #c2cfee;
+      border-inline-start: 4px solid var(--gold);
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin: 14px 0 6px;
+    }
+    .scope strong.title { display: block; color: var(--navy); margin-bottom: 4px; font-size: 0.98rem; }
+    .scope p { margin: 0; }
+    .scope.brief { padding: 10px 14px; }
     @media (max-width: 480px) {
       .card { padding: 22px 18px; }
       h1 { font-size: 1.22rem; }
@@ -126,6 +137,10 @@ export function renderPrivacyPolicyHtml(): string {
     <div class="card">
       <span class="badge">فارسی</span>
       <h1>سیاست حفظ حریم خصوصی — گروه مالی نفیس (شرکت بهینه فام نفیس)</h1>
+      <div class="scope" id="service-scope-fa">
+        <strong class="title">ماهیت خدمات ما</strong>
+        <p><strong>گروه مالی نفیس (نفیس وام)</strong> خدمات <strong>مشاوره مالی و راهنمایی دریافت تسهیلات را به‌صورت حق‌العملکاری</strong> ارائه می‌دهد و مشتریان را با انواع طرح‌ها و تسهیلات بانکی متناسب با شرایطشان آشنا می‌کند. گروه مالی نفیس <strong>وام‌دهنده مستقیم، بانک یا مؤسسه مالی اعتباری نیست</strong> و هیچ وامی را خود پرداخت یا به فروش نمی‌رساند؛ تسهیلات صرفاً توسط بانک‌ها و مؤسسات مالی مجاز بررسی و پرداخت می‌شود.</p>
+      </div>
       <p>آخرین به‌روزرسانی: آذر ۱۴۰۵ • وب‌سایت: <a href="https://nafisvam.com"><bdi dir="ltr">nafisvam.com</bdi></a> و <a href="https://crm.nafisvam.com"><bdi dir="ltr">crm.nafisvam.com</bdi></a></p>
 
       <h2>۱. معرفی و کانال‌های رسمی</h2>
@@ -156,6 +171,10 @@ export function renderPrivacyPolicyHtml(): string {
     <div class="card en" lang="en" dir="ltr">
       <span class="badge">English</span>
       <h1>Privacy Policy — Nafis Financial Group (Behineh Fam Nafis)</h1>
+      <div class="scope" id="service-scope-en">
+        <strong class="title">Nature of Our Services</strong>
+        <p><strong>Nafis Financial Group (Nafis Vam)</strong> provides <strong>commission-based financial advisory and facility-guidance services</strong>, helping clients understand the financing plans and bank facilities that may suit their situation. Nafis Financial Group <strong>is not a direct lender, bank, or credit-issuing financial institution</strong>, and it does not grant or sell loans itself; all facilities are reviewed and disbursed solely by licensed banks and authorized financial institutions.</p>
+      </div>
       <p>Last updated: December 2026 • Websites: <a href="https://nafisvam.com">nafisvam.com</a> &amp; <a href="https://crm.nafisvam.com">crm.nafisvam.com</a></p>
 
       <h2>1. Who We Are &amp; Official Channels</h2>
@@ -195,6 +214,9 @@ export function renderDataDeletionHtml(confirmationCode?: string | null): string
       <span class="badge">فارسی</span>
       <h1>راهنمای حذف اطلاعات کاربری — گروه مالی نفیس</h1>
       ${faCodeBlock}
+      <div class="scope brief" id="service-scope-fa">
+        <p><strong>گروه مالی نفیس (نفیس وام)</strong> ارائه‌دهندهٔ خدمات مشاوره مالی و راهنمایی دریافت تسهیلات به‌صورت حق‌العملکاری است و وام‌دهنده مستقیم، بانک یا مؤسسه مالی اعتباری نیست.</p>
+      </div>
       <p>کاربران گرامی کانال‌های واتساپ بیزنس (<strong><bdi dir="ltr">Nafis Financial Group</bdi></strong>) و اینستاگرام (<strong><bdi dir="ltr">@Nafisvam_official</bdi></strong>) می‌توانند در هر زمان درخواست حذف کامل داده‌های پیام‌رسانی و اطلاعات ثبت‌شدهٔ خود را ارسال کنند:</p>
       <ul>
         <li>ارسال ایمیل به <a href="mailto:${NAFIS_SUPPORT_EMAIL}"><bdi dir="ltr">${NAFIS_SUPPORT_EMAIL}</bdi></a> با موضوع <strong>«درخواست حذف اطلاعات کاربری»</strong> و ذکر شماره موبایل یا نام کاربری اینستاگرام.</li>
@@ -208,6 +230,9 @@ export function renderDataDeletionHtml(confirmationCode?: string | null): string
       <span class="badge">English</span>
       <h1>User Data Deletion — Nafis Financial Group</h1>
       ${enCodeBlock}
+      <div class="scope brief" id="service-scope-en">
+        <p><strong>Nafis Financial Group (Nafis Vam)</strong> provides commission-based financial advisory and facility-guidance services and is not a direct lender, bank, or credit-issuing financial institution.</p>
+      </div>
       <p>If you have interacted with <strong>Nafis Financial Group</strong> on WhatsApp Business or <strong>@Nafisvam_official</strong> on Instagram and wish to delete your personal data, you can request deletion at any time:</p>
       <ul>
         <li>Email <a href="mailto:${NAFIS_SUPPORT_EMAIL}">${NAFIS_SUPPORT_EMAIL}</a> with the subject <strong>"User Data Deletion Request"</strong> and include your Instagram handle or phone number.</li>
