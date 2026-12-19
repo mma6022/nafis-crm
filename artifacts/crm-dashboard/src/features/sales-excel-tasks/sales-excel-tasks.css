@@ -1,0 +1,622 @@
+/* t1308 «آپلود اکسل مشتریان و ثبت در لیست کارهای روزانه» — Nafis Vam Navy (#152b6e) & Gold (#bc9252) */
+.sed-root {
+  --sed-navy: #152b6e;
+  --sed-navy-dark: #0f2054;
+  --sed-navy-soft: #eef2ff;
+  --sed-gold: #bc9252;
+  --sed-gold-soft: #fbf6ed;
+  --sed-ink: #0f172a;
+  --sed-muted: #475569;
+  --sed-line: #e2e8f0;
+  --sed-bg: #f8fafc;
+  --sed-ok: #059669;
+  --sed-ok-soft: #ecfdf5;
+  --sed-warn: #b45309;
+  --sed-warn-soft: #fffbeb;
+  --sed-err: #dc2626;
+  --sed-err-soft: #fef2f2;
+  font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif;
+  color: var(--sed-ink);
+  direction: rtl;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.sed-page-wrap {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 18px 16px 110px;
+}
+
+.sed-card {
+  background: #ffffff;
+  border: 1px solid var(--sed-line);
+  border-radius: 16px;
+  padding: 18px;
+  box-shadow: 0 2px 10px rgba(21, 43, 110, 0.04);
+}
+
+.sed-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.sed-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--sed-navy);
+}
+
+.sed-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--sed-muted);
+  line-height: 1.65;
+}
+
+/* Stepper */
+.sed-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 10px;
+  background: var(--sed-bg);
+  border: 1px solid var(--sed-line);
+  border-radius: 14px;
+}
+
+.sed-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sed-muted);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sed-step.is-active {
+  background: #ffffff;
+  color: var(--sed-navy);
+  box-shadow: 0 1px 4px rgba(21, 43, 110, 0.08);
+  border: 1px solid rgba(21, 43, 110, 0.16);
+}
+
+.sed-step.is-done {
+  color: var(--sed-ok);
+}
+
+.sed-step-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  flex-shrink: 0;
+  background: #e2e8f0;
+  color: var(--sed-muted);
+}
+
+.sed-step.is-active .sed-step-num {
+  background: var(--sed-navy);
+  color: #ffffff;
+}
+
+.sed-step.is-done .sed-step-num {
+  background: var(--sed-ok);
+  color: #ffffff;
+}
+
+/* Buttons */
+.sed-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 11px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  white-space: nowrap;
+}
+
+.sed-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sed-btn-pri {
+  background: var(--sed-navy);
+  color: #ffffff;
+}
+
+.sed-btn-pri:hover:not(:disabled) {
+  background: var(--sed-navy-dark);
+}
+
+.sed-btn-gold {
+  background: var(--sed-gold);
+  color: #ffffff;
+}
+
+.sed-btn-gold:hover:not(:disabled) {
+  background: #a57d41;
+}
+
+.sed-btn-sec {
+  background: #ffffff;
+  color: var(--sed-navy);
+  border-color: var(--sed-line);
+}
+
+.sed-btn-sec:hover:not(:disabled) {
+  background: var(--sed-navy-soft);
+  border-color: #cbd5e1;
+}
+
+.sed-btn-sm {
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+/* Upload dropzone */
+.sed-dropzone {
+  border: 2px dashed #cbd5e1;
+  border-radius: 16px;
+  padding: 28px 18px;
+  text-align: center;
+  background: var(--sed-bg);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.sed-dropzone:hover,
+.sed-dropzone.is-drag {
+  border-color: var(--sed-gold);
+  background: var(--sed-gold-soft);
+}
+
+.sed-drop-icon {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 10px;
+  border-radius: 14px;
+  background: var(--sed-navy-soft);
+  color: var(--sed-navy);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sed-drop-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--sed-navy);
+  margin: 0 0 6px;
+}
+
+.sed-drop-hint {
+  font-size: 13px;
+  color: var(--sed-muted);
+  margin: 0;
+  line-height: 1.7;
+}
+
+/* Form controls */
+.sed-field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.sed-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sed-ink);
+  margin-bottom: 6px;
+}
+
+.sed-input,
+.sed-select,
+.sed-textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--sed-ink);
+  background: #ffffff;
+  box-sizing: border-box;
+}
+
+.sed-textarea {
+  min-height: 82px;
+  resize: vertical;
+}
+
+.sed-input:focus,
+.sed-select:focus,
+.sed-textarea:focus {
+  outline: none;
+  border-color: var(--sed-navy);
+  box-shadow: 0 0 0 3px rgba(21, 43, 110, 0.12);
+}
+
+/* Summary KPI chips */
+.sed-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.sed-kpi {
+  background: var(--sed-bg);
+  border: 1px solid var(--sed-line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.sed-kpi-lbl {
+  font-size: 12px;
+  color: var(--sed-muted);
+  font-weight: 600;
+}
+
+.sed-kpi-val {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--sed-navy);
+  margin-top: 2px;
+}
+
+.sed-kpi.is-ok .sed-kpi-val { color: var(--sed-ok); }
+.sed-kpi.is-warn .sed-kpi-val { color: var(--sed-warn); }
+.sed-kpi.is-err .sed-kpi-val { color: var(--sed-err); }
+
+/* Filter & Bulk bar */
+.sed-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.sed-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  max-width: 100%;
+  padding-bottom: 2px;
+}
+
+.sed-chip {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--sed-line);
+  background: #ffffff;
+  color: var(--sed-muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sed-chip.is-on {
+  background: var(--sed-navy);
+  color: #ffffff;
+  border-color: var(--sed-navy);
+}
+
+.sed-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  background: var(--sed-gold-soft);
+  border: 1px solid rgba(188, 146, 82, 0.35);
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+
+.sed-bulk-select {
+  min-width: 190px;
+  flex: 1 1 190px;
+}
+
+/* Desktop Table */
+.sed-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--sed-line);
+  border-radius: 12px;
+}
+
+.sed-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.sed-table th {
+  background: var(--sed-bg);
+  color: var(--sed-navy);
+  font-weight: 800;
+  text-align: right;
+  padding: 10px 10px;
+  border-bottom: 1px solid var(--sed-line);
+  white-space: nowrap;
+}
+
+.sed-table td {
+  padding: 10px 10px;
+  border-bottom: 1px solid var(--sed-line);
+  vertical-align: top;
+}
+
+.sed-table tr:last-child td {
+  border-bottom: none;
+}
+
+.sed-table tr.is-selected {
+  background: #f5f8ff;
+}
+
+.sed-table tr.is-unmatched {
+  background: #fffafa;
+}
+
+/* Checkboxes (>=44px touch hit area) */
+.sed-chk-lbl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.sed-chk {
+  width: 19px;
+  height: 19px;
+  accent-color: var(--sed-navy);
+  cursor: pointer;
+}
+
+/* Badges */
+.sed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sed-badge-ok { background: var(--sed-ok-soft); color: var(--sed-ok); }
+.sed-badge-warn { background: var(--sed-warn-soft); color: var(--sed-warn); }
+.sed-badge-err { background: var(--sed-err-soft); color: var(--sed-err); }
+.sed-badge-navy { background: var(--sed-navy-soft); color: var(--sed-navy); }
+.sed-badge-gold { background: var(--sed-gold-soft); color: #8c662d; }
+
+.sed-excel-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.sed-excel-pill {
+  font-size: 11.5px;
+  padding: 3px 7px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #e2e8f0;
+  max-width: 240px;
+  word-break: break-word;
+}
+
+.sed-excel-pill b {
+  color: var(--sed-navy);
+}
+
+/* Mobile cards (hidden on desktop) */
+.sed-cards {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sed-row-card {
+  border: 1px solid var(--sed-line);
+  border-radius: 14px;
+  padding: 12px;
+  background: #ffffff;
+}
+
+.sed-row-card.is-selected {
+  border-color: var(--sed-navy);
+  background: #f5f8ff;
+}
+
+.sed-row-card.is-unmatched {
+  border-color: #fecaca;
+  background: #fffafa;
+}
+
+.sed-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* Wizard footer */
+.sed-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--sed-line);
+}
+
+/* Alerts */
+.sed-alert {
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.65;
+  margin-bottom: 12px;
+}
+
+.sed-alert-err { background: var(--sed-err-soft); color: var(--sed-err); border: 1px solid #fecaca; }
+.sed-alert-ok { background: var(--sed-ok-soft); color: var(--sed-ok); border: 1px solid #a7f3d0; }
+.sed-alert-info { background: var(--sed-navy-soft); color: var(--sed-navy); border: 1px solid #c7d2fe; }
+
+/* Column mapping panel */
+.sed-colmap {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  background: var(--sed-bg);
+  border: 1px solid var(--sed-line);
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+
+/* Access panel */
+.sed-access-box {
+  margin-bottom: 16px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--sed-bg);
+  border: 1px solid var(--sed-line);
+}
+
+.sed-access-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.sed-access-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #ffffff;
+  border: 1px solid var(--sed-line);
+  border-radius: 11px;
+}
+
+/* Confirmation Modal */
+.sed-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 1200;
+}
+
+.sed-modal {
+  background: #ffffff;
+  border-radius: 16px;
+  max-width: 480px;
+  width: 100%;
+  padding: 20px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+  direction: rtl;
+}
+
+.sed-modal h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--sed-navy);
+}
+
+.sed-modal p {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  color: var(--sed-muted);
+  line-height: 1.75;
+}
+
+/* Summary breakdown box (Step 3) */
+.sed-summary-box {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.sed-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+@media (max-width: 900px) {
+  .sed-table-wrap { display: none; }
+  .sed-cards { display: flex; }
+  .sed-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sed-field-row { grid-template-columns: 1fr; }
+  .sed-colmap { grid-template-columns: 1fr; }
+  .sed-summary-box { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 480px) {
+  .sed-page-wrap { padding: 12px 10px 110px; }
+  .sed-card { padding: 14px 12px; }
+  .sed-stepper { grid-template-columns: 1fr; gap: 6px; padding: 8px; }
+  .sed-step { padding: 6px 8px; font-size: 12.5px; }
+  .sed-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .sed-footer .sed-btn {
+    width: 100%;
+  }
+}

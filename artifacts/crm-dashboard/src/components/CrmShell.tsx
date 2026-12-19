@@ -4,7 +4,7 @@ import { VcHeaderBadge } from '@/features/voip-call/VoipCall';
 import { VoipAnywhereFirstFormHost } from '@/features/voip-call/VoipAnywhere';
 import { useRmConfig } from '@/features/reminder-must/api';
 import { CustomerName } from '@/components/customer/CustomerName';
-import { Activity, Moon, Lock, AudioLines, BarChart3, Bot, Banknote, Bell, BellRing, ChevronDown, ClipboardList, Contact, FileSignature, Filter, HandCoins, Headset, Landmark, Layers, LayoutDashboard, Link2, LifeBuoy, LogOut, Menu, MessageCircle, MoreHorizontal, Sparkles, MessagesSquare, MessageSquare, Pencil, Phone, PhoneCall, PhoneIncoming, PieChart, Radar, Receipt, Rocket, Save, Send, Settings, ShieldAlert, ShieldCheck, ShoppingBag, SlidersHorizontal, Smartphone, Store, UserCog, UserPlus, UsersRound, Wallet, Building2, Coins, Instagram, Calculator, X, ListChecks, Share2, Search, Bug, Megaphone, Fingerprint, MonitorPlay, type LucideIcon } from 'lucide-react';
+import { Activity, Moon, Lock, AudioLines, BarChart3, Bot, Banknote, Bell, BellRing, ChevronDown, ClipboardList, Contact, FileSignature, Filter, HandCoins, Headset, Landmark, Layers, LayoutDashboard, Link2, LifeBuoy, LogOut, Menu, MessageCircle, MoreHorizontal, Sparkles, MessagesSquare, MessageSquare, Pencil, Phone, PhoneCall, PhoneIncoming, PieChart, Radar, Receipt, Rocket, Save, Send, Settings, ShieldAlert, ShieldCheck, ShoppingBag, SlidersHorizontal, Smartphone, Store, UserCog, UserPlus, UsersRound, Wallet, Building2, Coins, Instagram, Calculator, X, ListChecks, Share2, Search, Bug, Megaphone, Fingerprint, MonitorPlay, FileSpreadsheet, type LucideIcon } from 'lucide-react';
 import { UserAvatar, AvatarPicker } from '@/components/UserAvatar';
 import { useHealthCheck, getHealthCheckQueryKey, useGetAuthSession, useLogout, useUpdateAuthProfile, useListReminders, useAcknowledgeReminder, getListRemindersQueryKey, getGetAuthSessionQueryKey, type CrmUser, type Reminder } from '@workspace/api-client-react';
 import { Link, useLocation } from 'wouter';
@@ -55,6 +55,7 @@ import { useCtConfig } from '@/features/call-transcripts/api';
 import { useLinkPageMe } from '@/features/link-page/api';
 import { useSalesTeamsMe } from '@/features/sales-teams/api';
 import { useSmcMe } from '@/features/sales-manager-console/api';
+import { useSalesExcelMe } from '@/features/sales-excel-tasks/api';
 import { useSalesPerformanceMe } from '@/features/sales-performance/api';
 import { useSalesKpiMe } from '@/features/sales-kpi/api';
 import { useSiteAnalyticsMe } from '@/features/site-analytics/api';
@@ -95,7 +96,7 @@ import { useTabState } from '@/lib/tab-coordinator';
 
 const nafissLogoUrl = `${import.meta.env.BASE_URL}nafiss-financial-logo.png`;
 
-type NavItem = { href: string; label: string; icon: LucideIcon; efs?: boolean; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; bbc?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean; ann?: boolean; att?: boolean; sbc?: boolean; um?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; efs?: boolean; permission?: string | string[]; staffOnly?: boolean; adminOnly?: boolean; smartFiling?: boolean; bale?: boolean; walletOwner?: boolean; adminLabel?: string; perf?: boolean; cq?: 'queue' | 'admin' | 'discipline'; dp?: 'today' | 'admin'; leadAnnotator?: boolean; ct?: boolean; lp?: boolean; mt?: boolean; smc?: boolean; sam?: boolean; spPerf?: boolean; bb?: 'inbox' | 'admin'; segments?: boolean; bbc?: boolean; salesKpi?: boolean; siteAnalytics?: boolean; mpWork?: boolean; sh?: boolean; dc?: boolean; ann?: boolean; att?: boolean; sbc?: boolean; um?: boolean; sed?: boolean };
 
 // Routes and permission rules are unchanged; only grouping, order, labels of groups and icons are new.
 const allNavItems: NavItem[] = [
@@ -154,7 +155,8 @@ const allNavItems: NavItem[] = [
   { href: '/settings/links', label: 'صفحه‌ی لینک‌ها', icon: Link2, lp: true }, // links v1.0: only while flag.links_page is ON, admin + sales_manager (server decides)
   { href: '/sales-teams', label: 'تیم‌های فروش', icon: UsersRound, mt: true },
   { href: '/sales-team-admin', label: 'مدیریت تیم', icon: UsersRound, smc: true }, // «مدیریت تیم فروش» v1.1 (flag.sales_manager_console_v1)
-  { href: '/sales-admin', label: 'مدیریت فروش', icon: UsersRound, sam: true }, // «مدیریت فروش» v1.2 (flag.sales_admin_merge_v12): replaces the item above and the five merged pages
+  { href: '/sales-admin', label: 'مدیریت فروش', icon: UsersRound, sam: true },
+  { href: '/sales-excel-tasks', label: 'آپلود اکسل لیست روزانه', icon: FileSpreadsheet, sed: true }, // «مدیریت فروش» v1.2 (flag.sales_admin_merge_v12): replaces the item above and the five merged pages
   { href: '/call-center', label: 'گزارش مرکز تماس', icon: Headset, ct: true },
   { href: '/lead-annotator', label: 'یادداشت سرنخ (اینستاگرام)', icon: Instagram, leadAnnotator: true },
   { href: '/users', label: 'کاربران CRM', icon: UserCog, permission: 'users.view' },
@@ -177,7 +179,7 @@ const navGroups: NavGroup[] = [
   { id: 'finance', label: 'مالی و پرداخت', icon: Banknote, hrefs: ['/payment-orders', '/wallet-management', '/bank-accounts', '/accounting'] },
   { id: 'comms', label: 'پیام‌ها و تلفن', icon: Headset, hrefs: ['/chat', '/internal-chat', '/messengers', '/bale-broadcast', '/settings/bale', '/bale/autoreply', '/instagram-inbox', '/social-hub', '/social-channels', '/announcements', '/mobile-calls', '/phone', '/call-center'] },
   { id: 'reports', label: 'گزارش‌ها', icon: PieChart, hrefs: ['/sales-reports', '/customer-segments', '/sales-performance', '/attendance', '/sales-kpi', '/site-analytics', '/social-monitor-reports', '/voice-notes-usage', '/call-queue-events', '/call-queue-discipline', '/daily-plans'] },
-  { id: 'admin', label: 'مدیریت و تنظیمات', icon: SlidersHorizontal, hrefs: ['/users', '/sales-teams', '/sales-team-admin', '/sales-admin', '/settings/notifications', '/settings/assistants', '/settings/default-owner', '/settings/links', '/call-queue-events', '/settings/call-queue', '/settings/releases'] },
+  { id: 'admin', label: 'مدیریت و تنظیمات', icon: SlidersHorizontal, hrefs: ['/users', '/sales-teams', '/sales-team-admin', '/sales-admin', '/sales-excel-tasks', '/settings/notifications', '/settings/assistants', '/settings/default-owner', '/settings/links', '/call-queue-events', '/settings/call-queue', '/settings/releases'] },
 ];
 
 const OPEN_GROUPS_KEY = 'nafis.nav.openGroups';
@@ -323,6 +325,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   const segMe = useSegmentsMe(Boolean(user)).data; // t878 گزارش مشتریان: admin/SM all, expert/trainee own-only while flag on
   // v1.1 (t815s2681): the server answers 200 only for plain admins; sales managers get 403 → no item. v1.2 merge ON: admins + sales managers (t356s1307).
   const smcMe = useSmcMe(Boolean(user && user.role === 'admin') && !elLocked).data;
+  const sedMe = useSalesExcelMe(Boolean(user)).data;
   const samOn = Boolean(smcMe?.merged && smcMe.canManage);
   /** v1.2: pages folded into «مدیریت فروش» leave the menu (merge-v1.2.md §5). «گزارش مدیر · صف تماس» and the daily-list report stay (t355s1298 §6-23). */
   const SAM_FOLDED = ['/sales-teams', '/settings/default-owner', '/settings/call-queue', '/call-queue-discipline', '/daily-plans'];
@@ -391,6 +394,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
     if (item.mt) return Boolean(mtMe?.enabled && (mtMe.canManage || mtMe.canView));
     if (item.smc) return Boolean(smcMe?.enabled && smcMe.canManage && !smcMe.merged);
     if (item.sam) return samOn;
+    if (item.sed) return Boolean(sedMe?.enabled && sedMe.canUse);
     if (item.spPerf) return Boolean(spMe?.canView);
     if (item.salesKpi) return Boolean(skMe?.canView);
     if (item.siteAnalytics) return Boolean(saMe?.canView);

@@ -21,8 +21,10 @@ import { VoiceSection, voiceModeFa } from './sections/Voice';
 import { PanelSection, panelSum } from './sections/Panel';
 import { AutoAssignSection, aaSum, useAutoAssign } from './sections/AutoAssign';
 import { ConsultTagsSettings, useConsultTagsMe } from '@/features/consult-tags';
+import { SalesExcelTasksWizard } from '@/features/sales-excel-tasks/SalesExcelTasksWizard';
+import { useSalesExcelMe } from '@/features/sales-excel-tasks/api';
 
-type AnyId = SectionId | 'audit' | 'discipline' | 'bale' | 'voice' | 'bots' | 'panel' | 'ctags' | 'autoassign';
+type AnyId = SectionId | 'audit' | 'discipline' | 'bale' | 'voice' | 'bots' | 'panel' | 'ctags' | 'autoassign' | 'excel';
 const SECS_V11: [AnyId, string][] = [
   ['teams', 'تیم‌ها و کارشناس‌ها'], ['daily', 'لیست روزانه‌ی کارشناس‌ها'], ['access', 'دسترسی کارشناس‌ها'], ['valid', 'مدت اعتبار استعلام‌ها'],
   ['model', 'مدل چیدن لیست روزانه'], ['dist', 'تقسیم مشتری بین تیم‌ها و کارشناس‌ها'], ['steps', 'مراحل پرونده‌ی تسهیلات'], ['audit', 'تاریخچه‌ی تغییرات'],
@@ -34,7 +36,7 @@ const SECS_V12: [AnyId, string][] = [
 ];
 /** v1.3 (bale-voice-v1.3.md §2): eleven sections — Bale bots & messages and call-to-text before the history. */
 const SECS_V13: [AnyId, string][] = [...SECS_V12.slice(0, 8), ['bale', 'ربات‌های بله و پیام‌ها'], ['voice', 'تبدیل تماس به متن'], ['audit', 'تاریخچه‌ی تغییرات']];
-const isDoc = (id: AnyId): id is SectionId => id !== 'audit' && id !== 'discipline' && id !== 'bale' && id !== 'voice' && id !== 'bots' && id !== 'panel' && id !== 'ctags' && id !== 'autoassign';
+const isDoc = (id: AnyId): id is SectionId => id !== 'audit' && id !== 'discipline' && id !== 'bale' && id !== 'voice' && id !== 'bots' && id !== 'panel' && id !== 'ctags' && id !== 'autoassign' && id !== 'excel';
 /** t1000: «کنترل پنل CRM» is the first section of every version (manual close/open + auto-close, live and audited, no draft). */
 const PANEL_SEC: [AnyId, string] = ['panel', 'کنترل پنل CRM'];
 export type SectionProps<K extends SectionId> = {
@@ -65,6 +67,8 @@ function Console({ st, m, bs, be, roles, aa }: { st: SmcState; m: MergeState | n
   const aaq = useAutoAssign(Boolean(aa));
   const ctMe = useConsultTagsMe();
   const showCtags = !!ctMe.data?.enabled && !!ctMe.data?.canManage;
+  const sedMe = useSalesExcelMe(true);
+  const showExcel = !!sedMe.data?.enabled && !!sedMe.data?.canUse;
   const BASE_SECS = m && bs ? SECS_V13 : m ? SECS_V12 : SECS_V11;
   const SECS_CORE: [AnyId, string][] = [PANEL_SEC, ...(be && !bs ? [...BASE_SECS.slice(0, -1), ['bots', 'ربات‌ها'] as [AnyId, string], BASE_SECS[BASE_SECS.length - 1]!] : BASE_SECS)];
   const SECS_CT: [AnyId, string][] = showCtags && SECS_CORE[SECS_CORE.length - 1]?.[0] === 'audit'
@@ -220,6 +224,7 @@ function Console({ st, m, bs, be, roles, aa }: { st: SmcState; m: MergeState | n
     voice: () => (bs ? <VoiceSection bs={bs} act={baleAct} /> : <></>),
     ctags: () => <ConsultTagsSettings />,
     autoassign: () => (aa ? <AutoAssignSection onToast={(msg) => { setToast(msg); setUndoId(null); }} /> : <></>),
+    excel: () => (showExcel ? <SalesExcelTasksWizard embedded /> : <></>),
   };
   const extra: Partial<Record<AnyId, () => ReactElement>> = m ? { daily: () => <MergeDaily m={m} />, model: () => <MergeModel m={m} />, dist: () => <MergeDist m={m} /> } : {};
   const [busy, setBusy] = useState<number | null>(null);
@@ -300,7 +305,7 @@ function Console({ st, m, bs, be, roles, aa }: { st: SmcState; m: MergeState | n
                 <header className={c('sh')}>
                   <button className={c('sh-tg')} type="button" aria-expanded={o} aria-controls={`b-${id}`} onClick={() => toggle(id)}>
                     <span className={c('sn')}>{fa(i + 1)}</span>
-                    <span className={c('stx')}><h2>{title}</h2><p>{id === 'panel' ? (pq.data ? panelSum(pq.data.state, pq.data.autoClose, pq.data.closeTime) : '') : id === 'discipline' ? (m ? disciplineSum(m) : '') : id === 'bale' ? (bs ? baleSum(bs) : '') : id === 'bots' ? (be ? botsSum(be) : '') : id === 'voice' ? (bs ? voiceSum(bs) : '') : id === 'ctags' ? 'تگ‌های آزاد برای بعد از مشاوره و صندوق بله' : id === 'autoassign' ? aaSum(aaq.data) : st.sums[id as SectionId | 'audit']}</p></span>
+                    <span className={c('stx')}><h2>{title}</h2><p>{id === 'panel' ? (pq.data ? panelSum(pq.data.state, pq.data.autoClose, pq.data.closeTime) : '') : id === 'discipline' ? (m ? disciplineSum(m) : '') : id === 'bale' ? (bs ? baleSum(bs) : '') : id === 'bots' ? (be ? botsSum(be) : '') : id === 'voice' ? (bs ? voiceSum(bs) : '') : id === 'ctags' ? 'تگ‌های آزاد برای بعد از مشاوره و صندوق بله' : id === 'autoassign' ? aaSum(aaq.data) : id === 'excel' ? 'آپلود اکسل شماره موبایل یا شناسه مشتری، ویرایش کارشناس و ثبت در لیست روزانه امروز' : st.sums[id as SectionId | 'audit']}</p></span>
                     {d ? <Chip k="g">{fa(d)} تغییر ذخیره‌نشده</Chip> : id === 'panel' ? (pq.data ? <Chip k={pq.data.open ? 'ok' : 'r'}>{pq.data.stateFa}</Chip> : null) : !isDoc(id) ? (id === 'discipline' ? (m?.canWriteFolded ? <Chip k="ok">ذخیره‌شده</Chip> : <Chip k="lock">فقط نمایش</Chip>) : id === 'bale' || id === 'voice' || id === 'bots' || id === 'ctags' ? <Chip k="ok">ذخیره‌شده</Chip> : null) : <Chip k="ok">ذخیره‌شده</Chip>}
                     <I n="chev" cls="chev" />
                   </button>

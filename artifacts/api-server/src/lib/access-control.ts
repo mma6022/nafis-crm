@@ -49,6 +49,8 @@ export const PERMISSIONS = [
   "announcements.publish",
   // t1227 «مانیتورینگ کاربران»: watch any signed-in user live (VIEW-ONLY). Plain system admin only by default; grantable to any role.
   "users.monitor",
+  // t1308 «آپلود اکسل مشتریان و ثبت در لیست کارهای روزانه» inside مدیریت فروش
+  "sales.excel_daily_tasks",
 ] as const;
 
 export type Permission = typeof PERMISSIONS[number];
@@ -84,9 +86,9 @@ const defaults = [
 for (const role of defaults) {
   execute("INSERT OR IGNORE INTO app_roles (slug, name, description, customer_scope, is_system, created_at) VALUES (?, ?, ?, ?, ?, ?)", [...role, now]);
 }
-const standard = PERMISSIONS.filter((permission) => !/^(goods_|payment_orders\.|bank_accounts\.|accounting\.|callbacks\.|announcements\.)/.test(permission) && !permission.startsWith("users.") && !permission.startsWith("notifications.") && permission !== "database.manage" && permission !== "customers.delete" && permission !== "loan_applications.approve" && permission !== "loan_applications.delete" && permission !== "wallets.transfer");
+const standard = PERMISSIONS.filter((permission) => !/^(goods_|payment_orders\.|bank_accounts\.|accounting\.|callbacks\.|announcements\.)/.test(permission) && !permission.startsWith("users.") && !permission.startsWith("notifications.") && permission !== "database.manage" && permission !== "customers.delete" && permission !== "loan_applications.approve" && permission !== "loan_applications.delete" && permission !== "wallets.transfer" && permission !== "sales.excel_daily_tasks");
 for (const permission of PERMISSIONS) execute("INSERT OR IGNORE INTO role_permissions (role_slug, permission) VALUES ('admin', ?)", [permission]);
-for (const permission of PERMISSIONS) if (permission !== "users.monitor") execute("INSERT OR IGNORE INTO role_permissions (role_slug, permission) VALUES ('sales_manager', ?)", [permission]); // t1227: users.monitor stays admin-only unless an admin grants it
+for (const permission of PERMISSIONS) if (permission !== "users.monitor" && permission !== "sales.excel_daily_tasks") execute("INSERT OR IGNORE INTO role_permissions (role_slug, permission) VALUES ('sales_manager', ?)", [permission]); // t1227: users.monitor stays admin-only unless an admin grants it
 for (const role of ["funder","accounting"]) execute("INSERT OR IGNORE INTO role_permissions(role_slug,permission) VALUES(?,'internal_chat.use')",[role]);
 for (const role of ["registrar", "salesperson"]) {
   for (const permission of standard.filter(p => p !== "reports.view" || role === "salesperson")) execute("INSERT OR IGNORE INTO role_permissions (role_slug, permission) VALUES (?, ?)", [role, permission]);

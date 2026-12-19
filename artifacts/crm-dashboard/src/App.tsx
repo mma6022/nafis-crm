@@ -38,6 +38,7 @@ import { useGetAuthSession, getGetAuthSessionQueryKey } from '@workspace/api-cli
 const LinksAdmin = lazy(() => import('@/features/link-page/LinksAdmin'));
 const SalesTeamsPage = lazy(() => import('@/features/sales-teams/SalesTeamsPage'));
 const SalesManagerConsolePage = lazy(() => import('@/features/sales-manager-console/SalesManagerConsolePage'));
+const SalesExcelTasksPage = lazy(() => import('@/features/sales-excel-tasks/SalesExcelTasksPage'));
 const BaleBotInbox = lazy(() => import('@/features/bale-bot/BaleBotInbox'));
 const SocialChannelsPage = lazy(() => import('@/features/social-bots/SocialChannelsPage')); // t1154 (flag.social_channels_v1)
 const BaleBotAdmin = lazy(() => import('@/features/bale-bot/BaleBotAdminPage'));
@@ -393,7 +394,8 @@ function AppWithRoutes() {
                     <Route path="/sales-teams"><MergedRedirect><SalesTeamsPage /></MergedRedirect></Route>
                     <Route path="/sales-team-admin"><MergedRedirect><SalesManagerConsolePage /></MergedRedirect></Route>
                     {/* «مدیریت فروش» v1.2: only while flag.sales_admin_merge_v12 is ON; otherwise the usual «not found» */}
-                    <Route path="/sales-admin"><SalesAdminGate fallback={<NotFound />}><SalesManagerConsolePage /></SalesAdminGate></Route>
+                    <Route path="/sales-excel-tasks" component={SalesExcelTasksPage} />
+          <Route path="/sales-admin"><SalesAdminGate fallback={<NotFound />}><SalesManagerConsolePage /></SalesAdminGate></Route>
                     {/* «فضای کار بله» v1.0: pages answer «فعال نیست» while flag.bale_workspace_v1 is OFF; manager-only on the server */}
                     <Route path="/bale-workspace/automation"><BwsAutomationPage /></Route>
                     <Route path="/bale-workspace/training"><BwsTrainingPage /></Route>
