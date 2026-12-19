@@ -160,10 +160,12 @@ try {
     const me = await httpReq("GET", "/api/social-bots/me");
     assert.equal(me.status, 200);
     assert.equal(me.json.whatsapp, false);
-    for (const [m, p, b] of [["GET", "/whatsapp/accounts"], ["POST", "/whatsapp/accounts", { token: TOKEN }], ["POST", "/whatsapp/accounts/1/test"], ["GET", "/whatsapp/accounts/1/channels"], ["DELETE", "/whatsapp/accounts/1"], ["POST", "/whatsapp/channels", { accountId: 1, channelId: NL_OWN }], ["POST", "/channels", { platform: "whatsapp", title: "x", chatRef: NL_OWN }]]) {
+    for (const [m, p, b] of [["GET", "/whatsapp/accounts"], ["POST", "/whatsapp/accounts", { token: TOKEN }], ["POST", "/whatsapp/accounts/1/test"], ["GET", "/whatsapp/accounts/1/channels"], ["DELETE", "/whatsapp/accounts/1"], ["POST", "/whatsapp/channels", { accountId: 1, channelId: NL_OWN }]]) {
       const r = await httpReq(m, "/api/social-bots" + p, b);
       assert.equal(r.status, 404, m + " " + p + " → " + r.status);
     }
+    const legacy = await httpReq("POST", "/api/social-bots/channels", { platform: "whatsapp", title: "x", chatRef: NL_OWN });
+    assert.equal(legacy.status, 400, "legacy generic add keeps refusing WhatsApp with 400 while flag OFF");
     assert.equal(whapiCalls.length, 0);
   });
 
