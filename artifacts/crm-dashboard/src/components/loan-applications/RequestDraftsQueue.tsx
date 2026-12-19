@@ -8,6 +8,7 @@ import { ConfirmDialog, jalaliDate } from '@/pages/customers-ui';
 import { CustomerIdBadge } from '@/components/customer/CustomerName';
 import { DELETE_REASONS, DRAFTS_KEY, DraftHttpError, draftsApi, draftWait, fa, faToman, tehranTime, useDraftList, type LegacyCaseRow, type OrphanFeeRow, type RequestDraft } from '@/lib/request-drafts';
 import './request-drafts.css';
+import { ExcelExportButton } from '@/features/admin-excel-export'; // t1312 «خروجی اکسل» for «در انتظار ثبت»
 
 const NOT_DELETABLE = 'پیش‌نویس پرداخت‌دار حذف‌شدنی نیست';
 
@@ -142,6 +143,8 @@ export function RequestDraftsQueue({ isDesktop, isAdmin, onOpen }: { isDesktop: 
         <button type="button" className={scope === 'all' ? 'active' : ''} aria-pressed={scope === 'all'} onClick={() => setScope('all')}>همه کارشناس‌ها</button>
         <button type="button" className={scope === 'mine' ? 'active' : ''} aria-pressed={scope === 'mine'} onClick={() => setScope('mine')}>فقط من</button>
       </div> : null}
+      {/* t1312: admin-only, only while flag.admin_excel_export_v1 is ON (same button as the other tabs). Exports the same search / scope. */}
+      <ExcelExportButton kind="pending-registrations" params={{ scope, search: search.trim() || undefined }} isAdmin={isAdmin} />
       <span className="grow" />
       <span className="muted d-only">{data ? `${fa(data.total)} مورد · ترتیب: اول واریزشده‌ها، بعد قدیمی‌ترها` : ''}</span>
     </div>

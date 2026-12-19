@@ -35,7 +35,7 @@ function qs(params: Params, drop: string[]) {
  * Button: only rendered for an admin while the flag is ON. Downloads all rows matching the current list filters.
  * Desktop: same height as «فیلتر» / «فهرست». Mobile (Armita r2): 44px icon button with aria-label/title «خروجی اکسل».
  */
-export function ExcelExportButton({ kind, params, isAdmin, placement = 'tools' }: { kind: 'loan-applications' | 'customers'; params: Params; isAdmin: boolean; placement?: 'tools' | 'mobile-bar' }) {
+export function ExcelExportButton({ kind, params, isAdmin, placement = 'tools' }: { kind: 'loan-applications' | 'customers' | 'pending-registrations'; params: Params; isAdmin: boolean; placement?: 'tools' | 'mobile-bar' }) {
   const me = useT1238Me(isAdmin);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -43,7 +43,7 @@ export function ExcelExportButton({ kind, params, isAdmin, placement = 'tools' }
   const onClick = async () => {
     setBusy(true); setErr('');
     try {
-      const drop = kind === 'customers' ? ['limit', 'offset'] : ['page', 'limit', 'mode'];
+      const drop = kind === 'customers' ? ['limit', 'offset'] : kind === 'pending-registrations' ? [] : ['page', 'limit', 'mode']; // t1312
       const r = await fetch(`/api/admin-excel-export/${kind}.xlsx${qs(params, drop)}`, { credentials: 'include' });
       if (!r.ok) throw new Error(String(r.status));
       const blob = await r.blob();

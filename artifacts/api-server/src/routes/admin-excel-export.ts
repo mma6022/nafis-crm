@@ -21,6 +21,7 @@ import { LAST_NOTE_FLAG, lastNoteOn, latestNotes, type LastNote } from "../lib/r
 export { LAST_NOTE_FLAG, lastNoteOn };
 import loanApplicationsRouter from "./loan-applications";
 import crmRouter from "./crm";
+import { listDrafts, listLegacyPreRegistrations, listOrphanPaidFees } from "../lib/loan-request-drafts"; // t1312 «در انتظار ثبت»
 
 export const EXCEL_FLAG = "flag.admin_excel_export_v1";
 
@@ -259,6 +260,54 @@ router.get("/admin-excel-export/customers.xlsx", gate, requireAdmin, async (req,
         c.lastCallAt ? (jalaliTehran(c.lastCallAt) ?? "") : "", jalaliDay(c.createdAt), txt(c.city)];
     });
     sendXlsx(res, buildXlsx(CUSTOMER_HEADERS, rows, "مشتریان"), "list-moshtarian");
+  } catch (e) {
+    if (!res.headersSent) res.status(500).json({ error: "export_failed" });
+  }
+});
+
+// ---- t1312: «در انتظار ثبت» (request drafts queue on /loan-applications?tab=pending) ----
+// Same gate (flag.admin_excel_export_v1 → 404 when OFF) and same permission (admin only) as the other exports.
+// Rows = exactly what the queue shows for the same search / scope: open drafts, then (admin) «هزینه‌ی واریزشده بدون پرونده»,
+// then «پیش‌ثبت‌نام قدیمی» cases. Read-only: calls the same lib functions as GET /loan-request-drafts.
+export const PENDING_HEADERS = ["نوع ردیف", "شناسه مشتری", "نام مشتری", "موبایل", "کد ملی", "طرح", "مبلغ درخواستی (تومان)", "مدت (ماه)",
+  "مرحله", "هزینه‌ی پرونده", "مبلغ هزینه‌ی پرونده (تومان)", "تاریخ واریز هزینه", "کارشناس فروش", "ایجادکننده", "منبع", "وضعیت",
+  "مدت انتظار (ساعت)", "تاریخ ایجاد", "آخرین ذخیره", "شماره پرونده"];
+const LEGACY_STATUS: Record<string, string> = { requested: "درخواست‌شده", rejected: "ردشده", approved: "تأییدشده", cancelled: "لغوشده" };
+const jt = (v: unknown) => (v ? jalaliTehran(v) ?? "" : "");
+
+router.get("/admin-excel-export/pending-registrations.xlsx", gate, requireAdmin, async (req, res) => {
+  try {
+    const u = user(res)!;
+    const scope = req.query.scope === "mine" ? "mine" : "all";
+    const search = typeof req.query.search === "string" ? req.query.search.slice(0, 80) : undefined;
+    const paidOnly = req.query.paid === "1" || req.query.paid === "true";
+    const drafts = listDrafts(u, { scope, paidOnly, search });
+    const orphans = listOrphanPaidFees(u, { scope, search });
+    const legacy = paidOnly ? [] : listLegacyPreRegistrations(u, { scope, search });
+    const ids = [...drafts, ...orphans, ...legacy].map((x: any) => Number(x.customerId));
+    const contacts = customerContacts(ids);
+    const nat = (id: unknown) => contacts.get(Number(id))?.national ?? "";
+    const rows: string[][] = [];
+    for (const d of drafts as any[]) {
+      const p = d.payload ?? {};
+      rows.push(["درخواست نیمه‌کاره", txt(d.customerId), txt(d.customerName), txt(d.customerPhone), nat(d.customerId), txt(d.planName),
+        amount(p.amount), txt(p.duration), "مرحله " + d.step + " از " + d.totalSteps + (d.stepLabel ? " · " + d.stepLabel : ""),
+        d.paid ? "واریز شده" : "واریز نشده", d.paid ? amount(d.feeAmountToman) : "", jt(d.feePaidAt),
+        txt(d.salespersonName) || "بدون کارشناس", txt(d.createdByName), d.source === "portal" ? "پرتال مشتری" : "CRM", "در انتظار ثبت",
+        txt(d.waitingHours), jt(d.createdAt), jt(d.updatedAt), ""]);
+    }
+    for (const o of orphans as any[]) {
+      rows.push(["هزینه‌ی واریزشده بدون پرونده", txt(o.customerId), txt(o.customerName), txt(o.customerPhone), nat(o.customerId), txt(o.planName),
+        "", "", "", "واریز شده", amount(o.amountToman), jt(o.paidAt), txt(o.salespersonName) || "بدون کارشناس", txt(o.chargedByName),
+        o.byCustomer ? "پرتال مشتری" : "کارشناس", "هزینه‌ی واریزشده بدون پرونده", txt(o.waitingHours), "", "", ""]);
+    }
+    for (const a of legacy as any[]) {
+      rows.push(["پیش‌ثبت‌نام قدیمی", txt(a.customerId), txt(a.customerName), txt(a.customerPhone), nat(a.customerId), txt(a.planName),
+        amount(a.requestedAmount), a.durationMonths ? txt(a.durationMonths) : "", "پیش‌نویس", "", "", "",
+        txt(a.salespersonName) || "بدون کارشناس", txt(a.requestedByName), "", LEGACY_STATUS[a.status] ?? txt(a.status),
+        txt(a.waitingHours), jt(a.createdAt), jt(a.updatedAt), txt(a.applicationId)]);
+    }
+    sendXlsx(res, buildXlsx(PENDING_HEADERS, rows, "در انتظار ثبت"), "dar-entezar-sabt");
   } catch (e) {
     if (!res.headersSent) res.status(500).json({ error: "export_failed" });
   }
