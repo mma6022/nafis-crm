@@ -127,7 +127,7 @@ try {
   });
 
   await ok("existing legal content preserved (company, channels, deletion steps, cross-links)", async () => {
-    assert.ok(pp.text.includes("بهینه فام نفیس"));
+    assert.ok(pp.text.includes("گروه مالی نفیس"));
     assert.ok(pp.text.includes("Nafisvam_official"));
     assert.ok(pp.text.includes('href="/data-deletion"'));
     assert.ok(dd.text.includes("حذف اطلاعات کاربری"));
@@ -141,6 +141,15 @@ try {
     const j = JSON.parse(cb.text);
     assert.ok(j.confirmation_code?.startsWith("nfg_del_"));
     assert.ok(j.url.includes("/data-deletion?code=" + j.confirmation_code));
+  });
+
+  await ok("no Iranian national ID (Persian or Latin digits) on /privacy-policy or /data-deletion", async () => {
+    for (const [name, r] of [["privacy", pp], ["deletion", dd], ["deletion+code", ddc]]) {
+      assert.ok(!r.text.includes("۱۴۰۱۳۷۰۸۶۸۹"), name + " contains Persian national ID");
+      assert.ok(!r.text.includes("14013708689"), name + " contains Latin national ID");
+      assert.ok(!r.text.includes("شناسه ملی"), name + " mentions national ID");
+    }
+    assert.ok(pp.text.includes("<strong>گروه مالی نفیس (نفیس وام)</strong> را در کانال‌های رسمی"));
   });
 
   await ok("disclosure adds no Iranian national ID and no external network calls", async () => {

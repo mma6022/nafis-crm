@@ -144,7 +144,7 @@ export function renderPrivacyPolicyHtml(): string {
       <p>آخرین به‌روزرسانی: آذر ۱۴۰۵ • وب‌سایت: <a href="https://nafisvam.com"><bdi dir="ltr">nafisvam.com</bdi></a> و <a href="https://crm.nafisvam.com"><bdi dir="ltr">crm.nafisvam.com</bdi></a></p>
 
       <h2>۱. معرفی و کانال‌های رسمی</h2>
-      <p>این سیاست حریم خصوصی نحوهٔ جمع‌آوری، استفاده و حفاظت از اطلاعات کاربران توسط <strong>شرکت بهینه فام نفیس (گروه مالی نفیس)</strong> به شناسه ملی ۱۴۰۱۳۷۰۸۶۸۹ را در کانال‌های رسمی پیام‌رسانی زیر توضیح می‌دهد:</p>
+      <p>این سیاست حریم خصوصی نحوهٔ جمع‌آوری، استفاده و حفاظت از اطلاعات کاربران توسط <strong>گروه مالی نفیس (نفیس وام)</strong> را در کانال‌های رسمی پیام‌رسانی زیر توضیح می‌دهد:</p>
       <ul>
         <li>حساب رسمی واتساپ بیزنس: <strong><bdi dir="ltr">Nafis Financial Group</bdi></strong></li>
         <li>صفحهٔ رسمی اینستاگرام: <strong><bdi dir="ltr">@Nafisvam_official</bdi></strong></li>
