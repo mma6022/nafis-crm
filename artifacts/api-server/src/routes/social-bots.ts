@@ -22,7 +22,9 @@ const me = (res: Response) => res.locals.authUser as AuthUser as unknown as S.Sb
 const botsOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.sbOn() && !S.scOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
 const chOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
 const schedOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn() || !S.scSchedOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
+const waOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scWaOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
 const insightsOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn() || !S.scInsightsOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
+const mediaOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn() || !(S.scSchedOn() || S.scWaOn())) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
 const mediaUploadMulter = multer({ storage: multer.memoryStorage(), limits: { fileSize: S.SB_MEDIA_MAX_BYTES } });
 const mediaUpload = (req: Request, res: Response, next: NextFunction) =>
   mediaUploadMulter.single("file")(req, res, (e: any) => {
@@ -46,7 +48,7 @@ router.get("/social-bots/me", requireAuth, user, (_q, res) => {
   const a = S.sbOn(), b = S.scOn();
   if (!a && !b) { res.json({ enabled: false }); return; }
   S.ensureSbSchema(); const u = me(res);
-  res.json({ enabled: true, bots: a, channels: b, schedule: b && S.scSchedOn(), insights: b && S.scInsightsOn(), isSuper: S.sbIsSuper(u), canPost: b && S.sbCanPost(u), canVars: b && S.sbCanVars(u), platforms: S.sbPlatformsView(u) });
+  res.json({ enabled: true, bots: a, channels: b, schedule: b && S.scSchedOn(), insights: b && S.scInsightsOn(), whatsapp: S.scWaOn(), isSuper: S.sbIsSuper(u), canPost: b && S.sbCanPost(u), canVars: b && S.sbCanVars(u), platforms: S.sbPlatformsView(u) });
 });
 router.get("/social-bots/platforms", requireAuth, user, botsOn, (_q, res) => run(res, () => ({ platforms: S.sbPlatformsView(me(res)) })));
 router.post("/social-bots/platforms/:p/test", requireAuth, user, botsOn, superOnly, json, (req, res) => run(res, async () => {
@@ -82,13 +84,13 @@ router.post("/social-bots/posts", requireAuth, user, chOn, json, (req, res) => r
 router.post("/social-bots/posts/:id/targets/:tid/retry", requireAuth, user, chOn, (req, res) => run(res, () => ({ post: S.sbRetryTarget(me(res), Number(req.params.id), Number(req.params.tid)) }))); // t1154 r2: explicit re-post to one failed channel
 
 // Visual media upload & scheduled publishing queue (flag.social_channels_schedule_v1, default OFF)
-router.post("/social-bots/media", requireAuth, user, schedOn, mediaUpload, (req, res) => run(res, () => {
+router.post("/social-bots/media", requireAuth, user, mediaOn, mediaUpload, (req, res) => run(res, () => {
   if (!S.sbCanPost(me(res))) throw new S.SbError(403, "forbidden", "اجازهٔ بارگذاری رسانه ندارید.");
   const f = (req as any).file;
   if (!f) throw new S.SbError(400, "no_file", "فایلی انتخاب نشده است.");
   return { media: S.sbStoreMedia(me(res).id, f, new Date().toISOString()) };
 }, 201));
-router.get("/social-bots/media/:token", requireAuth, user, schedOn, (req, res) => {
+router.get("/social-bots/media/:token", requireAuth, user, mediaOn, (req, res) => {
   const m = S.sbGetMediaFile(String(req.params.token ?? ""));
   if (!m) { fail(res, 404, "not_found"); return; }
   res.setHeader("Content-Type", m.mimeType);
@@ -103,6 +105,14 @@ router.get("/social-bots/scheduled", requireAuth, user, schedOn, (_q, res) => ru
 router.patch("/social-bots/scheduled/:id", requireAuth, user, schedOn, json, (req, res) => run(res, () => ({ post: S.sbReschedulePost(me(res), id(req.params.id), req.body) })));
 router.post("/social-bots/scheduled/:id/cancel", requireAuth, user, schedOn, (req, res) => run(res, () => ({ post: S.sbCancelScheduledPost(me(res), id(req.params.id)) })));
 router.post("/social-bots/scheduled/:id/retry", requireAuth, user, schedOn, (req, res) => run(res, () => ({ post: S.sbRetryScheduledPost(me(res), id(req.params.id)) })));
+
+// WhatsApp Channels via a personal WhatsApp account on Whapi.Cloud (flag.social_channels_whatsapp_whapi_v1, default OFF). Super admin only.
+router.get("/social-bots/whatsapp/accounts", requireAuth, user, waOn, superOnly, (_q, res) => run(res, () => ({ accounts: S.waAccounts() })));
+router.post("/social-bots/whatsapp/accounts", requireAuth, user, waOn, superOnly, json, (req, res) => run(res, () => S.waSaveAccount(me(res), req.body ?? {}), 201));
+router.post("/social-bots/whatsapp/accounts/:id/test", requireAuth, user, waOn, superOnly, (req, res) => run(res, () => S.waTestAccount(me(res), id(req.params.id))));
+router.get("/social-bots/whatsapp/accounts/:id/channels", requireAuth, user, waOn, superOnly, (req, res) => run(res, () => S.waDiscover(me(res), id(req.params.id))));
+router.delete("/social-bots/whatsapp/accounts/:id", requireAuth, user, waOn, superOnly, (req, res) => run(res, () => ({ accounts: S.waRemoveAccount(me(res), id(req.params.id)) })));
+router.post("/social-bots/whatsapp/channels", requireAuth, user, waOn, superOnly, json, (req, res) => run(res, () => S.waAddChannel(me(res), req.body ?? {}).then((channels) => ({ channels })), 201));
 
 router.get("/social-bots/grants", requireAuth, user, chOn, superOnly, (_q, res) => run(res, () => ({ users: S.sbGrants() })));
 router.put("/social-bots/grants", requireAuth, user, chOn, superOnly, json, (req, res) => run(res, () => ({ users: S.sbSaveGrants(me(res), req.body?.users) })));

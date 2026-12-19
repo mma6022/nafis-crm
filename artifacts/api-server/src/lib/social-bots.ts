@@ -22,6 +22,7 @@
  * Nothing is ever sent automatically: inbound messages get no auto reply; a broadcast needs an explicit confirm.
  */
 import { ltrNumber } from "./ltr-number";
+import * as WA from "./whatsapp-channel-whapi";
 import { crmDb, execute, executeChanges, queryRow, queryRows, runImmediateTransaction } from "./crm-db";
 import { baleBotAad, openBotToken, sealBotToken, type BotKeyEnv } from "./bale-bot-crypto";
 import { baleCall, bbLog, bbUser, bbView, botById, botToken as baleBotToken, matchPhone, sharedSendBot, type BbUser, storeUpdate, copyInboundFile, outboundReplyMarkup } from "./bale-bot";
@@ -68,11 +69,13 @@ export const SB_FLAG = "flag.social_bots_v1";
 export const SC_FLAG = "flag.social_channels_v1";
 export const SC_SCHED_FLAG = "flag.social_channels_schedule_v1";
 export const SC_INSIGHTS_FLAG = "flag.social_channels_insights_v1";
+export const SC_WA_FLAG = "flag.social_channels_whatsapp_whapi_v1";
 const setting = (k: string) => { try { return queryRow<{ value: string }>("SELECT value FROM call_queue_settings WHERE key=?", [k])?.value; } catch { return undefined; } };
 export const sbOn = () => setting(SB_FLAG) === "1";
 export const scOn = () => setting(SC_FLAG) === "1";
 export const scSchedOn = () => setting(SC_SCHED_FLAG) === "1";
 export const scInsightsOn = () => setting(SC_INSIGHTS_FLAG) === "1";
+export const scWaOn = () => scOn() && setting(SC_WA_FLAG) === "1";
 
 export type Platform = "bale" | "telegram" | "rubika" | "eitaa" | "whatsapp" | "instagram";
 export type PlatformInfo = { key: Platform; label: string; botLabel: string; inbox: boolean; channel: boolean; sentinel: number | null; note: string | null; blocked: string | null };
@@ -211,7 +214,11 @@ export function ensureSbSchema(): void {
       UNIQUE(channel_id, ig_media_id)
     );
     CREATE INDEX IF NOT EXISTS ix_sb_ig_ins_ch_pub ON sb_instagram_insights(channel_id, published_at);
+    CREATE TABLE IF NOT EXISTS sb_whapi_accounts(id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL, base_url TEXT NOT NULL DEFAULT 'https://gate.whapi.cloud',
+      token_ct TEXT, token_key_id TEXT, token_last4 TEXT, phone TEXT, status TEXT NOT NULL DEFAULT 'on', last_check_at TEXT, last_error TEXT,
+      created_by INTEGER, created_at TEXT NOT NULL, updated_by INTEGER, updated_at TEXT, archived_at TEXT);
   `);
+  addCol("sb_channels", "whapi_account_id", "INTEGER");
   const seed: Array<[string, string]> = [
     ["brand_name", "نام مجموعه"], ["bale_bot_id", "آیدی ربات بله"], ["telegram_bot_id", "آیدی ربات تلگرام"], ["rubika_bot_id", "آیدی ربات روبیکا"],
     ["bale_channel_id", "آیدی کانال بله"], ["telegram_channel_id", "آیدی کانال تلگرام"], ["rubika_channel_id", "آیدی کانال روبیکا"], ["eitaa_channel_id", "آیدی کانال ایتا"],
@@ -516,15 +523,17 @@ function channelRowReady(c: { id: number; platform: Platform; token_ct?: string 
     if (!scSchedOn()) return false;
     return !!openInstagramChannelCreds(c);
   }
+  if (c.platform === "whatsapp") return WA.waChannelReady(c as any);
   return channelPublisherReady(c.platform);
 }
 export function sbChannels() {
   ensureSbSchema();
   const rows = queryRows<any>(
-    "SELECT id,platform,title,chat_ref chatRef,status,last_check_at lastCheckAt,last_error lastError,ig_user_id igUserId,token_ct FROM sb_channels WHERE archived_at IS NULL ORDER BY platform,id"
+    "SELECT id,platform,title,chat_ref chatRef,status,last_check_at lastCheckAt,last_error lastError,ig_user_id igUserId,token_ct,whapi_account_id,meta_json FROM sb_channels WHERE archived_at IS NULL ORDER BY platform,id"
   );
   return rows
     .filter(c => c.platform !== "instagram" || scSchedOn())
+    .filter(c => c.platform !== "whatsapp" || scWaOn())
     .map(c => ({
       id: c.id,
       platform: c.platform as Platform,
@@ -537,13 +546,15 @@ export function sbChannels() {
       igUserId: c.platform === "instagram" ? (c.igUserId ?? null) : null,
       hasToken: c.platform === "instagram" ? !!c.token_ct : undefined,
       visual: c.platform === "instagram",
-      ready: channelRowReady({ id: c.id, platform: c.platform, token_ct: c.token_ct, ig_user_id: c.igUserId }),
+      ...(c.platform === "whatsapp" ? { whapiAccountId: c.whapi_account_id ?? null, subscribers: WA.waChannelSubscribers(c.meta_json) } : {}),
+      ready: channelRowReady({ id: c.id, platform: c.platform, token_ct: c.token_ct, ig_user_id: c.igUserId, whapi_account_id: c.whapi_account_id } as any),
     }));
 }
 export function sbAddChannel(u: SbUser, body: any) {
   ensureSbSchema(); if (!sbIsSuper(u)) throw new SbError(403, "forbidden", "افزودن کانال فقط برای مدیر سیستم است.");
   const p = String(body?.platform ?? "") as Platform; const info = platformInfo(p);
   const igAllowed = p === "instagram" && scSchedOn();
+  if (p === "whatsapp" && scWaOn()) throw new SbError(400, "use_whatsapp_wizard", "کانال واتساپ از «اتصال کانال واتساپ» اضافه می‌شود.");
   if (!info || (!info.channel && !igAllowed)) throw new SbError(400, "unsupported", info?.blocked ?? "این شبکه انتشار در کانال ندارد.");
   const title = String(body?.title ?? "").trim(); let ref = String(body?.chatRef ?? "").trim();
   if (/^[A-Za-z][A-Za-z0-9_.]{2,63}$/.test(ref) && p !== "rubika" && p !== "eitaa") ref = "@" + ref;
@@ -629,6 +640,10 @@ export async function sbCheckChannel(u: SbUser, id: number) {
       status = r.ok ? "ok" : "err";
       err = r.ok ? null : r.code.slice(0, 60);
     }
+  } else if (c.platform === "whatsapp") {
+    if (!scWaOn()) throw new SbError(404, "not_found", "این قابلیت فعال نیست.");
+    const w = await WA.waCheckChannel(c);
+    status = w.status; err = w.err;
   } else {
     const token = publisherToken(c.platform);
     if (token) {
@@ -681,25 +696,33 @@ export function sbPreview(u: SbUser, body: any) {
     (typeof body?.scheduleTime === "string" && body.scheduleTime.trim().length > 0) ||
     (Array.isArray(body?.mediaTokens) && body.mediaTokens.length > 0) ||
     (body?.igFormat != null && String(body.igFormat).trim() !== "");
-  if (hasNewScheduleFields && !scSchedOn()) {
+  const scheduleFieldsOnly =
+    (typeof body?.scheduledAt === "string" && body.scheduledAt.trim().length > 0) ||
+    (typeof body?.scheduleJalali === "string" && body.scheduleJalali.trim().length > 0) ||
+    (typeof body?.scheduleTime === "string" && body.scheduleTime.trim().length > 0) ||
+    (body?.igFormat != null && String(body.igFormat).trim() !== "");
+  if (hasNewScheduleFields && !scSchedOn() && !(!scheduleFieldsOnly && scWaOn())) {
     throw new SbError(404, "not_found", "قابلیت انتشار تصویری اینستاگرام و زمان‌بندی فعال نیست.");
   }
 
   const ids: number[] = Array.isArray(body?.channelIds) ? body.channelIds.map(Number).filter((n: number) => Number.isSafeInteger(n) && n > 0) : [];
   const chans = sbChannels().filter(c => ids.includes(c.id));
   const hasIg = chans.some(c => c.platform === "instagram");
-  const hasTextChannel = chans.some(c => c.platform !== "instagram");
+  const hasWa = chans.some(c => c.platform === "whatsapp");
+  const hasTextChannel = chans.some(c => c.platform !== "instagram" && c.platform !== "whatsapp");
   const text = String(body?.text ?? "");
-  if (!text.trim() && !hasIg) throw new SbError(400, "empty", "متن پیام خالی است.");
+  const waHasMedia = hasWa && Array.isArray(body?.mediaTokens) && body.mediaTokens.length > 0;
+  if (!text.trim() && !hasIg && !waHasMedia) throw new SbError(400, "empty", "متن پیام خالی است.");
   const r = text.trim() ? composeBody(text, Number(body?.footerId) || null) : { text: "", display: "", missing: [] as string[], unknown: [] as string[] };
   const problems: string[] = [];
   if (r.unknown.length) problems.push("متغیر ناشناخته: " + r.unknown.join("، "));
   if (r.missing.length) problems.push("این متغیرها مقدار ندارند: " + r.missing.join("، "));
-  if (hasTextChannel && !text.trim()) problems.push("برای کانال‌های متنی نوشتن متن پیام الزامی است.");
+  if ((hasTextChannel || (hasWa && !waHasMedia)) && !text.trim()) problems.push("برای کانال‌های متنی نوشتن متن پیام الزامی است.");
+  if (hasWa && !scWaOn()) problems.push("انتشار در کانال واتساپ فعال نیست.");
   if ([...r.text].length > SB_TEXT_MAX) problems.push("متن نهایی بیش از ۴۰۰۰ نویسه است.");
   if (hasIg && [...r.text].length > SB_IG_CAPTION_MAX) problems.push("کپشن اینستاگرام نباید بیش از ۲۲۰۰ نویسه باشد.");
   if (!chans.length) problems.push("دست‌کم یک کانال انتخاب کنید.");
-  for (const c of chans) if (!c.ready) problems.push((c.platform === "instagram" ? "حساب " : "ربات ") + c.platformLabel + " وصل نیست؛ «" + c.title + "» فرستاده نمی‌شود.");
+  for (const c of chans) if (!c.ready) problems.push((c.platform === "instagram" || c.platform === "whatsapp" ? "حساب " : "ربات ") + c.platformLabel + " وصل نیست؛ «" + c.title + "» فرستاده نمی‌شود.");
 
   const { items: media, missing: missingMedia } = sbResolveMediaTokens(body?.mediaTokens);
   if (missingMedia.length) problems.push("برخی فایل‌های رسانه پیدا نشدند؛ دوباره بارگذاری کنید.");
@@ -871,11 +894,11 @@ export function sbPromoteDueScheduledPosts(max = 20): number {
 /** t1154 r2 (Armita, optional): an expert asks to post again ONLY to one channel whose target failed. Explicit action; nothing is retried automatically. */
 export function sbRetryTarget(u: SbUser, postId: number, targetId: number) {
   ensureSbSchema(); if (!sbCanPost(u)) throw new SbError(403, "forbidden", "اجازهٔ انتشار در کانال‌ها را ندارید.");
-  const t = queryRow<any>("SELECT t.*, c.archived_at, c.platform, c.id cid, c.token_ct, c.ig_user_id FROM sb_post_targets t JOIN sb_channels c ON c.id=t.channel_id WHERE t.id=? AND t.post_id=?", [targetId, postId]);
+  const t = queryRow<any>("SELECT t.*, c.archived_at, c.platform, c.id cid, c.token_ct, c.ig_user_id, c.whapi_account_id FROM sb_post_targets t JOIN sb_channels c ON c.id=t.channel_id WHERE t.id=? AND t.post_id=?", [targetId, postId]);
   if (!t) throw new SbError(404, "not_found", "این کانال در این انتشار پیدا نشد.");
   if (t.status !== "failed") throw new SbError(409, "not_failed", "فقط کانالی که انتشار در آن ناموفق بوده دوباره فرستاده می‌شود.");
   if (t.archived_at) throw new SbError(409, "channel_gone", "این کانال برداشته شده است.");
-  if (!channelRowReady({ id: t.cid, platform: t.platform, token_ct: t.token_ct, ig_user_id: t.ig_user_id })) throw new SbError(409, "bot_off", "ربات این پیام‌رسان وصل نیست.");
+  if (!channelRowReady({ id: t.cid, platform: t.platform, token_ct: t.token_ct, ig_user_id: t.ig_user_id, whapi_account_id: t.whapi_account_id } as any)) throw new SbError(409, "bot_off", "ربات این پیام‌رسان وصل نیست.");
   executeChanges("UPDATE sb_post_targets SET status='queued', error_code=NULL, tries=0, retry_at=NULL WHERE id=? AND status='failed'", [targetId]);
   executeChanges("UPDATE sb_posts SET status='sending', finished_at=NULL WHERE id=?", [postId]);
   sbLog(u.id, "post.retry_target", "ok", { post: postId, target: targetId });
@@ -926,6 +949,13 @@ async function sendTarget(t: any): Promise<void> {
       return;
     }
     return void fail(r.code);
+  }
+
+  if (c.platform === "whatsapp") {
+    const wr = await WA.waPublishToChannel(c, String(p.body ?? ""), sbParseMediaJson(p.media_json));
+    if (wr.ok) { executeChanges("UPDATE sb_post_targets SET status='sent', remote_id=?, sent_at=?, error_code=NULL, retry_at=NULL WHERE id=?", [wr.remoteId, now(), t.id]); return; }
+    if ((wr.code === "rate_limited" || wr.network) && Number(t.tries) < 3) { executeChanges("UPDATE sb_post_targets SET error_code=?, retry_at=? WHERE id=?", [wr.code, new Date(nowDate().getTime() + 30_000).toISOString(), t.id]); return; }
+    return void fail(wr.code);
   }
 
   const token = publisherToken(c.platform); if (!token) return void fail("bot_off");
@@ -998,3 +1028,22 @@ export class SbWorker {
 }
 export const sbWorker = new SbWorker();
 export const _sbUserForTests = (u: BbUser) => u;
+
+/* ---------------- WhatsApp Channels via Whapi.Cloud (flag.social_channels_whatsapp_whapi_v1) ---------------- */
+WA.setWaErrorClass(SbError as any);
+WA.setWaDeps({
+  fetch: () => fetchImpl as any,
+  env: () => envImpl(),
+  now: () => now(),
+  isSuper: (u) => sbIsSuper(u),
+  flagOn: () => scWaOn(),
+  ensureSchema: () => ensureSbSchema(),
+  log: (uid, a, o, d) => sbLog(uid, a, o, d),
+});
+export const waAccounts = WA.waAccounts;
+export const waSaveAccount = WA.waSaveAccount;
+export const waTestAccount = WA.waTestAccount;
+export const waDiscover = WA.waDiscover;
+export const waRemoveAccount = WA.waRemoveAccount;
+export const setWhapiAllowLoopbackForTests = WA.setWhapiAllowLoopbackForTests;
+export async function waAddChannel(u: SbUser, body: any) { await WA.waAddChannel(u, body); return sbChannels(); }

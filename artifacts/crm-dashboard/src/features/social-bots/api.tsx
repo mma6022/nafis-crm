@@ -1,14 +1,14 @@
 /* t1154 «ربات شبکه‌های اجتماعی» + «انتشار در کانال‌ها» + زمان‌بندی و اینستاگرام — client.
    Flags: flag.social_bots_v1 / flag.social_channels_v1 / flag.social_channels_schedule_v1 (OFF → untouched). */
 import { useQuery } from '@tanstack/react-query';
-import { Camera } from 'lucide-react';
+import { Camera, MessageCircle } from 'lucide-react';
 import { bbFetch } from '@/features/bale-bot/api';
 
 export type SbPlatformKey = 'bale' | 'telegram' | 'rubika' | 'eitaa' | 'whatsapp' | 'instagram';
 export type IgPostFormat = 'photo' | 'reel' | 'carousel';
 export type SbMediaItem = { token: string; kind: 'image' | 'video'; mimeType: string; filename: string; size: number; url: string };
 export type SbPlatform = { key: SbPlatformKey; label: string; botLabel: string; inbox: boolean; channel: boolean; note: string | null; blocked: string | null; connected: boolean; username: string | null; status: string; canConnect: boolean };
-export type SbMe = { enabled: boolean; bots?: boolean; channels?: boolean; schedule?: boolean; insights?: boolean; isSuper?: boolean; canPost?: boolean; canVars?: boolean; platforms?: SbPlatform[] };
+export type SbMe = { enabled: boolean; bots?: boolean; channels?: boolean; schedule?: boolean; insights?: boolean; whatsapp?: boolean; isSuper?: boolean; canPost?: boolean; canVars?: boolean; platforms?: SbPlatform[] };
 export type IgMediaType = 'IMAGE' | 'VIDEO' | 'REELS' | 'CAROUSEL_ALBUM';
 export type IgInsightsDays = '7' | '30' | '90' | 'all';
 export type IgInsightsSort = 'recent' | 'views' | 'reach' | 'interactions';
@@ -68,7 +68,7 @@ export type IgInsightsSyncResponse = {
   permissionError?: string | null;
   syncedAt: string;
 };
-export type SbChannel = { id: number; platform: SbPlatformKey; platformLabel: string; title: string; chatRef: string; status: string; lastCheckAt: string | null; lastError: string | null; ready: boolean; igUserId?: string | null; hasToken?: boolean; visual?: boolean };
+export type SbChannel = { id: number; platform: SbPlatformKey; platformLabel: string; title: string; chatRef: string; status: string; lastCheckAt: string | null; lastError: string | null; ready: boolean; igUserId?: string | null; hasToken?: boolean; visual?: boolean; whapiAccountId?: number | null; subscribers?: number | null };
 export type SbVar = { key: string; label: string; value: string; updated_at: string | null };
 export type SbFooter = { id: number; title: string; body: string; updated_at: string | null };
 export type SbTarget = { id: number; status: 'scheduled' | 'queued' | 'sent' | 'failed' | 'canceled'; errorCode: string | null; sentAt: string | null; remoteId?: string | null; title: string; platform: SbPlatformKey; platformLabel: string; chatRef: string };
@@ -189,9 +189,21 @@ export const TARGET_ERR: Record<string, string> = {
   ig_container_expired: 'انقضای فایل رسانه',
   ig_container_timeout: 'زمان پردازش رسانه تمام شد',
   ig_publish_failed: 'خطای انتشار در اینستاگرام',
+  unsupported_document: 'کانال واتساپ فایل PDF یا سند را پشتیبانی نمی‌کند',
+  media_too_large: 'حجم فایل برای واتساپ بیش از ۱۶ مگابایت است',
+  not_connected: 'اکانت واتساپ به Whapi وصل نیست',
+  wa_account_gone: 'اکانت شخصی واتساپ حذف شده',
+  wa_flag_off: 'انتشار در کانال واتساپ فعال نیست',
+  wa_send_failed: 'واتساپ ارسال را تأیید نکرد',
+  wa_empty: 'متن یا تصویر لازم است',
+  media_missing: 'فایل رسانه پیدا نشد',
+  plan_limit: 'محدودیت پلن Whapi',
+  channel_not_found: 'کانال واتساپ پیدا نشد',
+  whapi_unavailable: 'سرور Whapi پاسخ نداد',
+  token_unreadable: 'توکن اکانت واتساپ خوانده نشد',
 };
 export const PlatformDot = ({ p, size = 28 }: { p: string; size?: number }) => (
   <span className={'sb-dot sb-' + p} style={{ width: size, height: size }} aria-hidden="true">
-    {p === 'instagram' ? <Camera size={Math.max(11, Math.round(size * 0.56))} strokeWidth={2.2} /> : (PLATFORM_LETTER[p] ?? '؟')}
+    {p === 'instagram' ? <Camera size={Math.max(11, Math.round(size * 0.56))} strokeWidth={2.2} /> : p === 'whatsapp' ? <MessageCircle size={Math.max(11, Math.round(size * 0.56))} strokeWidth={2.2} /> : (PLATFORM_LETTER[p] ?? '؟')}
   </span>
 );

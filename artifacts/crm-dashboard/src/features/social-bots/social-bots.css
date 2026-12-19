@@ -333,3 +333,24 @@ html[data-theme="dark"] .sb-ins-empty-ic{background:#1e2d54;color:#a5bef7}
   .sb-ins-chips::-webkit-scrollbar{display:none}
   .sb-ins-chip{flex:0 0 auto;white-space:nowrap;padding:8px 10px;font-size:12px}
 }
+
+/* WhatsApp Channels via Whapi.Cloud (flag.social_channels_whatsapp_whapi_v1) */
+.sb-wa-badge{background:#e8f7ee;color:#1b7a3a;border-color:#b7e3c6}
+.sb-wa-banner{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:12px;background:#f0faf4;border:1px solid #b7e3c6;color:#14532d}
+.sb-wa-banner strong{display:block;font-size:14px;margin-bottom:2px}
+.sb-wa-banner p{margin:0;font-size:12.5px;color:#3f5f4a;line-height:1.7}
+.sb-wa-note{color:#1b7a3a}
+.sb-wa-card{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:3px;width:100%;min-height:44px;text-align:right;padding:10px 12px;border-radius:12px;border:1px solid #d8dee9;background:#fff;cursor:pointer;font:inherit;color:inherit;overflow-wrap:anywhere}
+.sb-wa-card.on{border-color:#25a244;box-shadow:0 0 0 2px rgba(37,162,68,.18);background:#f6fcf8}
+.sb-wa-card:disabled{opacity:.6;cursor:not-allowed}
+.sb-wa-card-row{display:flex;align-items:center;gap:8px;min-width:0}
+.sb-wa-card-t{font-weight:700;min-width:0;overflow-wrap:anywhere}
+.sb-wa-card .sh-sub bdi{overflow-wrap:anywhere}
+.sb-wa-pic{width:28px;height:28px;border-radius:50%;object-fit:cover;flex:none}
+.sb-wa-check{position:absolute;top:10px;left:10px;color:#1b7a3a}
+.sb-wa-connect-btn{border-color:#25a244!important;color:#1b7a3a!important}
+html[data-theme="dark"] .sb-wa-card{background:#111a2e;border-color:#2a3654}
+html[data-theme="dark"] .sb-wa-card.on{background:#13261b;border-color:#25a244}
+html[data-theme="dark"] .sb-wa-banner{background:#13261b;border-color:#2f6b45;color:#d8f3e1}
+html[data-theme="dark"] .sb-wa-banner p{color:#b5d6c2}
+@media (max-width:480px){.sbc-page-brand .sh-sech{flex-wrap:wrap;row-gap:8px}.sb-wa-connect-btn{flex:1 1 auto;justify-content:center}}

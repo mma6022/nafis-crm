@@ -38,6 +38,7 @@ import {
   type SbPreview,
   type SbVar,
 } from './api';
+import { WhatsAppChannelWizard } from './WhatsAppChannelWizard';
 import '@/features/social-hub/social-hub.css';
 import { Ltr, LtrLines } from './ltr';
 import './social-bots.css';
@@ -63,6 +64,7 @@ export default function SocialChannelsPage() {
   const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(window.location.search).get('tab') as Tab) || 'posts');
   const scheduleOn = !!me.data?.schedule;
   const insightsOn = !!me.data?.insights;
+  const whatsappOn = !!me.data?.whatsapp;
   const schedCountQ = useQuery<{ posts: SbPost[] }>({
     queryKey: ['sbc-scheduled'],
     queryFn: () => sbApi('/scheduled'),
@@ -136,13 +138,13 @@ export default function SocialChannelsPage() {
       </div>
       <div role="tabpanel" style={{ marginTop: 20 }}>
         {activeTab === 'posts' ? (
-          <PostsTab canPost={!!m.canPost} scheduleOn={scheduleOn} toast={toast} />
+          <PostsTab canPost={!!m.canPost} scheduleOn={scheduleOn} whatsappOn={whatsappOn} toast={toast} />
         ) : activeTab === 'scheduled' ? (
-          <ScheduledTab canPost={!!m.canPost} toast={toast} />
+          <ScheduledTab canPost={!!m.canPost} whatsappOn={whatsappOn} toast={toast} />
         ) : activeTab === 'insights' ? (
           <InstagramInsightsTab toast={toast} />
         ) : activeTab === 'channels' ? (
-          <ChannelsTab isSuper={!!m.isSuper} scheduleOn={scheduleOn} toast={toast} />
+          <ChannelsTab isSuper={!!m.isSuper} scheduleOn={scheduleOn} whatsappOn={whatsappOn} toast={toast} />
         ) : activeTab === 'vars' ? (
           <VarsTab toast={toast} />
         ) : (
@@ -154,7 +156,7 @@ export default function SocialChannelsPage() {
   );
 }
 
-function PostsTab({ canPost, scheduleOn, toast }: { canPost: boolean; scheduleOn: boolean; toast: (t: string) => void }) {
+function PostsTab({ canPost, scheduleOn, whatsappOn = false, toast }: { canPost: boolean; scheduleOn: boolean; whatsappOn?: boolean; toast: (t: string) => void }) {
   const qc = useQueryClient();
   const q = useQuery<{ posts: SbPost[] }>({ queryKey: ['sbc-posts'], queryFn: () => sbApi('/posts'), retry: false, enabled: canPost, refetchInterval: 5000 });
   const [wiz, setWiz] = useState(false);
@@ -256,6 +258,7 @@ function PostsTab({ canPost, scheduleOn, toast }: { canPost: boolean; scheduleOn
       )}
       {wiz ? (
         <ComposeWizard
+          whatsappOn={whatsappOn}
           scheduleOn={scheduleOn}
           onClose={() => setWiz(false)}
           onDone={(n, scheduled) => {
@@ -270,7 +273,7 @@ function PostsTab({ canPost, scheduleOn, toast }: { canPost: boolean; scheduleOn
   );
 }
 
-function ScheduledTab({ canPost, toast }: { canPost: boolean; toast: (t: string) => void }) {
+function ScheduledTab({ canPost, whatsappOn = false, toast }: { canPost: boolean; whatsappOn?: boolean; toast: (t: string) => void }) {
   const qc = useQueryClient();
   const q = useQuery<{ posts: SbPost[] }>({
     queryKey: ['sbc-scheduled'],
@@ -446,6 +449,7 @@ function ScheduledTab({ canPost, toast }: { canPost: boolean; toast: (t: string)
       )}
       {wiz ? (
         <ComposeWizard
+          whatsappOn={whatsappOn}
           scheduleOn
           initial={{ scheduleMode: 'scheduled' }}
           onClose={() => setWiz(false)}
@@ -621,11 +625,13 @@ export function ComposeWizard({
   onClose,
   onDone,
   scheduleOn = false,
+  whatsappOn = false,
   initial,
 }: {
   onClose: () => void;
   onDone: (n: number, scheduled?: boolean) => void;
   scheduleOn?: boolean;
+  whatsappOn?: boolean;
   initial?: {
     step?: number;
     text?: string;
@@ -664,7 +670,8 @@ export function ComposeWizard({
   const footers = vq.data?.footers ?? [];
   const selectedChannels = useMemo(() => channels.filter((c) => ids.includes(c.id)), [channels, ids]);
   const hasInstagram = selectedChannels.some((c) => c.platform === 'instagram');
-  const hasTextChannel = selectedChannels.some((c) => c.platform !== 'instagram');
+  const hasWhatsApp = whatsappOn && selectedChannels.some((c) => c.platform === 'whatsapp');
+  const hasTextChannel = selectedChannels.some((c) => c.platform !== 'instagram' && !(whatsappOn && c.platform === 'whatsapp'));
   const igChannel = selectedChannels.find((c) => c.platform === 'instagram');
   const groups = useMemo(() => {
     const g = new Map<string, SbChannel[]>();
@@ -683,6 +690,8 @@ export function ComposeWizard({
       if (hasInstagram) {
         base.igFormat = igFormat;
         base.mediaTokens = media.map((m) => m.token);
+      } else if (hasWhatsApp && media.length) {
+        base.mediaTokens = media.slice(0, 1).map((m) => m.token);
       }
       if (scheduleMode === 'scheduled') {
         base.scheduleJalali = scheduleJalali;
@@ -702,7 +711,7 @@ export function ComposeWizard({
         const item = await sbUploadMedia(f);
         added.push(item);
       }
-      setMedia((prev) => (igFormat === 'carousel' ? [...prev, ...added].slice(0, 10) : added.slice(0, 1)));
+      setMedia((prev) => (hasInstagram && igFormat === 'carousel' ? [...prev, ...added].slice(0, 10) : added.slice(0, 1)));
     } catch (e) {
       setErr(errText(e));
     } finally {
@@ -713,11 +722,12 @@ export function ComposeWizard({
 
   // Legacy 5-step flow when flag.social_channels_schedule_v1 is OFF (100% backward compatible)
   if (!scheduleOn) {
+    const legacyWaMedia = whatsappOn && hasWhatsApp && media.length ? { mediaTokens: media.slice(0, 1).map((m) => m.token) } : {};
     const loadPreview = async () => {
       setBusy(true);
       setErr('');
       try {
-        setPv(await sbApi<SbPreview>('/posts/preview', 'POST', { text, footerId: footer, channelIds: ids }));
+        setPv(await sbApi<SbPreview>('/posts/preview', 'POST', { text, footerId: footer, channelIds: ids, ...legacyWaMedia }));
         setStep(3);
       } catch (e) {
         setErr(errText(e));
@@ -729,7 +739,7 @@ export function ComposeWizard({
       setBusy(true);
       setErr('');
       try {
-        await sbApi('/posts', 'POST', { text, footerId: footer, channelIds: ids, confirm: true });
+        await sbApi('/posts', 'POST', { text, footerId: footer, channelIds: ids, ...legacyWaMedia, confirm: true });
         onDone(ids.length, false);
       } catch (e) {
         setErr(errText(e));
@@ -747,7 +757,7 @@ export function ComposeWizard({
       </>
     );
     const foot =
-      step === 0 ? <>{back}<button type="button" className="sh-btn pri" disabled={!text.trim()} onClick={() => setStep(1)} data-testid="sbc-next">ادامه ←</button></>
+      step === 0 ? <>{back}<button type="button" className="sh-btn pri" disabled={!text.trim() && !(whatsappOn && media.length > 0)} onClick={() => setStep(1)} data-testid="sbc-next">ادامه ←</button></>
       : step === 1 ? <>{back}<button type="button" className="sh-btn pri" disabled={!ids.length} onClick={() => setStep(2)} data-testid="sbc-next">ادامه ({fa(ids.length)} کانال) ←</button></>
       : step === 2 ? <>{back}<button type="button" className="sh-btn pri" disabled={busy} onClick={() => void loadPreview()} data-testid="sbc-next">پیش‌نمایش ←</button></>
       : step === 3 ? <>{back}<button type="button" className="sh-btn pri" disabled={!pv?.ok} onClick={() => setStep(4)} data-testid="sbc-next">ادامه ←</button></>
@@ -778,7 +788,7 @@ export function ComposeWizard({
                       <CheckBox
                         key={c.id}
                         on={on}
-                        label={c.title + ' (' + c.chatRef + ')' + (!c.ready ? ' — ربات وصل نیست' : c.status === 'err' ? ' — ربات مدیر کانال نیست' : '')}
+                        label={c.title + ' (' + c.chatRef + ')' + (c.platform === 'whatsapp' ? ' — واتساپ' : '') + (!c.ready ? (c.platform === 'whatsapp' ? ' — اکانت واتساپ وصل نیست' : ' — ربات وصل نیست') : c.status === 'err' ? ' — ربات مدیر کانال نیست' : '')}
                         onChange={(v) => setIds(v ? [...ids, c.id] : ids.filter((x) => x !== c.id))}
                         testId={'sbc-ch-' + c.id}
                       />
@@ -787,6 +797,34 @@ export function ComposeWizard({
                 </div>
               ))
             )}
+            {whatsappOn && hasWhatsApp ? (
+              <div className="sh-stack" style={{ gap: 6 }} data-testid="sbc-wa-legacy-media">
+                <div className="sb-wa-banner">
+                  <PlatformDot p="whatsapp" size={32} />
+                  <div>
+                    <strong>کانال واتساپ انتخاب شده</strong>
+                    <p>می‌توانید یک تصویر/پوستر یا ویدیو هم اضافه کنید (اختیاری). کانال واتساپ فایل PDF یا سند را پشتیبانی نمی‌کند.</p>
+                  </div>
+                </div>
+                <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" style={{ display: 'none' }} onChange={(e) => void handleFiles(e.target.files)} data-testid="sbc-media-input" />
+                <button type="button" className="sb-upload-box" disabled={uploading} onClick={() => fileRef.current?.click()} data-testid="sbc-media-btn">
+                  <Upload size={20} aria-hidden="true" />
+                  <b>{uploading ? 'در حال بارگذاری…' : 'افزودن پوستر یا ویدیو (اختیاری)'}</b>
+                  <small>یک تصویر (JPG، PNG، WebP) یا ویدیو (MP4، MOV) — حداکثر ۱۶ مگابایت</small>
+                </button>
+                {media.length ? (
+                  <div className="sb-media-grid" data-testid="sbc-media-grid">
+                    {media.slice(0, 1).map((m) => (
+                      <div key={m.token} className="sb-media-thumb">
+                        {m.kind === 'video' ? <video src={'/api/social-bots/media/' + m.token} muted playsInline /> : <img src={'/api/social-bots/media/' + m.token} alt={m.filename} />}
+                        <span className="sb-media-kind">{m.kind === 'video' ? 'ویدیو' : 'تصویر'}</span>
+                        <button type="button" className="sb-media-rm" aria-label="حذف فایل" onClick={() => setMedia([])}><X size={14} aria-hidden="true" /></button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : step === 2 ? (
           <div className="sh-stack">
@@ -848,7 +886,7 @@ export function ComposeWizard({
     : igFormat === 'reel' ? (media.length === 1 && media[0].kind === 'video')
     : (media.length >= 2 && media.length <= 10)
   );
-  const contentReady = igMediaValid && (!hasTextChannel || text.trim().length > 0) && (!hasInstagram || [...text].length <= 2200);
+  const contentReady = igMediaValid && (!hasTextChannel || text.trim().length > 0) && (!(hasWhatsApp && !hasInstagram) || text.trim().length > 0 || media.length > 0) && (!hasInstagram || [...text].length <= 2200);
   const scheduleReady = scheduleMode === 'now' || Boolean(scheduleJalali && scheduleHour && scheduleMinute);
 
   const steps = ['کانال‌ها', 'محتوا و رسانه', 'زمان‌بندی', 'پیش‌نمایش و تأیید'];
@@ -892,7 +930,7 @@ export function ComposeWizard({
       </>
     );
 
-  const acceptAttr = igFormat === 'photo' ? 'image/jpeg,image/png,image/webp' : igFormat === 'reel' ? 'video/mp4,video/quicktime' : 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime';
+  const acceptAttr = !hasInstagram ? 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime' : igFormat === 'photo' ? 'image/jpeg,image/png,image/webp' : igFormat === 'reel' ? 'video/mp4,video/quicktime' : 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime';
 
   return (
     <Wizard title="انتشار تازه" steps={steps} cur={step} onClose={onClose} testId="sbc-wz" foot={foot}>
@@ -907,6 +945,7 @@ export function ComposeWizard({
                 <div className="sh-row" style={{ gap: 8 }}>
                   <span className="sh-lbl">{label}</span>
                   {list[0]?.platform === 'instagram' ? <span className="sb-ch-badge"><Camera size={12} aria-hidden="true" />کانال تصویری</span> : null}
+                  {list[0]?.platform === 'whatsapp' ? <span className="sb-ch-badge sb-wa-badge"><MessageCircle size={12} aria-hidden="true" />کانال واتساپ</span> : null}
                 </div>
                 {list.map((c) => {
                   const on = ids.includes(c.id);
@@ -926,8 +965,19 @@ export function ComposeWizard({
         </div>
       ) : step === 1 ? (
         <div className="sh-stack">
-          {hasInstagram ? (
+          {hasWhatsApp && !hasInstagram ? (
+            <div className="sb-wa-banner" data-testid="sbc-wa-banner">
+              <PlatformDot p="whatsapp" size={32} />
+              <div>
+                <strong>انتشار در کانال واتساپ</strong>
+                <p>متن به‌تنهایی یا همراه یک تصویر/پوستر یا ویدیو منتشر می‌شود. کانال واتساپ فایل PDF یا سند را پشتیبانی نمی‌کند.</p>
+              </div>
+            </div>
+          ) : null}
+          {hasInstagram || hasWhatsApp ? (
             <>
+              {hasInstagram ? (
+              <>
               <div className="sb-ig-banner" data-testid="sbc-ig-banner">
                 <PlatformDot p="instagram" size={32} />
                 <div>
@@ -959,15 +1009,17 @@ export function ComposeWizard({
                   ))}
                 </div>
               </div>
+              </>
+              ) : null}
               <div className="sh-stack" style={{ gap: 6 }}>
                 <span className="sh-lbl">
-                  بارگذاری رسانه ({IG_FORMAT_LABEL[igFormat]})
+                  {hasInstagram ? 'بارگذاری رسانه (' + IG_FORMAT_LABEL[igFormat] + ')' : 'پوستر یا ویدیو (اختیاری)'}
                 </span>
                 <input
                   ref={fileRef}
                   type="file"
                   accept={acceptAttr}
-                  multiple={igFormat === 'carousel'}
+                  multiple={hasInstagram && igFormat === 'carousel'}
                   style={{ display: 'none' }}
                   onChange={(e) => void handleFiles(e.target.files)}
                   data-testid="sbc-media-input"
@@ -982,7 +1034,9 @@ export function ComposeWizard({
                   <Upload size={20} aria-hidden="true" />
                   <b>{uploading ? 'در حال بارگذاری…' : 'انتخاب فایل تصویر یا ویدیو'}</b>
                   <small>
-                    {igFormat === 'photo'
+                    {!hasInstagram
+                      ? 'یک تصویر/پوستر (JPG، PNG، WebP) یا ویدیو (MP4، MOV) — برای واتساپ حداکثر ۱۶ مگابایت'
+                      : igFormat === 'photo'
                       ? 'یک تصویر با فرمت JPG، PNG یا WebP (حداکثر ۲۵ مگابایت)'
                       : igFormat === 'reel'
                         ? 'یک ویدیو با فرمت MP4 یا MOV (حداکثر ۲۵ مگابایت)'
@@ -1011,7 +1065,7 @@ export function ComposeWizard({
                     ))}
                   </div>
                 ) : null}
-                {!igMediaValid ? (
+                {!igMediaValid && hasInstagram ? (
                   <p className="sh-err" role="alert" style={{ margin: 0 }}>
                     {igFormat === 'photo'
                       ? 'برای پست تصویری یک عکس بارگذاری کنید.'
@@ -1057,6 +1111,9 @@ export function ComposeWizard({
             </label>
           ) : null}
 
+          {hasWhatsApp && hasInstagram ? (
+            <p className="sh-sub sb-wa-note" data-testid="sbc-wa-note" style={{ margin: 0 }}>کانال واتساپ فقط متن، تصویر/پوستر و ویدیو را پشتیبانی می‌کند و فایل PDF یا سند را نمی‌پذیرد.</p>
+          ) : null}
           {hasInstagram ? (
             <div className="sb-ig-preview" data-testid="sbc-ig-preview">
               <div className="sb-ig-prev-h">
@@ -1208,12 +1265,13 @@ export function ComposeWizard({
   );
 }
 
-function ChannelsTab({ isSuper, scheduleOn, toast }: { isSuper: boolean; scheduleOn: boolean; toast: (t: string) => void }) {
+function ChannelsTab({ isSuper, scheduleOn, whatsappOn = false, toast }: { isSuper: boolean; scheduleOn: boolean; whatsappOn?: boolean; toast: (t: string) => void }) {
   const qc = useQueryClient();
   const [deleting, setDeleting] = useState<SbChannel | null>(null);
   const q = useQuery<{ channels: SbChannel[] }>({ queryKey: ['sbc-channels'], queryFn: () => sbApi('/channels'), retry: false });
   const [add, setAdd] = useState(false);
   const [editing, setEditing] = useState<SbChannel | null>(null);
+  const [waAdd, setWaAdd] = useState(false);
   const [checking, setChecking] = useState<number | null>(null);
   const check = async (id: number) => {
     setChecking(id);
@@ -1246,6 +1304,12 @@ function ChannelsTab({ isSuper, scheduleOn, toast }: { isSuper: boolean; schedul
             : 'کانال‌هایی که ربات‌های ما در آن‌ها مدیر هستند و حق ارسال دارند'}
         </div>
         <span className="sh-sp" />
+        {isSuper && whatsappOn ? (
+          <button type="button" className="sh-btn sec sm sb-wa-connect-btn" onClick={() => setWaAdd(true)} data-testid="sbc-wa-add">
+            <MessageCircle aria-hidden="true" />
+            اتصال کانال واتساپ
+          </button>
+        ) : null}
         {isSuper ? (
           <button type="button" className="sh-btn pri sm" onClick={() => setAdd(true)} data-testid="sbc-ch-add">
             <Plus aria-hidden="true" />
@@ -1264,15 +1328,17 @@ function ChannelsTab({ isSuper, scheduleOn, toast }: { isSuper: boolean; schedul
                 <div className="sh-row" style={{ gap: 8, flexWrap: 'wrap' }}>
                   <b>{c.title}</b>
                   {c.platform === 'instagram' ? <span className="sb-ch-badge"><Camera size={12} aria-hidden="true" />کانال تصویری</span> : null}
+                  {c.platform === 'whatsapp' ? <span className="sb-ch-badge sb-wa-badge"><MessageCircle size={12} aria-hidden="true" />کانال واتساپ</span> : null}
                 </div>
                 <div className="sh-sub">
                   {c.platformLabel} · <bdi dir="ltr">{c.chatRef}</bdi>
                   {c.platform === 'instagram' && c.igUserId ? <> · شناسه: <bdi dir="ltr">{fa(c.igUserId)}</bdi></> : null}
                   {c.platform === 'instagram' ? (c.hasToken ? ' · کلید ثبت شده' : ' · کلید ثبت نشده') : null}
+                  {c.platform === 'whatsapp' && c.subscribers != null ? <> · {fa(c.subscribers)} دنبال‌کننده</> : null}
                 </div>
               </div>
               <span className={'sh-chip ' + (!c.ready ? 'amber' : c.status === 'ok' ? 'ok' : c.status === 'err' ? 'bad' : '')}>
-                {!c.ready ? (c.platform === 'instagram' ? 'کلید متصل نیست' : 'ربات وصل نیست') : c.status === 'ok' ? 'آماده' : c.status === 'err' ? (TARGET_ERR[c.lastError ?? ''] ?? 'خطا') : 'بررسی نشده'}
+                {!c.ready ? (c.platform === 'instagram' ? 'کلید متصل نیست' : c.platform === 'whatsapp' ? 'اکانت واتساپ وصل نیست' : 'ربات وصل نیست') : c.status === 'ok' ? 'آماده' : c.status === 'err' ? (TARGET_ERR[c.lastError ?? ''] ?? 'خطا') : 'بررسی نشده'}
               </span>
               {isSuper ? (
                 <>
@@ -1303,6 +1369,16 @@ function ChannelsTab({ isSuper, scheduleOn, toast }: { isSuper: boolean; schedul
             setAdd(false);
             void qc.invalidateQueries({ queryKey: ['sbc-channels'] });
             toast('کانال اضافه شد.');
+          }}
+        />
+      ) : null}
+      {waAdd ? (
+        <WhatsAppChannelWizard
+          onClose={() => setWaAdd(false)}
+          onDone={() => {
+            setWaAdd(false);
+            void qc.invalidateQueries({ queryKey: ['sbc-channels'] });
+            toast('کانال واتساپ اضافه شد.');
           }}
         />
       ) : null}
