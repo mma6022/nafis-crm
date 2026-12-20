@@ -371,3 +371,17 @@ body:has([data-testid="sb-wa-bot-wz"]) .sh-toast{top:calc(76px + env(safe-area-i
   body:has([data-testid="sbc-page"]) .sh-toast,
   body:has([data-testid="sb-wa-bot-wz"]) .sh-toast{top:calc(68px + env(safe-area-inset-top, 0px));width:auto;max-width:calc(100vw - 32px)}
 }
+
+/* t1344: dark mode — «انتشار در کانال‌ها» post composer (TokenArea .sb-tok) drew its mirrored text and caret with
+   var(--sh-ink) = rgb(31,41,55) (no dark override) → invisible on the dark textarea. The composer and the footer wizard are
+   portalled to <body> (Wizard → createPortal), so these rules are NOT scoped to [data-testid="sbc-page"]. */
+html[data-theme="dark"] .sb-tok{background:#1c2232;border-radius:12px}
+html[data-theme="dark"] .sb-tok .sb-tok-t.sh-ta,
+html[data-theme="dark"] .sb-tok .sb-tok-m.sh-ta{background:transparent}
+html[data-theme="dark"] .sb-tok .sb-tok-m.sh-ta{color:var(--nfd-nf-ink-fg,#eef2ff);border-color:transparent}
+html[data-theme="dark"] .sb-tok textarea.sb-tok-t.sh-ta{color:transparent;-webkit-text-fill-color:transparent;caret-color:var(--nfd-nf-ink-fg,#eef2ff)}
+html[data-theme="dark"] .sb-tok textarea.sb-tok-t.sh-ta::placeholder{color:#909fb5;-webkit-text-fill-color:#909fb5}
+html[data-theme="dark"] textarea.sh-ta[data-testid="sbc-footer-body"]{background:#1c2232;color:var(--nfd-nf-ink-fg,#eef2ff)}
+html[data-theme="dark"] textarea.sh-ta[data-testid="sbc-footer-body"]::placeholder{color:#909fb5}
+html[data-theme="dark"] .sb-tok .sb-tokc{background:#1f2a4d;color:#d6def5;box-shadow:0 0 0 1px #3d4c7d inset}
+html[data-theme="dark"] .sb-tok .sb-tokc.bad{background:#3a1d22;color:#f0a0a0;box-shadow:0 0 0 1px #6b2a31 inset}
