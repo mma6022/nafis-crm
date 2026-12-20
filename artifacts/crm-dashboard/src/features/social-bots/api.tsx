@@ -102,6 +102,19 @@ export type SbPreview = {
 export type SbGrantRow = { id: number; name: string; role: string; canPost: boolean; canVars: boolean; alwaysPost?: boolean; alwaysVars?: boolean };
 
 export const sbApi = <T,>(path: string, method = 'GET', body?: unknown) => bbFetch<T>('/social-bots' + path, { method, ...(body !== undefined ? { body } : {}) });
+export type WaBotConfig = {
+  enabled: boolean;
+  connected: boolean;
+  status: 'on' | 'off' | 'err';
+  phoneNumberId: string | null;
+  wabaId: string | null;
+  displayName: string | null;
+  hasAccessToken: boolean;
+  hasAppSecret: boolean;
+  hasVerifyToken: boolean;
+  webhookPath: string;
+};
+export const waBotApi = <T,>(path: string, method = 'GET', body?: unknown) => bbFetch<T>('/whatsapp-bot' + path, { method, ...(body !== undefined ? { body } : {}) });
 
 export async function sbUploadMedia(file: File): Promise<SbMediaItem> {
   const fd = new FormData();
