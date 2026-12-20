@@ -985,7 +985,7 @@ function PlatformChipRow({ platform, setPlatform, platforms, counts, all }: { pl
     if (cr.left < er.left) el.scrollLeft += cr.left - er.left - 4; else if (cr.right > er.right) el.scrollLeft += cr.right - er.right + 4;
   }, [platform, counts]);
   const chip = (key: string, label: string, n: number | undefined) => <button key={key || 'all'} className="fb" type="button" role="radio" aria-checked={platform === key} onClick={() => setPlatform(key)} data-testid={key ? 'bb-pf-' + key : 'bb-pf-all'}>
-    {key ? <PlatformDot p={key} size={16} /> : null}{label}{n ? <span className="n">{fa(n)}</span> : null}</button>;
+    {key ? <PlatformDot p={key} size={20} /> : null}{label.replace(/^ربات\s+/, '')}{n ? <span className="n">{fa(n)}</span> : null}</button>;
   return <div className="flt sb-pfl" role="radiogroup" aria-label="پیام‌رسان" data-testid="bb-platforms" ref={ref}>
     {chip('', 'همه', all)}
     {platforms.map((p) => chip(p.key, p.label, counts?.[p.key]))}

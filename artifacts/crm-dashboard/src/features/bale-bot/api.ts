@@ -43,7 +43,7 @@ export type BbChat = {
   /** t1068: the same person's conversations in several bots, merged into one entry (newest first). Absent when only one bot. */
   bots?: Array<{ id: number; label: string; unread: number; lastAt: string | null }>;
   /** t1154 (flag.social_bots_v1): which messenger this conversation came from + its row label («ربات تلگرام»). */
-  platform?: 'bale' | 'telegram' | 'rubika'; source?: string;
+  platform?: 'bale' | 'telegram' | 'rubika' | 'whatsapp' | 'eitaa' | 'instagram'; source?: string;
 };
 
 export type BbMessage = {

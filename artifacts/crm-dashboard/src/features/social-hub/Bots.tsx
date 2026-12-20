@@ -7,12 +7,11 @@ import { AfterConnect, Radio, Switch, Wizard } from './ui';
 import { RedirectWizard } from './RedirectWizard';
 import { ContactSyncWizard } from './ContactSyncWizard';
 import { PlatformBots } from '@/features/social-bots/PlatformBots';
-import { useSbMe } from '@/features/social-bots/api';
+import { PlatformDot, useSbMe } from '@/features/social-bots/api';
 
 type Bot = { id: number; network: string; networkLabel: string; name: string; handle: string | null; unified: boolean; status: 'draft' | 'connected' | 'off' | 'pending_test'; managers: string[]; lastMessageAt: string | null };
 type Legacy = { id: number; name: string; liveStatus: string; customers: number; moved: number; percent: number; redirectAuto: boolean; migratedAt: string | null; offAt: string | null; state: 'redirecting' | 'readonly' | 'off' };
 type Data = { bots: Bot[]; legacy: Legacy[]; networks: { key: string; label: string }[]; redirectText: string; connectEnabled: boolean; redirectEnabled?: boolean; legacyFinish: boolean; connect?: ShConnectView; isSuperAdmin?: boolean; redirectDone?: boolean; redirectDoneAt?: string | null; redirectDisabledReason?: string | null; contactSync?: boolean; contactSyncViewer?: 'super' | 'team' | null };
-const NET_LETTER: Record<string, string> = { bale: 'ب', eitaa: 'ا', telegram: 'ت', whatsapp: 'و', instagram: 'ای', rubika: 'ر' };
 const STATUS: Record<Bot['status'], [string, string]> = { connected: ['متصل', 'ok'], draft: ['وصل نشده', ''], pending_test: ['منتظر آزمایش اتصال', 'amber'], off: ['خاموش', ''] };
 const BotAt = ({ name }: { name: string | null | undefined }) => {
   const u = String(name ?? '').replace(/^@/, '').trim();
@@ -37,7 +36,7 @@ export function BotsTab({ toast }: { toast: (t: string) => void }) {
       {sb ? null : <button type="button" className="sh-btn pri sm" onClick={() => setAdd(true)} disabled={!free.length} data-testid="sh-bot-add"><Plus aria-hidden="true" />افزودن ربات</button>}</div>
     <div className="sh-grid sh-g2">
       {d.bots.map((b) => { const [st, cls] = STATUS[b.status]; return <article className="sh-card sh-botc" key={b.id} data-testid={`sh-bot-${b.network}`}>
-        <div className="hd"><span className="sh-ava" aria-hidden="true">{NET_LETTER[b.network] ?? 'ر'}</span><div className="sh-sp"><h3 className="sh-h3">{b.name.includes(b.networkLabel) ? b.name : `${b.name}، ${b.networkLabel}`}</h3><div className="sh-sub" dir="auto" style={{ textAlign: 'right' }}>{b.handle ? <BotAt name={b.handle} /> : 'هنوز نشانی ندارد'}</div></div><span className={`sh-chip ${cls}`}>{st}</span></div>
+        <div className="hd"><PlatformDot p={b.network} size={40} /><div className="sh-sp"><h3 className="sh-h3">{b.name.includes(b.networkLabel) ? b.name : `${b.name}، ${b.networkLabel}`}</h3><div className="sh-sub" dir="auto" style={{ textAlign: 'right' }}>{b.handle ? <BotAt name={b.handle} /> : 'هنوز نشانی ندارد'}</div></div><span className={`sh-chip ${cls}`}>{st}</span></div>
         <dl><dt>مدیریت</dt><dd>{b.managers.length ? b.managers.join('، ') : 'مدیران'}</dd><dt>مشتریان</dt><dd>همهٔ کارشناس‌ها</dd><dt>آخرین پیام</dt><dd>{b.lastMessageAt ? faDate(b.lastMessageAt) : 'هنوز پیامی نیست'}</dd></dl>
         <div className="sh-row sh-wrap"><Link href={`/social-hub/bots/${b.id}/access`} className="sh-btn pri sh-sp" data-testid={`sh-bot-access-${b.id}`}>دسترسی‌ها</Link>
           {b.unified && b.network === 'bale' ? <>

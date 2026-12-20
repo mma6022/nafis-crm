@@ -1,6 +1,8 @@
 /* t1154 — platform colours are only a small dot / chip accent; everything else reuses social-hub.css (sh-*) */
 .sb-dot{display:inline-grid;place-items:center;border-radius:50%;color:#fff;font-weight:700;font-size:13px;flex:none}
-.sb-bale{background:#2e9e6a}.sb-telegram{background:#2a9fd8}.sb-rubika{background:#d6336c}.sb-eitaa{background:#e8890c}.sb-whatsapp{background:#25a244}
+.sb-dot.sb-bale{background:#16A085}.sb-dot.sb-telegram{background:#2AABEE}.sb-dot.sb-rubika{background:#7B3FE4}.sb-dot.sb-eitaa{background:#EF7F1A}.sb-dot.sb-whatsapp{background:#1FA855}.sb-dot.sb-instagram{background:linear-gradient(135deg,#FCAF45 0%,#E1306C 52%,#833AB4 100%)}
+.sb-dot svg{display:block}
+.sb-pfl .fb[aria-checked="true"] .sb-dot,html[data-theme="dark"] .sb-dot{box-shadow:0 0 0 1.5px rgba(255,255,255,.28)}
 .sb-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 4px;border-radius:999px;background:var(--sh-soft,#f1f4f9);font-size:12.5px;white-space:nowrap}
 .sb-chip .sb-dot{width:18px!important;height:18px!important;font-size:10.5px}
 .sb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
@@ -37,7 +39,7 @@
 /* 2: messengers in one row that fits; scrolls only if it truly cannot fit, active chip kept visible */
 .sb-pfl{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:4px}
 .sb-pfl::-webkit-scrollbar{display:none}
-.sb-pfl .fb{flex:0 0 auto;padding-inline:8px;gap:4px;font-size:12.5px;white-space:nowrap}
+.sb-pfl .fb{flex:0 0 auto;padding-inline:8px;gap:6px;font-size:12.5px;white-space:nowrap}
 /* 7: the shared Bale card alone in its 2-col grid spans the full width */
 .sh-grid.sh-g2 > .sh-botc:only-child{grid-column:1/-1}
 /* 9: bottom dock never covers the last rows */
@@ -88,7 +90,7 @@ html[data-theme="dark"] .sb-pflw{--sb-fade:#141b31}
 
 
 /* ---- Visual Instagram Publishing & Scheduled Queue (flag.social_channels_schedule_v1) ---- */
-.sb-dot.sb-instagram{background:linear-gradient(135deg,#152b6e 0%,#7b2cbf 52%,#bc9252 100%);color:#fff}
+.sb-dot.sb-instagram{background:linear-gradient(135deg,#FCAF45 0%,#E1306C 52%,#833AB4 100%);color:#fff}
 .sh-chip.navy{background:#e8eefc;color:#152b6e;border:1px solid #c5d4f7}
 .sh-chip.gold{background:#fbf5e9;color:#8a6423;border:1px solid #e7d1a4}
 .sh-chip.muted{background:#eef1f6;color:#5a647a;border:1px solid #d7dce6}

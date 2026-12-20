@@ -1,7 +1,7 @@
 /* t1154 «ربات شبکه‌های اجتماعی» + «انتشار در کانال‌ها» + زمان‌بندی و اینستاگرام — client.
    Flags: flag.social_bots_v1 / flag.social_channels_v1 / flag.social_channels_schedule_v1 (OFF → untouched). */
 import { useQuery } from '@tanstack/react-query';
-import { Camera, MessageCircle } from 'lucide-react';
+import { GLYPHS } from '../link-page/glyphs';
 import { bbFetch } from '@/features/bale-bot/api';
 
 export type SbPlatformKey = 'bale' | 'telegram' | 'rubika' | 'eitaa' | 'whatsapp' | 'instagram';
@@ -202,8 +202,12 @@ export const TARGET_ERR: Record<string, string> = {
   whapi_unavailable: 'سرور Whapi پاسخ نداد',
   token_unreadable: 'توکن اکانت واتساپ خوانده نشد',
 };
-export const PlatformDot = ({ p, size = 28 }: { p: string; size?: number }) => (
-  <span className={'sb-dot sb-' + p} style={{ width: size, height: size }} aria-hidden="true">
-    {p === 'instagram' ? <Camera size={Math.max(11, Math.round(size * 0.56))} strokeWidth={2.2} /> : p === 'whatsapp' ? <MessageCircle size={Math.max(11, Math.round(size * 0.56))} strokeWidth={2.2} /> : (PLATFORM_LETTER[p] ?? '؟')}
-  </span>
-);
+/* t1339 (Armita): real brand marks from link-page GLYPHS; Persian letter only for unknown keys */
+export const PLATFORM_GLYPH: Record<string, string> = { bale: 'bale', telegram: 'tg', rubika: 'rubika', whatsapp: 'wa', eitaa: 'eitaa', instagram: 'ig' };
+export const PlatformDot = ({ p, size = 28 }: { p: string; size?: number }) => {
+  const g = GLYPHS[PLATFORM_GLYPH[p] ?? ''];
+  const s = Math.round(size * 0.66);
+  return <span className={'sb-dot sb-' + p} style={{ width: size, height: size }} aria-hidden="true">
+    {g ? <svg viewBox="0 0 24 24" width={s} height={s} fill="none" stroke="#fff" strokeLinecap="round" strokeLinejoin="round" strokeWidth={size <= 20 ? 2.2 : 2} aria-hidden="true" style={{ color: '#fff' }} dangerouslySetInnerHTML={{ __html: g }} /> : (PLATFORM_LETTER[p] ?? '؟')}
+  </span>;
+};
