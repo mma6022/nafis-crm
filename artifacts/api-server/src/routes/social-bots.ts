@@ -24,7 +24,7 @@ const chOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn()
 const schedOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn() || !S.scSchedOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
 const waOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scWaOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
 const insightsOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn() || !S.scInsightsOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
-const mediaOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn() || !(S.scSchedOn() || S.scWaOn())) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
+const mediaOn = (_q: Request, res: Response, next: NextFunction) => { if (!S.scOn()) { fail(res, 404, "not_found"); return; } S.ensureSbSchema(); next(); };
 const mediaUploadMulter = multer({ storage: multer.memoryStorage(), limits: { fileSize: S.SB_MEDIA_MAX_BYTES } });
 const mediaUpload = (req: Request, res: Response, next: NextFunction) =>
   mediaUploadMulter.single("file")(req, res, (e: any) => {

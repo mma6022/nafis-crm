@@ -21,6 +21,7 @@
  * Tokens: entered only by the super admin in a masked field; sealed with bale-bot-crypto (AAD = row); never returned, logged or put in errors.
  * Nothing is ever sent automatically: inbound messages get no auto reply; a broadcast needs an explicit confirm.
  */
+import fs from "node:fs";
 import { ltrNumber } from "./ltr-number";
 import * as WA from "./whatsapp-channel-whapi";
 import { crmDb, execute, executeChanges, queryRow, queryRows, runImmediateTransaction } from "./crm-db";
@@ -127,9 +128,18 @@ async function post(url: string, body: Record<string, unknown>, timeoutMs = 20_0
     return { status: r.status, json: j };
   } catch { return { network: true }; } finally { clearTimeout(t); }
 }
+async function postForm(url: string, form: FormData, timeoutMs = 60_000): Promise<{ status: number; json: any } | { network: true }> {
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const r = await fetchImpl(url, { method: "POST", body: form, signal: ac.signal });
+    let j: any = null; try { j = await r.json(); } catch { j = null; }
+    return { status: r.status, json: j };
+  } catch { return { network: true }; } finally { clearTimeout(t); }
+}
 /** Telegram (and Bale-shaped) Bot API call. The token only ever appears in the URL of this one request. */
-export async function tgCall<T = any>(token: string, method: string, body: Record<string, unknown> = {}, timeoutMs?: number): Promise<CallResult<T>> {
-  const r = await post(TG_API + "/bot" + token + "/" + method, body, timeoutMs);
+export async function tgCall<T = any>(token: string, method: string, body: Record<string, unknown> | FormData = {}, timeoutMs?: number): Promise<CallResult<T>> {
+  const url = TG_API + "/bot" + token + "/" + method;
+  const r = typeof FormData !== "undefined" && body instanceof FormData ? await postForm(url, body, timeoutMs ?? 60_000) : await post(url, body as Record<string, unknown>, timeoutMs);
   if ("network" in r) return { ok: false, code: "network", retryAfter: null, network: true };
   if (r.json?.ok === true) return { ok: true, result: r.json.result };
   const code = r.status === 429 || r.json?.error_code === 429 ? "rate_limited" : r.status === 401 || r.json?.error_code === 401 ? "token_rejected"
@@ -146,8 +156,9 @@ export async function rbCall<T = any>(token: string, method: string, body: Recor
   return { ok: false, code, retryAfter: null };
 }
 /** Eitaayar (channel publisher): https://eitaayar.ir/api/<token>/<method>, answer {ok, result}. */
-export async function eyCall<T = any>(token: string, method: string, body: Record<string, unknown> = {}, timeoutMs?: number): Promise<CallResult<T>> {
-  const r = await post(EY_API + "/" + token + "/" + method, body, timeoutMs);
+export async function eyCall<T = any>(token: string, method: string, body: Record<string, unknown> | FormData = {}, timeoutMs?: number): Promise<CallResult<T>> {
+  const url = EY_API + "/" + token + "/" + method;
+  const r = typeof FormData !== "undefined" && body instanceof FormData ? await postForm(url, body, timeoutMs ?? 60_000) : await post(url, body as Record<string, unknown>, timeoutMs);
   if ("network" in r) return { ok: false, code: "network", retryAfter: null, network: true };
   if (r.json?.ok === true) return { ok: true, result: r.json.result };
   return { ok: false, code: r.status === 401 ? "token_rejected" : r.status === 429 ? "rate_limited" : "http_" + r.status, retryAfter: null };
@@ -658,6 +669,8 @@ export async function sbCheckChannel(u: SbUser, id: number) {
 
 /* ---------------- posts (broadcast & scheduled publishing) ---------------- */
 export const SB_TEXT_MAX = 4000;
+export const SB_MEDIA_CAPTION_MAX = 1024;
+export const TG_PHOTO_MAX_BYTES = 10 * 1024 * 1024; // 10 MB Telegram sendPhoto limit
 const MIN_SCHEDULE_LEAD_MS = 30_000; // at least 30 seconds in the future
 const MAX_SCHEDULE_AHEAD_MS = 365 * 24 * 60 * 60 * 1000;
 
@@ -690,18 +703,12 @@ function validateScheduleTime(body: any): { scheduled: boolean; scheduledAt: str
 }
 export function sbPreview(u: SbUser, body: any) {
   ensureSbSchema(); if (!sbCanPost(u)) throw new SbError(403, "forbidden", "اجازهٔ انتشار در کانال‌ها را ندارید.");
-  const hasNewScheduleFields =
-    (typeof body?.scheduledAt === "string" && body.scheduledAt.trim().length > 0) ||
-    (typeof body?.scheduleJalali === "string" && body.scheduleJalali.trim().length > 0) ||
-    (typeof body?.scheduleTime === "string" && body.scheduleTime.trim().length > 0) ||
-    (Array.isArray(body?.mediaTokens) && body.mediaTokens.length > 0) ||
-    (body?.igFormat != null && String(body.igFormat).trim() !== "");
   const scheduleFieldsOnly =
     (typeof body?.scheduledAt === "string" && body.scheduledAt.trim().length > 0) ||
     (typeof body?.scheduleJalali === "string" && body.scheduleJalali.trim().length > 0) ||
     (typeof body?.scheduleTime === "string" && body.scheduleTime.trim().length > 0) ||
     (body?.igFormat != null && String(body.igFormat).trim() !== "");
-  if (hasNewScheduleFields && !scSchedOn() && !(!scheduleFieldsOnly && scWaOn())) {
+  if (scheduleFieldsOnly && !scSchedOn()) {
     throw new SbError(404, "not_found", "قابلیت انتشار تصویری اینستاگرام و زمان‌بندی فعال نیست.");
   }
 
@@ -709,23 +716,46 @@ export function sbPreview(u: SbUser, body: any) {
   const chans = sbChannels().filter(c => ids.includes(c.id));
   const hasIg = chans.some(c => c.platform === "instagram");
   const hasWa = chans.some(c => c.platform === "whatsapp");
-  const hasTextChannel = chans.some(c => c.platform !== "instagram" && c.platform !== "whatsapp");
+  const hasTg = chans.some(c => c.platform === "telegram");
+  const hasTgOrBale = chans.some(c => c.platform === "telegram" || c.platform === "bale");
   const text = String(body?.text ?? "");
-  const waHasMedia = hasWa && Array.isArray(body?.mediaTokens) && body.mediaTokens.length > 0;
-  if (!text.trim() && !hasIg && !waHasMedia) throw new SbError(400, "empty", "متن پیام خالی است.");
+  const hasRawMedia = Array.isArray(body?.mediaTokens) && body.mediaTokens.length > 0;
+  if (!text.trim() && !hasIg && !hasRawMedia) throw new SbError(400, "empty", "متن پیام خالی است.");
   const r = text.trim() ? composeBody(text, Number(body?.footerId) || null) : { text: "", display: "", missing: [] as string[], unknown: [] as string[] };
   const problems: string[] = [];
   if (r.unknown.length) problems.push("متغیر ناشناخته: " + r.unknown.join("، "));
   if (r.missing.length) problems.push("این متغیرها مقدار ندارند: " + r.missing.join("، "));
-  if ((hasTextChannel || (hasWa && !waHasMedia)) && !text.trim()) problems.push("برای کانال‌های متنی نوشتن متن پیام الزامی است.");
-  if (hasWa && !scWaOn()) problems.push("انتشار در کانال واتساپ فعال نیست.");
-  if ([...r.text].length > SB_TEXT_MAX) problems.push("متن نهایی بیش از ۴۰۰۰ نویسه است.");
-  if (hasIg && [...r.text].length > SB_IG_CAPTION_MAX) problems.push("کپشن اینستاگرام نباید بیش از ۲۲۰۰ نویسه باشد.");
-  if (!chans.length) problems.push("دست‌کم یک کانال انتخاب کنید.");
-  for (const c of chans) if (!c.ready) problems.push((c.platform === "instagram" || c.platform === "whatsapp" ? "حساب " : "ربات ") + c.platformLabel + " وصل نیست؛ «" + c.title + "» فرستاده نمی‌شود.");
 
   const { items: media, missing: missingMedia } = sbResolveMediaTokens(body?.mediaTokens);
   if (missingMedia.length) problems.push("برخی فایل‌های رسانه پیدا نشدند؛ دوباره بارگذاری کنید.");
+  if (!text.trim() && !media.length && !hasIg) problems.push("نوشتن متن پیام یا افزودن عکس/ویدیو الزامی است.");
+  if (hasWa && !scWaOn()) problems.push("انتشار در کانال واتساپ فعال نیست.");
+
+  const charCount = [...r.text].length;
+  if (media.length > 0 && hasTgOrBale && charCount > SB_MEDIA_CAPTION_MAX) {
+    problems.push("کپشن همراه با عکس یا ویدیو در تلگرام و بله نباید بیش از ۱۰۲۴ نویسه باشد.");
+  } else if (charCount > SB_TEXT_MAX) {
+    problems.push("متن نهایی بیش از ۴۰۰۰ نویسه است.");
+  }
+  if (hasIg && charCount > SB_IG_CAPTION_MAX) problems.push("کپشن اینستاگرام نباید بیش از ۲۲۰۰ نویسه باشد.");
+
+  if (media.length > 0) {
+    if (hasTg && media.some(m => m.kind === "image" && m.size > TG_PHOTO_MAX_BYTES)) {
+      problems.push("حجم عکس برای تلگرام نباید بیش از ۱۰ مگابایت باشد.");
+    }
+    if (hasTg && media.some(m => m.kind === "video" && m.size > SB_MEDIA_MAX_BYTES)) {
+      problems.push("حجم ویدیو برای تلگرام نباید بیش از ۲۵ مگابایت باشد.");
+    }
+    if (hasWa && media.some(m => m.size > WA.WHAPI_MEDIA_MAX_BYTES)) {
+      problems.push("حجم فایل برای کانال واتساپ نباید بیش از ۱۶ مگابایت باشد.");
+    }
+    if (chans.some(c => c.platform === "bale" || c.platform === "rubika" || c.platform === "eitaa") && media.some(m => m.size > SB_MEDIA_MAX_BYTES)) {
+      problems.push("حجم فایل رسانه نباید بیش از ۲۵ مگابایت باشد.");
+    }
+  }
+
+  if (!chans.length) problems.push("دست‌کم یک کانال انتخاب کنید.");
+  for (const c of chans) if (!c.ready) problems.push((c.platform === "instagram" || c.platform === "whatsapp" ? "حساب " : "ربات ") + c.platformLabel + " وصل نیست؛ «" + c.title + "» فرستاده نمی‌شود.");
   let igFormat: IgPostFormat | null = null;
   if (hasIg) {
     igFormat = normalizeIgFormat(body?.igFormat, media);
@@ -959,9 +989,74 @@ async function sendTarget(t: any): Promise<void> {
   }
 
   const token = publisherToken(c.platform); if (!token) return void fail("bot_off");
-  const body = { chat_id: c.chat_ref, text: p.body };
-  const r: any = c.platform === "telegram" ? await tgCall(token, "sendMessage", body) : c.platform === "bale" ? await baleCall(token, "sendMessage", body)
-    : c.platform === "rubika" ? await rbCall(token, "sendMessage", body) : c.platform === "eitaa" ? await eyCall(token, "sendMessage", { chat_id: String(c.chat_ref).replace(/^@/, ""), text: p.body }) : { ok: false, code: "unsupported" };
+  const media = sbParseMediaJson(p.media_json);
+  const caption = String(p.body ?? "").trim();
+
+  const sendOne = async (): Promise<any> => {
+    if (!media.length) {
+      const body = { chat_id: c.chat_ref, text: p.body };
+      return c.platform === "telegram" ? await tgCall(token, "sendMessage", body)
+        : c.platform === "bale" ? await baleCall(token, "sendMessage", body)
+        : c.platform === "rubika" ? await rbCall(token, "sendMessage", body)
+        : c.platform === "eitaa" ? await eyCall(token, "sendMessage", { chat_id: String(c.chat_ref).replace(/^@/, ""), text: p.body })
+        : { ok: false, code: "unsupported" };
+    }
+
+    let lastRes: any = { ok: false, code: "unsupported" };
+    for (let i = 0; i < media.length; i++) {
+      const item = media[i];
+      const f = sbGetMediaFile(item.token);
+      if (!f) return { ok: false, code: "media_missing" };
+      let buf: Buffer;
+      try { buf = fs.readFileSync(f.filePath); } catch { return { ok: false, code: "media_missing" }; }
+      const mimeType = f.mimeType || item.mimeType || "application/octet-stream";
+      const filename = f.filename || item.filename || (item.kind === "video" ? "media.mp4" : "media.jpg");
+      const blob = new Blob([new Uint8Array(buf)], { type: mimeType });
+      const itemCaption = i === 0 ? caption : "";
+
+      if (c.platform === "telegram" || c.platform === "bale") {
+        if (c.platform === "telegram" && item.kind === "image" && buf.length > TG_PHOTO_MAX_BYTES) {
+          return { ok: false, code: "media_too_large" };
+        }
+        const method = item.kind === "video" ? "sendVideo" : "sendPhoto";
+        const field = item.kind === "video" ? "video" : "photo";
+        const fd = new FormData();
+        fd.set("chat_id", String(c.chat_ref));
+        fd.set(field, blob, filename);
+        if (itemCaption) fd.set("caption", itemCaption);
+        lastRes = c.platform === "telegram" ? await tgCall(token, method, fd, 60_000) : await baleCall(token, method, fd, 60_000);
+      } else if (c.platform === "rubika") {
+        const req = await rbCall<{ upload_url?: string }>(token, "requestSendFile", { type: item.kind === "video" ? "Video" : "Image" });
+        if (!req.ok) return req;
+        const uploadUrl = String(req.result?.upload_url ?? "").trim();
+        if (!uploadUrl) return { ok: false, code: "rb_no_upload_url" };
+        const fd = new FormData();
+        fd.set("file", blob, filename);
+        const up = await postForm(uploadUrl, fd, 60_000);
+        if ("network" in up) return { ok: false, code: "network", retryAfter: null, network: true };
+        const fileId = String(up.json?.data?.file_id ?? up.json?.file_id ?? "").trim();
+        if ((up.json?.status && up.json.status !== "OK") || !fileId) {
+          return { ok: false, code: up.status === 429 ? "rate_limited" : "rb_upload_failed", retryAfter: null };
+        }
+        const sendBody: Record<string, unknown> = { chat_id: c.chat_ref, file_id: fileId };
+        if (itemCaption) sendBody.text = itemCaption;
+        lastRes = await rbCall(token, "sendFile", sendBody);
+      } else if (c.platform === "eitaa") {
+        const fd = new FormData();
+        fd.set("chat_id", String(c.chat_ref).replace(/^@/, ""));
+        fd.set("file", blob, filename);
+        if (itemCaption) fd.set("caption", itemCaption);
+        lastRes = await eyCall(token, "sendFile", fd, 60_000);
+      } else {
+        return { ok: false, code: "unsupported" };
+      }
+
+      if (!lastRes.ok) return lastRes;
+    }
+    return lastRes;
+  };
+
+  const r = await sendOne();
   if (r.ok) { executeChanges("UPDATE sb_post_targets SET status='sent', remote_id=?, sent_at=?, error_code=NULL, retry_at=NULL WHERE id=?", [String(r.result?.message_id ?? "") || null, now(), t.id]); return; }
   const code = String(r.code ?? (r.network ? "network" : "error"));
   if ((code === "rate_limited" || r.network || r.retryAfter) && Number(t.tries) < 3) { executeChanges("UPDATE sb_post_targets SET error_code=?, retry_at=? WHERE id=?", [code, new Date(nowDate().getTime() + 1000 * Math.max(5, Number(r.retryAfter) || 30)).toISOString(), t.id]); return; }

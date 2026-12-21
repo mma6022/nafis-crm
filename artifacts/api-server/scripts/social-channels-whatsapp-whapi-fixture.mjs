@@ -101,7 +101,7 @@ try {
   S.setSbFetch(async (url, init = {}) => {
     if (String(url).startsWith(mockBase)) { try { return await realFetch(url, init); } catch (e) { console.log("MOCK FETCH ERR", e?.message, e?.cause?.message, e?.cause?.code); throw e; } }
     if (String(url).startsWith("https://api.telegram.org/")) {
-      tgCalls.push({ url, body: init.body ? JSON.parse(init.body) : null });
+      tgCalls.push({ url, body: typeof init.body === "string" ? JSON.parse(init.body) : (init.body ?? null) });
       return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 7001 } }) };
     }
     throw new Error("unexpected outbound URL: " + url);

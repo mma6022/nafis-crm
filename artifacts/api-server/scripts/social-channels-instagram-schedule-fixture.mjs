@@ -71,12 +71,12 @@ try {
 
   S.setSbFetch(async (url, init = {}) => {
     const method = init.method || "GET";
-    const body = init.body ? JSON.parse(init.body) : null;
+    const body = typeof init.body === "string" ? JSON.parse(init.body) : (init.body ?? null);
     apiCalls.push({ url, method, body });
 
     // Telegram sendMessage
     if (url.startsWith("https://api.telegram.org/")) {
-      if (url.endsWith("/sendMessage")) {
+      if (url.endsWith("/sendMessage") || url.endsWith("/sendPhoto") || url.endsWith("/sendVideo")) {
         return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 9001 } }) };
       }
       if (url.endsWith("/getChat")) {
@@ -216,7 +216,7 @@ try {
     const r1 = await http("GET", "/api/social-bots/scheduled");
     assert.equal(r1.status, 404);
     const r2 = await http("POST", "/api/social-bots/media", buildMultipart("a.png", "image/png", Buffer.from([137, 80, 78, 71])), true);
-    assert.equal(r2.status, 404);
+    assert.equal(r2.status, 201); // media upload is now available for all channels when social_channels_v1 is ON
     const r3 = await http("GET", "/api/public/social-media/" + "a".repeat(36));
     assert.equal(r3.status, 404);
     const r4 = await http("POST", "/api/social-bots/posts/preview", { text: "تست", channelIds: [tgChanId], scheduleJalali: "1405/09/29", scheduleTime: "14:30" });

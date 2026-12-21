@@ -3,7 +3,7 @@
    Jalali+Tehran publishing, previews, and confirms. Nothing is posted without the last-step confirm. */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, BarChart3, Bookmark, CalendarClock, Camera, Clock, Edit3, ExternalLink, Eye, Film, Heart, Images, Megaphone, MessageCircle, Plus, RefreshCw, Share2, Trash2, TrendingUp, Upload, Users, Wand2, X } from 'lucide-react';
+import { AlertTriangle, BarChart3, Bookmark, CalendarClock, Camera, Clock, Edit3, ExternalLink, Eye, Film, Heart, Images, Megaphone, MessageCircle, Play, Plus, RefreshCw, Share2, Trash2, TrendingUp, Upload, Users, Wand2, X } from 'lucide-react';
 import { CheckBox, Radio, Wizard, useShToast } from '@/features/social-hub/ui';
 import { PersianDatePicker } from '@/components/PersianDatePicker';
 import { dateToJalaliValue } from '@/lib/jalali';
@@ -56,6 +56,29 @@ const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'))
 function todayTehranJalali(): string {
   const tehran = new Date(Date.now() + (3 * 60 + 30) * 60_000);
   return dateToJalaliValue(new Date(Date.UTC(tehran.getUTCFullYear(), tehran.getUTCMonth(), tehran.getUTCDate(), 12, 0, 0)));
+}
+
+function faGrouped(n: number): string {
+  return fa(Math.max(0, Math.floor(n)).toLocaleString('en-US').replace(/,/g, '٬'));
+}
+
+function formatMediaSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '۰ کیلوبایت';
+  if (bytes >= 1024 * 1024) {
+    const mb = (bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '').replace('.', '٫');
+    return fa(mb) + ' مگابایت';
+  }
+  const kb = Math.max(1, Math.round(bytes / 1024));
+  return fa(String(kb)) + ' کیلوبایت';
+}
+
+function previewPostTypeBadge(media: SbMediaItem[] | undefined, text: string): string {
+  const hasCap = text.trim().length > 0;
+  if (!media || !media.length) return 'متن ساده';
+  if (media.length > 1) return hasCap ? 'آلبوم + کپشن' : 'فقط آلبوم';
+  const isVid = media[0].kind === 'video';
+  if (isVid) return hasCap ? 'ویدیو + کپشن' : 'فقط ویدیو';
+  return hasCap ? 'عکس + کپشن' : 'فقط عکس';
 }
 
 export default function SocialChannelsPage() {
@@ -671,7 +694,9 @@ export function ComposeWizard({
   const selectedChannels = useMemo(() => channels.filter((c) => ids.includes(c.id)), [channels, ids]);
   const hasInstagram = selectedChannels.some((c) => c.platform === 'instagram');
   const hasWhatsApp = whatsappOn && selectedChannels.some((c) => c.platform === 'whatsapp');
-  const hasTextChannel = selectedChannels.some((c) => c.platform !== 'instagram' && !(whatsappOn && c.platform === 'whatsapp'));
+  const hasTelegram = selectedChannels.some((c) => c.platform === 'telegram');
+  const hasTgOrBale = selectedChannels.some((c) => c.platform === 'telegram' || c.platform === 'bale');
+  const hasMedia = media.length > 0;
   const igChannel = selectedChannels.find((c) => c.platform === 'instagram');
   const groups = useMemo(() => {
     const g = new Map<string, SbChannel[]>();
@@ -679,19 +704,27 @@ export function ComposeWizard({
     return [...g.entries()];
   }, [channels]);
 
+  const charCount = [...text].length;
+  const charCap = hasMedia && hasTgOrBale ? 1024 : hasInstagram ? 2200 : 4000;
+  const overCap = charCount > charCap;
+  const nearCap = !overCap && charCount >= Math.ceil(charCap * 0.9);
+  const mediaSizeErr = hasMedia && hasTelegram && media.some((m) => m.kind === 'image' && m.size > 10 * 1024 * 1024)
+    ? 'حجم عکس برای تلگرام نباید بیش از ۱۰ مگابایت باشد.'
+    : hasMedia && hasWhatsApp && media.some((m) => m.size > 16 * 1024 * 1024)
+      ? 'حجم فایل برای کانال واتساپ نباید بیش از ۱۶ مگابایت باشد.'
+      : '';
+
   const buildPayload = (confirm?: boolean) => {
     const base: Record<string, unknown> = {
       text,
       footerId: footer,
       channelIds: ids,
+      ...(media.length ? { mediaTokens: (hasInstagram && igFormat === 'carousel' ? media : media.slice(0, 1)).map((m) => m.token) } : {}),
       ...(confirm ? { confirm: true } : {}),
     };
     if (scheduleOn) {
       if (hasInstagram) {
         base.igFormat = igFormat;
-        base.mediaTokens = media.map((m) => m.token);
-      } else if (hasWhatsApp && media.length) {
-        base.mediaTokens = media.slice(0, 1).map((m) => m.token);
       }
       if (scheduleMode === 'scheduled') {
         base.scheduleJalali = scheduleJalali;
@@ -720,14 +753,177 @@ export function ComposeWizard({
     }
   };
 
-  // Legacy 5-step flow when flag.social_channels_schedule_v1 is OFF (100% backward compatible)
+  const acceptAttr = !hasInstagram
+    ? 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime'
+    : igFormat === 'photo'
+      ? 'image/jpeg,image/png,image/webp'
+      : igFormat === 'reel'
+        ? 'video/mp4,video/quicktime'
+        : 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime';
+
+  const isMultiMedia = hasInstagram && igFormat === 'carousel';
+  const uploadSubtext = hasInstagram
+    ? igFormat === 'photo'
+      ? 'یک تصویر با فرمت JPG، PNG یا WebP — حداکثر ۲۵ مگابایت'
+      : igFormat === 'reel'
+        ? 'یک ویدیو با فرمت MP4 یا MOV — حداکثر ۲۵ مگابایت'
+        : '۲ تا ۱۰ تصویر یا ویدیو برای آلبوم — حداکثر ۲۵ مگابایت'
+    : hasWhatsApp
+      ? 'JPG، PNG، WebP یا MP4/MOV — حداکثر ۱۶ مگابایت (واتساپ)'
+      : hasTelegram
+        ? 'JPG، PNG، WebP یا MP4/MOV — حداکثر ۲۵ مگابایت (عکس تلگرام تا ۱۰ مگابایت)'
+        : 'JPG، PNG، WebP یا MP4/MOV — حداکثر ۲۵ مگابایت';
+
+  const renderUnifiedMediaPicker = () => (
+    <div className="sh-stack" style={{ gap: 6 }} data-testid="sbc-media-section">
+      <span className="sh-lbl">
+        {hasInstagram ? 'تصویر یا ویدیو (الزامی برای اینستاگرام)' : 'عکس یا ویدیو (اختیاری)'}
+      </span>
+      <input
+        ref={fileRef}
+        type="file"
+        accept={acceptAttr}
+        multiple={isMultiMedia}
+        style={{ display: 'none' }}
+        onChange={(e) => void handleFiles(e.target.files)}
+        data-testid="sbc-media-input"
+      />
+      {!media.length ? (
+        <button
+          type="button"
+          className={'sb-upload-box' + (!hasInstagram ? ' sb-upload-compact' : '')}
+          disabled={uploading}
+          onClick={() => fileRef.current?.click()}
+          data-testid="sbc-media-btn"
+        >
+          <span className="sb-upload-ic" aria-hidden="true"><Upload size={20} /></span>
+          <span className="sb-upload-copy">
+            <b>{uploading ? 'در حال بارگذاری…' : 'افزودن عکس یا ویدیو'}</b>
+            <small>{uploadSubtext}</small>
+          </span>
+        </button>
+      ) : !isMultiMedia ? (
+        <div className="sb-media-card" data-testid="sbc-media-card">
+          <div className="sb-media-card-thumb">
+            {media[0].kind === 'video' ? (
+              <>
+                <video src={'/api/social-bots/media/' + media[0].token} muted playsInline preload="metadata" />
+                <span className="sb-media-play" aria-hidden="true"><Play size={22} fill="currentColor" /></span>
+              </>
+            ) : (
+              <img src={'/api/social-bots/media/' + media[0].token} alt={media[0].filename} />
+            )}
+            <span className="sb-media-kind">{media[0].kind === 'video' ? 'ویدیو' : 'تصویر'}</span>
+          </div>
+          <div className="sb-media-card-info">
+            <bdi dir="auto" className="sb-media-name" title={media[0].filename}>{media[0].filename}</bdi>
+            <span className="sb-media-meta">
+              {media[0].kind === 'video' ? 'ویدیو' : 'تصویر'} · {formatMediaSize(media[0].size)}
+            </span>
+          </div>
+          <div className="sb-media-card-actions">
+            <button
+              type="button"
+              className="sb-media-act sb-media-replace"
+              disabled={uploading}
+              onClick={() => fileRef.current?.click()}
+              data-testid="sbc-media-replace"
+            >
+              {uploading ? 'بارگذاری…' : 'تعویض'}
+            </button>
+            <button
+              type="button"
+              className="sb-media-act sb-media-del"
+              disabled={uploading}
+              onClick={() => setMedia([])}
+              data-testid="sbc-media-del"
+            >
+              حذف
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="sb-media-grid" data-testid="sbc-media-grid">
+          {media.map((m, idx) => (
+            <div key={m.token} className="sb-media-thumb">
+              {m.kind === 'video' ? (
+                <video src={'/api/social-bots/media/' + m.token} muted playsInline />
+              ) : (
+                <img src={'/api/social-bots/media/' + m.token} alt={m.filename} />
+              )}
+              <span className="sb-media-kind">{m.kind === 'video' ? 'ویدیو' : 'تصویر'} {fa(idx + 1)}</span>
+              <button
+                type="button"
+                className="sb-media-rm"
+                aria-label="حذف فایل"
+                onClick={() => setMedia((prev) => prev.filter((x) => x.token !== m.token))}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+          {media.length < 10 ? (
+            <button
+              type="button"
+              className="sb-media-add-more"
+              disabled={uploading}
+              onClick={() => fileRef.current?.click()}
+              data-testid="sbc-media-btn"
+            >
+              <Plus size={18} aria-hidden="true" />
+              <span>افزودن</span>
+            </button>
+          ) : null}
+        </div>
+      )}
+      {mediaSizeErr ? <p className="sh-err" role="alert" style={{ margin: 0 }}>{mediaSizeErr}</p> : null}
+    </div>
+  );
+
+  const renderFinalPreviewCard = (preview: SbPreview) => {
+    const rendered = (preview.display ?? preview.text ?? '').trim();
+    const pvMedia = preview.media ?? [];
+    return (
+      <div className="sb-post-preview" data-testid="sbc-preview">
+        <div className="sb-pp-head">
+          <div className="sb-tg">
+            {preview.channels.map((c) => (
+              <span key={c.id} className="x">
+                <PlatformDot p={c.platform} size={16} />
+                {c.title}
+              </span>
+            ))}
+          </div>
+        </div>
+        {pvMedia.length ? (
+          <div className="sb-pp-media">
+            {pvMedia[0].kind === 'video' ? (
+              <video src={'/api/social-bots/media/' + pvMedia[0].token} controls preload="metadata" playsInline />
+            ) : (
+              <img src={'/api/social-bots/media/' + pvMedia[0].token} alt={pvMedia[0].filename} />
+            )}
+            {pvMedia.length > 1 ? <span className="sb-ig-prev-count">۱ / {fa(pvMedia.length)}</span> : null}
+          </div>
+        ) : null}
+        <div className="sb-pp-body">
+          {rendered ? <LtrLines text={preview.display ?? preview.text} /> : <span className="sb-pp-empty">بدون کپشن (فقط ارسال رسانه)</span>}
+        </div>
+        <div className="sb-pp-foot">
+          <span className="sb-pp-badge">{previewPostTypeBadge(pvMedia, rendered)}</span>
+          <span>{faGrouped(preview.chars)} نویسه</span>
+        </div>
+      </div>
+    );
+  };
+
+  // Legacy 5-step flow when flag.social_channels_schedule_v1 is OFF (now with unified media support on all channels)
   if (!scheduleOn) {
-    const legacyWaMedia = whatsappOn && hasWhatsApp && media.length ? { mediaTokens: media.slice(0, 1).map((m) => m.token) } : {};
+    const legacyMedia = media.length ? { mediaTokens: media.slice(0, 1).map((m) => m.token) } : {};
     const loadPreview = async () => {
       setBusy(true);
       setErr('');
       try {
-        setPv(await sbApi<SbPreview>('/posts/preview', 'POST', { text, footerId: footer, channelIds: ids, ...legacyWaMedia }));
+        setPv(await sbApi<SbPreview>('/posts/preview', 'POST', { text, footerId: footer, channelIds: ids, ...legacyMedia }));
         setStep(3);
       } catch (e) {
         setErr(errText(e));
@@ -739,7 +935,7 @@ export function ComposeWizard({
       setBusy(true);
       setErr('');
       try {
-        await sbApi('/posts', 'POST', { text, footerId: footer, channelIds: ids, ...legacyWaMedia, confirm: true });
+        await sbApi('/posts', 'POST', { text, footerId: footer, channelIds: ids, ...legacyMedia, confirm: true });
         onDone(ids.length, false);
       } catch (e) {
         setErr(errText(e));
@@ -747,7 +943,7 @@ export function ComposeWizard({
         setBusy(false);
       }
     };
-    const steps = ['متن', 'کانال‌ها', 'پانویس', 'پیش‌نمایش', 'تأیید'];
+    const steps = ['محتوا و رسانه', 'کانال‌ها', 'پانویس', 'پیش‌نمایش', 'تأیید'];
     const back = (
       <>
         <button type="button" className="sh-btn ghost" onClick={() => (step ? setStep(step - 1) : onClose())}>
@@ -757,7 +953,7 @@ export function ComposeWizard({
       </>
     );
     const foot =
-      step === 0 ? <>{back}<button type="button" className="sh-btn pri" disabled={!text.trim() && !(whatsappOn && media.length > 0)} onClick={() => setStep(1)} data-testid="sbc-next">ادامه ←</button></>
+      step === 0 ? <>{back}<button type="button" className="sh-btn pri" disabled={(!text.trim() && !hasMedia) || overCap || Boolean(mediaSizeErr) || uploading} onClick={() => setStep(1)} data-testid="sbc-next">ادامه ←</button></>
       : step === 1 ? <>{back}<button type="button" className="sh-btn pri" disabled={!ids.length} onClick={() => setStep(2)} data-testid="sbc-next">ادامه ({fa(ids.length)} کانال) ←</button></>
       : step === 2 ? <>{back}<button type="button" className="sh-btn pri" disabled={busy} onClick={() => void loadPreview()} data-testid="sbc-next">پیش‌نمایش ←</button></>
       : step === 3 ? <>{back}<button type="button" className="sh-btn pri" disabled={!pv?.ok} onClick={() => setStep(4)} data-testid="sbc-next">ادامه ←</button></>
@@ -767,12 +963,24 @@ export function ComposeWizard({
       <Wizard title="انتشار تازه" steps={steps} cur={step} onClose={onClose} testId="sbc-wz" foot={foot}>
         {step === 0 ? (
           <div className="sh-stack">
+            {renderUnifiedMediaPicker()}
             <label className="sh-frow">
-              <span className="sh-lbl">متن آماده</span>
-              <TokenArea taRef={ta} value={text} onChange={setText} vars={vars} placeholder="متن اطلاعیه یا تبلیغ را اینجا بچسبانید" testId="sbc-text" />
+              <span className="sh-lbl">{hasMedia ? 'کپشن زیر عکس/ویدیو (اختیاری)' : 'متن آماده'}</span>
+              <TokenArea
+                taRef={ta}
+                value={text}
+                onChange={setText}
+                vars={vars}
+                placeholder={hasMedia ? 'توضیح یا کپشن زیر رسانه را بنویسید (می‌توانید خالی بگذارید)…' : 'متن اطلاعیه یا تبلیغ را اینجا بچسبانید'}
+                testId="sbc-text"
+              />
             </label>
-            <span className="sh-sub">{fa([...text].length)} نویسه · پانویس در گام سوم اضافه می‌شود</span>
+            <span className={'sb-char-counter' + (overCap ? ' over' : nearCap ? ' near' : '')} data-testid="sbc-char-counter">
+              {faGrouped(charCount)} از {faGrouped(charCap)} نویسه{hasMedia && hasTgOrBale ? ' · سقف کپشن با رسانه' : ' · پانویس در گام سوم اضافه می‌شود'}
+            </span>
+            {overCap ? <p className="sh-err" role="alert" style={{ margin: 0 }}>متن از سقف مجاز ({faGrouped(charCap)} نویسه) بیشتر است؛ لطفاً کوتاه‌تر کنید.</p> : null}
             <VarPicker vars={vars} onPick={(k) => insertAt(ta.current, k, setText, text)} />
+            {err ? <p className="sh-err" role="alert">{err}</p> : null}
           </div>
         ) : step === 1 ? (
           <div className="sh-stack">
@@ -797,34 +1005,6 @@ export function ComposeWizard({
                 </div>
               ))
             )}
-            {whatsappOn && hasWhatsApp ? (
-              <div className="sh-stack" style={{ gap: 6 }} data-testid="sbc-wa-legacy-media">
-                <div className="sb-wa-banner">
-                  <PlatformDot p="whatsapp" size={32} />
-                  <div>
-                    <strong>کانال واتساپ انتخاب شده</strong>
-                    <p>می‌توانید یک تصویر/پوستر یا ویدیو هم اضافه کنید (اختیاری). کانال واتساپ فایل PDF یا سند را پشتیبانی نمی‌کند.</p>
-                  </div>
-                </div>
-                <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" style={{ display: 'none' }} onChange={(e) => void handleFiles(e.target.files)} data-testid="sbc-media-input" />
-                <button type="button" className="sb-upload-box" disabled={uploading} onClick={() => fileRef.current?.click()} data-testid="sbc-media-btn">
-                  <Upload size={20} aria-hidden="true" />
-                  <b>{uploading ? 'در حال بارگذاری…' : 'افزودن پوستر یا ویدیو (اختیاری)'}</b>
-                  <small>یک تصویر (JPG، PNG، WebP) یا ویدیو (MP4، MOV) — حداکثر ۱۶ مگابایت</small>
-                </button>
-                {media.length ? (
-                  <div className="sb-media-grid" data-testid="sbc-media-grid">
-                    {media.slice(0, 1).map((m) => (
-                      <div key={m.token} className="sb-media-thumb">
-                        {m.kind === 'video' ? <video src={'/api/social-bots/media/' + m.token} muted playsInline /> : <img src={'/api/social-bots/media/' + m.token} alt={m.filename} />}
-                        <span className="sb-media-kind">{m.kind === 'video' ? 'ویدیو' : 'تصویر'}</span>
-                        <button type="button" className="sb-media-rm" aria-label="حذف فایل" onClick={() => setMedia([])}><X size={14} aria-hidden="true" /></button>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
           </div>
         ) : step === 2 ? (
           <div className="sh-stack">
@@ -836,18 +1016,16 @@ export function ComposeWizard({
           </div>
         ) : step === 3 && pv ? (
           <div className="sh-stack">
-            <span className="sh-lbl">متن نهایی ({fa(pv.chars)} نویسه)</span>
-            <div className="sb-prev" data-testid="sbc-preview"><LtrLines text={pv.display ?? pv.text} /></div>
-            <div className="sb-tg">{pv.channels.map((c) => <span key={c.id} className="x"><PlatformDot p={c.platform} size={16} />{c.title}</span>)}</div>
+            {renderFinalPreviewCard(pv)}
             {pv.problems.length ? <div className="sh-err" role="alert">{pv.problems.map((x) => <div key={x}>{x}</div>)}</div> : null}
           </div>
         ) : (
           <div className="sh-stack">
             <div className="sh-sumbox">
               <div className="sh-sumr"><span className="sh-lbl">تعداد کانال‌ها</span><b>{fa(ids.length)} کانال</b></div>
-              <div className="sh-sumr"><span className="sh-lbl">طول متن نهایی</span><b>{fa(pv?.chars ?? 0)} نویسه</b></div>
+              <div className="sh-sumr"><span className="sh-lbl">طول متن نهایی</span><b>{faGrouped(pv?.chars ?? 0)} نویسه</b></div>
             </div>
-            <CheckBox on={sure} onChange={setSure} label={'مطمئنم؛ همین متن در ' + fa(ids.length) + ' کانال منتشر شود.'} testId="sbc-sure" />
+            <CheckBox on={sure} onChange={setSure} label={'مطمئنم؛ همین محتوا در ' + fa(ids.length) + ' کانال منتشر شود.'} testId="sbc-sure" />
             {err ? <p className="sh-err" role="alert">{err}</p> : null}
           </div>
         )}
@@ -855,7 +1033,7 @@ export function ComposeWizard({
     );
   }
 
-  // Enhanced 4-step wizard (Visual Instagram + Scheduled Publishing)
+  // Enhanced 4-step wizard (Unified Media for ALL platforms + Visual Instagram + Scheduled Publishing)
   const loadPreview = async () => {
     setBusy(true);
     setErr('');
@@ -886,7 +1064,7 @@ export function ComposeWizard({
     : igFormat === 'reel' ? (media.length === 1 && media[0].kind === 'video')
     : (media.length >= 2 && media.length <= 10)
   );
-  const contentReady = igMediaValid && (!hasTextChannel || text.trim().length > 0) && (!(hasWhatsApp && !hasInstagram) || text.trim().length > 0 || media.length > 0) && (!hasInstagram || [...text].length <= 2200);
+  const contentReady = igMediaValid && (text.trim().length > 0 || hasMedia) && !overCap && !mediaSizeErr;
   const scheduleReady = scheduleMode === 'now' || Boolean(scheduleJalali && scheduleHour && scheduleMinute);
 
   const steps = ['کانال‌ها', 'محتوا و رسانه', 'زمان‌بندی', 'پیش‌نمایش و تأیید'];
@@ -930,13 +1108,11 @@ export function ComposeWizard({
       </>
     );
 
-  const acceptAttr = !hasInstagram ? 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime' : igFormat === 'photo' ? 'image/jpeg,image/png,image/webp' : igFormat === 'reel' ? 'video/mp4,video/quicktime' : 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime';
-
   return (
     <Wizard title="انتشار تازه" steps={steps} cur={step} onClose={onClose} testId="sbc-wz" foot={foot}>
       {step === 0 ? (
         <div className="sh-stack">
-          <p className="sh-sub" style={{ margin: 0 }}>کانال‌های مقصد را انتخاب کنید. با انتخاب اینستاگرام، ویرایشگر تصویری فعال می‌شود.</p>
+          <p className="sh-sub" style={{ margin: 0 }}>کانال‌های مقصد را انتخاب کنید. در گام بعد می‌توانید متن، عکس یا ویدیو همراه کپشن آماده کنید.</p>
           {!channels.length ? (
             <p className="sh-sub">هنوز کانالی اضافه نشده است. مدیر سیستم از تب «کانال‌ها» اضافه می‌کند.</p>
           ) : (
@@ -974,10 +1150,8 @@ export function ComposeWizard({
               </div>
             </div>
           ) : null}
-          {hasInstagram || hasWhatsApp ? (
+          {hasInstagram ? (
             <>
-              {hasInstagram ? (
-              <>
               <div className="sb-ig-banner" data-testid="sbc-ig-banner">
                 <PlatformDot p="instagram" size={32} />
                 <div>
@@ -1009,89 +1183,50 @@ export function ComposeWizard({
                   ))}
                 </div>
               </div>
-              </>
-              ) : null}
-              <div className="sh-stack" style={{ gap: 6 }}>
-                <span className="sh-lbl">
-                  {hasInstagram ? 'بارگذاری رسانه (' + IG_FORMAT_LABEL[igFormat] + ')' : 'پوستر یا ویدیو (اختیاری)'}
-                </span>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept={acceptAttr}
-                  multiple={hasInstagram && igFormat === 'carousel'}
-                  style={{ display: 'none' }}
-                  onChange={(e) => void handleFiles(e.target.files)}
-                  data-testid="sbc-media-input"
-                />
-                <button
-                  type="button"
-                  className="sb-upload-box"
-                  disabled={uploading}
-                  onClick={() => fileRef.current?.click()}
-                  data-testid="sbc-media-btn"
-                >
-                  <Upload size={20} aria-hidden="true" />
-                  <b>{uploading ? 'در حال بارگذاری…' : 'انتخاب فایل تصویر یا ویدیو'}</b>
-                  <small>
-                    {!hasInstagram
-                      ? 'یک تصویر/پوستر (JPG، PNG، WebP) یا ویدیو (MP4، MOV) — برای واتساپ حداکثر ۱۶ مگابایت'
-                      : igFormat === 'photo'
-                      ? 'یک تصویر با فرمت JPG، PNG یا WebP (حداکثر ۲۵ مگابایت)'
-                      : igFormat === 'reel'
-                        ? 'یک ویدیو با فرمت MP4 یا MOV (حداکثر ۲۵ مگابایت)'
-                        : '۲ تا ۱۰ تصویر یا ویدیو برای اسلایدهای آلبوم (حداکثر ۲۵ مگابایت)'}
-                  </small>
-                </button>
-                {media.length ? (
-                  <div className="sb-media-grid" data-testid="sbc-media-grid">
-                    {media.map((m, idx) => (
-                      <div key={m.token} className="sb-media-thumb">
-                        {m.kind === 'video' ? (
-                          <video src={'/api/social-bots/media/' + m.token} muted playsInline />
-                        ) : (
-                          <img src={'/api/social-bots/media/' + m.token} alt={m.filename} />
-                        )}
-                        <span className="sb-media-kind">{m.kind === 'video' ? 'ویدیو' : 'تصویر'} {igFormat === 'carousel' ? fa(idx + 1) : ''}</span>
-                        <button
-                          type="button"
-                          className="sb-media-rm"
-                          aria-label="حذف فایل"
-                          onClick={() => setMedia((prev) => prev.filter((x) => x.token !== m.token))}
-                        >
-                          <X size={14} aria-hidden="true" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-                {!igMediaValid && hasInstagram ? (
-                  <p className="sh-err" role="alert" style={{ margin: 0 }}>
-                    {igFormat === 'photo'
-                      ? 'برای پست تصویری یک عکس بارگذاری کنید.'
-                      : igFormat === 'reel'
-                        ? 'برای ریلز یک ویدیو بارگذاری کنید.'
-                        : 'برای آلبوم اسلایدی دست‌کم ۲ فایل بارگذاری کنید.'}
-                  </p>
-                ) : null}
-              </div>
             </>
           ) : null}
 
+          {renderUnifiedMediaPicker()}
+
+          {!igMediaValid && hasInstagram ? (
+            <p className="sh-err" role="alert" style={{ margin: 0 }}>
+              {igFormat === 'photo'
+                ? 'برای پست تصویری یک عکس بارگذاری کنید.'
+                : igFormat === 'reel'
+                  ? 'برای ریلز یک ویدیو بارگذاری کنید.'
+                  : 'برای آلبوم اسلایدی دست‌کم ۲ فایل بارگذاری کنید.'}
+            </p>
+          ) : null}
+
           <label className="sh-frow">
-            <span className="sh-lbl">{hasInstagram ? 'کپشن و هشتگ‌ها' : 'متن آماده'}</span>
+            <span className="sh-lbl">
+              {hasMedia ? 'کپشن زیر عکس/ویدیو (اختیاری)' : hasInstagram ? 'کپشن و هشتگ‌ها' : 'متن آماده'}
+            </span>
             <TokenArea
               taRef={ta}
               value={text}
               onChange={setText}
               vars={vars}
-              placeholder={hasInstagram ? 'کپشن پست و هشتگ‌ها را اینجا بنویسید…' : 'متن اطلاعیه یا تبلیغ را اینجا بچسبانید'}
+              placeholder={
+                hasMedia
+                  ? 'توضیح یا کپشن زیر رسانه را بنویسید (می‌توانید خالی بگذارید)…'
+                  : hasInstagram
+                    ? 'کپشن پست و هشتگ‌ها را اینجا بنویسید…'
+                    : 'متن اطلاعیه یا تبلیغ را اینجا بچسبانید'
+              }
               testId="sbc-text"
             />
           </label>
-          <span className="sh-sub">
-            {fa([...text].length)} از {fa(hasInstagram ? 2200 : 4000)} نویسه
+          <span className={'sb-char-counter' + (overCap ? ' over' : nearCap ? ' near' : '')} data-testid="sbc-char-counter">
+            <span>
+              {faGrouped(charCount)} از {faGrouped(charCap)} نویسه{hasMedia && hasTgOrBale ? ' · سقف کپشن با رسانه' : ''}
+            </span>
           </span>
+          {overCap ? (
+            <p className="sh-err" role="alert" style={{ margin: 0 }}>
+              متن از سقف مجاز ({faGrouped(charCap)} نویسه) بیشتر است؛ لطفاً کوتاه‌تر کنید.
+            </p>
+          ) : null}
           <VarPicker vars={vars} onPick={(k) => insertAt(ta.current, k, setText, text)} />
 
           {footers.length ? (
@@ -1216,29 +1351,7 @@ export function ComposeWizard({
                   </div>
                 ) : null}
               </div>
-              {pv.media?.length ? (
-                <div className="sb-media-grid">
-                  {pv.media.map((m) => (
-                    <div key={m.token} className="sb-media-thumb">
-                      {m.kind === 'video' ? (
-                        <video src={'/api/social-bots/media/' + m.token} muted playsInline />
-                      ) : (
-                        <img src={'/api/social-bots/media/' + m.token} alt={m.filename} />
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-              <span className="sh-lbl">{hasInstagram ? 'کپشن نهایی' : 'متن نهایی'} ({fa(pv.chars)} نویسه)</span>
-              <div className="sb-prev" data-testid="sbc-preview"><LtrLines text={pv.display ?? pv.text} /></div>
-              <div className="sb-tg">
-                {pv.channels.map((c) => (
-                  <span key={c.id} className="x">
-                    <PlatformDot p={c.platform} size={16} />
-                    {c.title}
-                  </span>
-                ))}
-              </div>
+              {renderFinalPreviewCard(pv)}
               {pv.problems.length ? (
                 <div className="sh-err" role="alert">
                   {pv.problems.map((x) => <div key={x}>{x}</div>)}
