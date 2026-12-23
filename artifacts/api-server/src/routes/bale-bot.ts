@@ -17,7 +17,7 @@ import { baleBotAad, baleBotHasKey, sealBotToken } from "../lib/bale-bot-crypto"
 import { setShSendKick } from "../lib/social-hub-send";
 import {
   ASK_CONTACT_TEXT, sharedRouteAvailable, paidRouteAvailable, BaleBotWorker, BB_LIMITS, baleCall, BB_EXCLUDED_USER_IDS, bbCanManage, bbLog, bbMasterOn, bbNoSendSp, bbUser, bbUserOn, bbView, botById, botLive, botOfUser, botSends,
-  bbNotice, chatName, messageView, redactPhonesInText, ensureBaleBotSchema, fileOwnerUsers, normPhone, filesDir, isBotExpert, BB_EXTRA_EXPERT_USER_IDS, BB_SHARED_BOT_USER_ID, isSharedCustomerBot, nameOf, redact, tokenShapeOk, type BbUser,
+  bbNotice, chatName, messageView, resolveBaleMutationTarget, baleMutate, baleMutErrCode, isPaidOnlyMessage, redactPhonesInText, ensureBaleBotSchema, fileOwnerUsers, normPhone, filesDir, isBotExpert, BB_EXTRA_EXPERT_USER_IDS, BB_SHARED_BOT_USER_ID, isSharedCustomerBot, nameOf, redact, tokenShapeOk, type BbUser,
 } from "../lib/bale-bot";
 import {
   bcApproveTyped, bcCanAct, bcCanActOnChat, bcCommitManual, bcCustomerForViewer, bcFlagOn, bcInboxTitle, bcPreviewManual, bcRejectTyped,
@@ -40,7 +40,8 @@ const ERR_FA: Record<string, string> = {
   bot_off: "ربات قطع است؛ تا وصل شدن دوباره پیامی فرستاده نمی‌شود.", no_send: "فعلاً از این ربات پیامی فرستاده نمی‌شود.", view_only: "فقط مشاهده است؛ پاسخ را کارشناس صاحب ربات می‌فرستد.",
   photo_too_big: "بله عکس را تا ۱۰ مگابایت می‌فرستد. فایل کوچک‌تری انتخاب کنید.", file_too_big: "بله فایل را تا ۵۰ مگابایت می‌فرستد. فایل کوچک‌تری انتخاب کنید.",
   bad_file: "فایل خالی است.", not_editable: "این پیام قابل ویرایش نیست.", delete_expired: "پیام‌ها فقط تا ۴۸ ساعت بعد از ارسال حذف می‌شوند.",
-  bale_error: "بله درخواست را انجام نداد. دوباره تلاش کنید.", no_verified_phone: "اول مشتری باید شماره‌ی خودش را با دکمه‌ی اشتراک بفرستد.",
+  bale_error: "بله درخواست را انجام نداد. دوباره تلاش کنید.",
+  paid_not_deletable: "پیام‌های ارسال‌شده با سرویس سفیر بله قابل حذف یا ویرایش نیستند.", bale_message_not_found: "این پیام در بله پیدا نشد؛ شاید قبلاً حذف شده یا بله اجازهٔ حذف آن را نمی‌دهد.", bale_cant_change: "بله اجازهٔ حذف یا ویرایش این پیام را نمی‌دهد.", no_verified_phone: "اول مشتری باید شماره‌ی خودش را با دکمه‌ی اشتراک بفرستد.",
   phone_other: "این شماره قبلاً برای مشتری کارشناس دیگری ثبت شده است. سرنخ تازه ثبت نمی‌شود؛ با «درخواست شماره» از خود مشتری بخواهید شماره‌اش را بفرستد.",
   bad_phone: "شماره‌ی موبایل را درست بنویسید؛ مثل ۰۹۱۲۰۰۰۰۰۰۰.", no_phone: "شماره‌ی موبایل الزامی است.", already_linked: "این گفتگو به پرونده وصل است.", bad_name: "نام را بنویسید.",
   bad_token: "بله این توکن را نشناخت. توکن را دوباره از @botfather کپی کنید و همین‌جا بچسبانید.", network: "به بله وصل نشد. کمی بعد دوباره تست کنید.",
@@ -773,25 +774,29 @@ export function createBaleBotRouter(): IRouter {
   });
   r.post("/bale-bot/messages/:id/edit", express.json({ limit: "64kb" }), async (req, res) => {
     const u = U(res); const x = ownOut(u, num(req.params.id)); if (!x) return fail(res, 404, "not_found");
+    if (isPaidOnlyMessage(x.m) && !x.m.deleted_at) return fail(res, 409, "paid_not_deletable"); // t1361
     if (!messageView(x.m).canEdit) return fail(res, 409, "not_editable");
     const text = String(req.body?.text ?? ""); if (!text.trim() || [...text].length > BB_LIMITS.textMax) return fail(res, 400, "bad_text");
     if (!writable(u, x.c.id, res)) return;
-    const bot = botById(x.c.bot_id)!; const { botToken } = await import("../lib/bale-bot"); const tok = botToken(bot); if (!tok) return fail(res, 409, "bot_off");
-    const rr = await baleCall(tok, "editMessageText", { chat_id: x.c.chat_id, message_id: x.m.bale_message_id, text });
-    bbLog({ userId: u.id, botId: bot.id, chatRow: x.c.id, action: "edit", outcome: rr.ok ? "ok" : "failed", detail: rr.ok ? undefined : { code: rr.code } });
-    if (!rr.ok) return fail(res, 502, rr.network ? "network" : "bale_error");
+    // t1361: Safir (paid) messages cannot be edited; tel: chats resolve the real chat; use the token of the bot that sent the message.
+    const tg = resolveBaleMutationTarget(x.m, x.c); if (!tg.ok) return fail(res, 409, tg.error);
+    const { r: rr, bot, retried } = await baleMutate(tg, "editMessageText", { message_id: x.m.bale_message_id, text });
+    bbLog({ userId: u.id, botId: bot.id, chatRow: x.c.id, action: "edit", outcome: rr.ok ? "ok" : "failed", detail: { via: tg.via, retried, ...(rr.ok ? {} : { code: rr.code, description: String(rr.description ?? "").slice(0, 200) }) } });
+    if (!rr.ok) return fail(res, 502, baleMutErrCode(rr));
     executeChanges("UPDATE bale_bot_messages SET text=?, edited_at=? WHERE id=?", [text, t(), x.m.id]);
     bbRefreshPreview(x.c.id); // t1167: the chat-list preview follows an edit of the latest message
     res.json({ message: messageView(queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=?", [x.m.id])) });
   });
   r.post("/bale-bot/messages/:id/delete", async (req, res) => {
     const u = U(res); const x = ownOut(u, num(req.params.id)); if (!x) return fail(res, 404, "not_found");
+    if (isPaidOnlyMessage(x.m) && !x.m.deleted_at) return fail(res, 409, "paid_not_deletable"); // t1361
     const v = messageView(x.m); if (v.deleteExpired) return fail(res, 409, "delete_expired"); if (!v.canDelete) return fail(res, 409, "not_editable");
     if (!writable(u, x.c.id, res)) return;
-    const bot = botById(x.c.bot_id)!; const { botToken } = await import("../lib/bale-bot"); const tok = botToken(bot); if (!tok) return fail(res, 409, "bot_off");
-    const rr = await baleCall(tok, "deleteMessage", { chat_id: x.c.chat_id, message_id: x.m.bale_message_id });
-    bbLog({ userId: u.id, botId: bot.id, chatRow: x.c.id, action: "delete", outcome: rr.ok ? "ok" : "failed" });
-    if (!rr.ok) return fail(res, 502, rr.network ? "network" : "bale_error");
+    // t1361: Safir (paid) messages cannot be deleted; tel: chats resolve the real chat; use the token of the bot that sent the message.
+    const tg = resolveBaleMutationTarget(x.m, x.c); if (!tg.ok) return fail(res, 409, tg.error);
+    const { r: rr, bot, retried } = await baleMutate(tg, "deleteMessage", { message_id: x.m.bale_message_id });
+    bbLog({ userId: u.id, botId: bot.id, chatRow: x.c.id, action: "delete", outcome: rr.ok ? "ok" : "failed", detail: { via: tg.via, retried, ...(rr.ok ? {} : { code: rr.code, description: String(rr.description ?? "").slice(0, 200) }) } });
+    if (!rr.ok) return fail(res, 502, baleMutErrCode(rr));
     executeChanges("UPDATE bale_bot_messages SET deleted_at=? WHERE id=?", [t(), x.m.id]);
     res.json({ message: messageView(queryRow<any>("SELECT * FROM bale_bot_messages WHERE id=?", [x.m.id])) });
   });
