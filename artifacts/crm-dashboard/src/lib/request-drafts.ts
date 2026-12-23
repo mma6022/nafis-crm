@@ -11,7 +11,7 @@ export type RequestDraft = {
   status: string; source: 'crm' | 'portal'; step: number; stepLabel: string; totalSteps: number;
   payload: DraftPayload; planId: number | null; planName: string | null;
   feeChargeId: number | null; feeAmountToman: string | null; feePaidAt: string | null; feeByCustomer: boolean;
-  paid: boolean; locked: boolean;
+  paid: boolean; feePaid?: boolean; locked: boolean;
   salespersonId: number | null; salespersonName: string | null;
   createdByUserId: number | null; createdByName: string | null; updatedByName: string | null;
   createdAt: string; updatedAt: string; version: number;
@@ -106,4 +106,5 @@ export const tehranTime = (iso?: string | null) => {
   return Number.isFinite(d.getTime()) ? d.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Tehran' }) : '';
 };
 export const DELETE_REASONS = ['مشتری انصراف داد', 'درخواست تکراری', 'اشتباه در ثبت', 'مشتری واجد شرایط نیست'] as const;
-export const draftHref = (d: Pick<RequestDraft, 'id' | 'customerId'>) => `/loan-applications?new=1&customerId=${d.customerId}&draftId=${d.id}`;
+export const draftHref = (d: Pick<RequestDraft, 'id' | 'customerId'> & { requestKey?: string | null }) =>
+  `/loan-applications?new=1&customerId=${d.customerId}&draftId=${d.id}${d.requestKey ? `&request=${encodeURIComponent(d.requestKey)}` : ''}`;

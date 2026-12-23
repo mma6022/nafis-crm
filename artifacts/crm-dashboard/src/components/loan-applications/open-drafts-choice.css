@@ -1,0 +1,66 @@
+/* t1362 (FSD-131): Step 1 «open requests» choice modal — Armita spec. */
+.odc-scrim { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); z-index: 80; }
+.odc-modal {
+  position: fixed; z-index: 81; inset: auto 0 0 0; box-sizing: border-box;
+  background: #fff; color: #0f1b3d; border-radius: 16px 16px 0 0; padding: 20px 16px;
+  display: grid; gap: 12px; font-size: 15px; line-height: 1.8; outline: none;
+  max-height: 88dvh; overflow-y: auto; overflow-x: hidden; direction: rtl;
+}
+.odc-modal *, .odc-modal *::before, .odc-modal *::after { box-sizing: border-box; }
+.odc-modal h2 { font-size: 20px; margin: 0; font-weight: 800; line-height: 1.6; }
+.odc-modal p { margin: 0; }
+.odc-cust { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.odc-sub { color: #52607a; font-size: 14px; }
+.odc-list { display: grid; gap: 8px; min-width: 0; }
+.odc-list.scroll { max-height: 220px; overflow-y: auto; padding-inline-end: 2px; }
+.odc-card {
+  display: flex; align-items: center; gap: 12px; min-width: 0;
+  border-radius: 12px; padding: 12px 14px; background: #f8faff; border: 1px solid #dbe2ef;
+}
+.odc-info { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.odc-l1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.odc-plan { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.odc-plan-name { font-weight: 700; overflow-wrap: anywhere; }
+.odc-step { color: #52607a; font-size: 13px; }
+.odc-l2 { color: #52607a; font-size: 13px; }
+@media (max-width: 420px) { .odc-l2 { font-size: 12px; } }
+.odc-locked { color: #b42318; }
+.odc-badge { display: inline-flex; align-items: center; border-radius: 999px; padding: 1px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.odc-badge.neutral { background: #eef1f7; color: #52607a; border: 1px solid #dbe2ef; }
+.odc-badge.paid { background: #ecfdf3; color: #15803d; }
+.odc-badge.unpaid { background: #fffaeb; color: #9a6b24; }
+.odc-acts { display: grid; gap: 8px; }
+.odc-btn {
+  min-height: 44px; width: 100%; border-radius: 10px; padding: 8px 16px; font: inherit; font-weight: 700;
+  cursor: pointer; border: 1px solid transparent; display: inline-flex; align-items: center; justify-content: center;
+}
+.odc-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.odc-btn:focus-visible { outline: 2px solid #bc9252; outline-offset: 2px; }
+.odc-primary { background: #152b6e; color: #fff; }
+.odc-secondary { background: transparent; border-color: #152b6e; color: #152b6e; }
+.odc-neutral-outline { background: transparent; border-color: #b9c5dc; color: #334155; }
+.odc-tertiary { background: transparent; color: #52607a; font-weight: 600; }
+.odc-continue { width: auto; min-width: 96px; background: transparent; border-color: #152b6e; color: #152b6e; flex: none; }
+.odc-err { color: #b42318; font-size: 14px; }
+
+@media (max-width: 639px) {
+  .odc-card.has-btn { flex-direction: column; align-items: stretch; }
+  .odc-card.has-btn .odc-continue { width: 100%; }
+}
+@media (min-width: 640px) {
+  .odc-modal { inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: 560px; max-width: calc(100vw - 32px); border-radius: 16px; padding: 24px; max-height: 88dvh; }
+}
+
+/* Dark theme */
+html[data-theme="dark"] .odc-modal { background: #161c2d; color: #e2e8f5; }
+html[data-theme="dark"] .odc-sub, html[data-theme="dark"] .odc-step, html[data-theme="dark"] .odc-l2 { color: #a9b4cc; }
+html[data-theme="dark"] .odc-card { background: #1e263d; border-color: #2f3b5c; }
+html[data-theme="dark"] .odc-badge.neutral { background: #26304c; color: #c3cce0; border-color: #2f3b5c; }
+html[data-theme="dark"] .odc-badge.paid { background: #143322; color: #86efac; }
+html[data-theme="dark"] .odc-badge.unpaid { background: #3a2f17; color: #e3c486; }
+html[data-theme="dark"] .odc-primary { background: #4f63d2; color: #fff; }
+html[data-theme="dark"] .odc-secondary { border-color: #4b5c8a; color: #e2e8f5; }
+html[data-theme="dark"] .odc-neutral-outline { border-color: #4b5c8a; color: #e2e8f5; }
+html[data-theme="dark"] .odc-tertiary { color: #c3cce0; }
+html[data-theme="dark"] .odc-continue { border-color: #4b5c8a; color: #e2e8f5; }
+html[data-theme="dark"] .odc-locked, html[data-theme="dark"] .odc-err { color: #f87171; }

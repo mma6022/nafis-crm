@@ -43,7 +43,6 @@ export const DRAFTS_DDL = `
     delete_reason TEXT,
     delete_kind TEXT CHECK(delete_kind IS NULL OR delete_kind IN ('manual','auto_expired'))
   );
-  CREATE UNIQUE INDEX IF NOT EXISTS idx_loan_request_drafts_one_open ON loan_request_drafts(customer_id) WHERE deleted_at IS NULL;
   CREATE INDEX IF NOT EXISTS idx_loan_request_drafts_open ON loan_request_drafts(deleted_at,updated_at);
   CREATE TABLE IF NOT EXISTS loan_request_draft_events(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,8 +80,30 @@ export function planMigration(db) {
   return { schemaOnly: true, tablesToCreate: missing, markerPresent: markerPresent(db), convert: 0, readTimeOnly: info };
 }
 
+/** Multi-case schema present: request_key column or the per-request indexes (scripts/multi-case-migrate.mjs). */
+function multiCaseSchema(db) {
+  if (!tableExists(db, "loan_request_drafts")) return false;
+  const cols = db.prepare("PRAGMA table_info(loan_request_drafts)").all().map((c) => c.name);
+  if (cols.includes("request_key")) return true;
+  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name IN ('idx_loan_request_drafts_one_legacy','idx_loan_request_drafts_request')").get();
+}
+function overlappingOpenDrafts(db) {
+  if (!tableExists(db, "loan_request_drafts")) return false;
+  return !!db.prepare("SELECT 1 FROM loan_request_drafts WHERE deleted_at IS NULL GROUP BY customer_id HAVING COUNT(*) > 1 LIMIT 1").get();
+}
+/**
+ * The obsolete one-open-draft-per-customer index is only (re)created on a pre-multi-case schema with no
+ * overlapping open drafts. Once multi-case drafts exist it must never come back (it would reject them).
+ */
+export function legacyOneOpenIndexAllowed(db) {
+  return !multiCaseSchema(db) && !overlappingOpenDrafts(db);
+}
+
 export function ensureTables(db) {
+  const legacyIndex = legacyOneOpenIndexAllowed(db);
   db.exec(DRAFTS_DDL);
+  if (legacyIndex) db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_loan_request_drafts_one_open ON loan_request_drafts(customer_id) WHERE deleted_at IS NULL");
+  else db.exec("DROP INDEX IF EXISTS idx_loan_request_drafts_one_open");
   db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
 }
 
