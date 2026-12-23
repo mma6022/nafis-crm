@@ -1,5 +1,8 @@
 /* «فضای کار بله» الف — ستون زمینهٔ مشتری (چپ در ۱۲۸۰) یا زبانه‌های پرونده / اعتبار / تماس‌ها (۳۹۰). Compact, no explanation boxes.
    Full phone + national id only for a customer the viewer may see (server decides: restricted = name + expert only). */
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { bbFetch } from '@/features/bale-bot/api';
 import { Sep } from './Sep';
 import { Link } from 'wouter';
 import { colourClass, CreditCard } from '@/features/credit-panel/CreditCard';
@@ -30,14 +33,62 @@ export function FileBlock({ c }: { c: Full }) {
     </> : <p className="bws-mut">هنوز چیزی در پرونده ثبت نشده است.</p>}
   </section>;
 }
+type CreditInfo = Full['credit'];
+const STAFF_RANKS = ['A', 'B', 'C1', 'C2', 'D', 'E'] as const;
+/** Semantic colour by the rank's letter: A/B green, C amber, D/E red, empty gray. */
+const rankTone = (r: string | null | undefined) => { const c = String(r ?? '').trim().toUpperCase()[0]; return c === 'A' || c === 'B' ? 'good' : c === 'C' ? 'mid' : c === 'D' || c === 'E' ? 'bad' : 'none'; };
+
+/** t1363: «رتبهٔ اعتباری» summary (always visible) + «ثبت سریع رتبه» 1-click picker — Armita spec. */
+export function RankPanel({ c, toast }: { c: Full; toast?: (t: string) => void }) {
+  const k: CreditInfo = c.credit;
+  const qc = useQueryClient();
+  const bw = useBw();
+  const [saving, setSaving] = useState<string | null>(null);
+  const [local, setLocal] = useState<{ intakeRank: string | null; rank: string | null; rankSource: CreditInfo['rankSource'] } | null>(null);
+  // Older server without the new fields: fall back to the previous grade chip value.
+  const legacy = k.rankSource === undefined;
+  const source = local?.rankSource ?? k.rankSource ?? (k.grade ? 'official' : 'none');
+  const rank = local ? local.rank : legacy ? (k.grade ?? null) : (k.rank ?? null);
+  const staff = local ? local.intakeRank : (k.intakeRank ?? null);
+  const srcLabel = source === 'official' ? (k.officialScore != null ? `استعلام رسمی · نمره ${faNum(k.officialScore)}` : 'استعلام رسمی')
+    : source === 'staff' ? 'ثبت کارشناس' : source === 'declared' ? 'اظهاری مشتری' : 'ثبت نشده';
+  const chatId = bw.ctx?.chatId;
+  const pick = async (r: string) => {
+    if (saving || chatId == null) return;
+    setSaving(r);
+    try {
+      const out = await bbFetch<{ credit: Partial<CreditInfo> }>(`/bale-workspace/chats/${chatId}/credit-rank`, { method: 'PATCH', body: { rank: r } });
+      setLocal({ intakeRank: out.credit?.intakeRank ?? r, rank: out.credit?.rank ?? r, rankSource: out.credit?.rankSource ?? 'staff' });
+      toast?.(`رتبهٔ اعتباری ${r} ثبت شد`);
+      void qc.invalidateQueries({ queryKey: ['bws-ctx'] });
+    } catch (e) { toast?.(e instanceof Error && e.message ? e.message : 'ثبت رتبه انجام نشد.'); }
+    finally { setSaving(null); }
+  };
+  return <div className="bws-cr" data-testid="bws-rank">
+    <div className="bws-cr-sum">
+      <div className="bws-cr-txt"><b>رتبهٔ اعتباری</b><span data-testid="bws-rank-src">{srcLabel}</span></div>
+      <bdi dir="ltr" className={`bws-cr-badge ${rankTone(rank)}`} data-testid="bws-rank-badge">{rank ? fd(rank) : '—'}</bdi>
+    </div>
+    <div className="bws-cr-pick" role="group" aria-label="ثبت سریع رتبه">
+      <span className="bws-cr-lbl">ثبت سریع رتبه:</span>
+      <div className="bws-cr-grid">
+        {STAFF_RANKS.map((r) => <button key={r} type="button" className={`bws-cr-btn${staff === r ? ' on' : ''}${saving === r ? ' busy' : ''}`} aria-pressed={staff === r} disabled={saving != null || chatId == null}
+          onClick={() => void pick(r)} data-testid={`bws-rank-${r}`}><bdi dir="ltr">{r}</bdi></button>)}
+      </div>
+    </div>
+    {source === 'official' ? <p className="bws-cr-hint">استعلام رسمی در اولویت نمایش است.</p> : null}
+  </div>;
+}
+
 /** «اعتبار»: with the released credit panel (flag.credit_panel_v1) the SAME card as Today — rank/score, cheques, cheque colour, active loans,
- *  «آخرین استعلام: X روز پیش» and its own «استعلام جدید». Without it: the short summary the customer file already has. */
-export function CreditBlock({ c }: { c: Full; toast?: (t: string) => void }) {
+ *  «آخرین استعلام: X روز پیش» and its own «استعلام جدید». Without it: the short summary the customer file already has.
+ *  t1363: both variants start with the «رتبهٔ اعتباری» summary + quick picker (above «اعتبارسنجی سریع»). */
+export function CreditBlock({ c, toast }: { c: Full; toast?: (t: string) => void }) {
   const k = c.credit;
-  if (k.panel) return <div className="bws-blk bws-cp" data-testid="bws-credit-panel"><CreditCard key={`bws-cp-${c.customer.id}`} customerId={c.customer.id} wizard /></div>;
+  if (k.panel) return <div className="bws-blk bws-cp" data-testid="bws-credit-panel"><CreditCard key={`bws-cp-${c.customer.id}`} customerId={c.customer.id} wizard lead={<RankPanel c={c} toast={toast} />} /></div>;
   return <section className="bws-blk" aria-label="اعتبارسنجی"><h3>اعتبارسنجی</h3>
+    <RankPanel c={c} toast={toast} />
     <div className="bws-chips">
-      {k.grade ? <span className="bws-chip">رتبه {fd(k.grade)}</span> : <span className="bws-chip mut">رتبه ثبت نشده</span>}
       {k.colour ? <span className={`bws-chip cc ${colourClass(k.colour, k.colourCode ?? undefined)}`}>رنگ چک: {k.colour}</span> : null}
       {k.bounced != null ? <span className="bws-chip">{k.bounced ? `${fd(k.bounced)} چک برگشتی` : 'بدون چک برگشتی'}</span> : c.dossier?.bounced === true ? <span className="bws-chip">چک برگشتی یا معوق دارد</span> : null}
       {k.debtRial != null ? <span className="bws-chip">مانده بدهی {toman(k.debtRial)}</span> : null}
@@ -52,14 +103,36 @@ export function CasesBlock({ c }: { c: Full }) {
       : <p className="bws-mut">پرونده‌ای ثبت نشده است.</p>}
   </section>;
 }
+type HistItem = { key: string; at: string; kind: 'call' | 'note' | 'other'; result: string | null; title: React.ReactNode; note: string | null; expert: string | null; by: string | null; request: string | null };
+const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? '').replace(/\s+/g, ' ').trim() === (b ?? '').replace(/\s+/g, ' ').trim();
+const HIST_FIRST = 8;
+/** t1363: unified timeline of calls + full expert notes (expert_notes), newest first; first 8, then «نمایش موارد بیشتر». */
 export function CallsBlock({ c }: { c: Full }) {
-  const items = [
-    ...c.calls.map((l) => ({ at: l.at, t: l.result ? <>{jDate(l.at)}<Sep />{callResultFa(l.result)}</> : jDate(l.at), s: l.note })),
-    ...c.invites.filter((i) => i.line).map((i) => ({ at: i.at, t: <>{jDate(i.at)}<Sep />دعوت به بله</>, s: i.line })),
-    ...c.explained.map((e) => ({ at: e.at, t: <>{jDate(e.at)}<Sep />طرح‌های توضیح‌داده‌شده</>, s: `${e.name}${e.by ? ` — ${e.by}` : ''}` })),
-  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
+  const [all, setAll] = useState(false);
+  const items: HistItem[] = [
+    ...c.calls.flatMap((l): HistItem[] => {
+      const en = l.expertNotes ?? null;
+      const base = { at: l.at, result: l.result, by: l.by, request: l.customerRequest ?? null };
+      // A log that carries only an expert note (no call result) is shown as a «یادداشت» item.
+      if (!l.result && en) return [{ ...base, key: `n${l.id}`, kind: 'note', title: null, note: null, expert: en }];
+      const note = l.note && !same(l.note, en) ? l.note : (en ? null : l.note);
+      return [{ ...base, key: `c${l.id}`, kind: 'call', title: l.result ? <>{jDate(l.at)}<Sep />{callResultFa(l.result)}</> : jDate(l.at), note, expert: en }];
+    }),
+    ...c.invites.filter((i) => i.line).map((i): HistItem => ({ key: `i${i.id}`, at: i.at, kind: 'other', result: null, title: <>{jDate(i.at)}<Sep />دعوت به بله</>, note: i.line, expert: null, by: null, request: null })),
+    ...c.explained.map((e, n): HistItem => ({ key: `e${e.planId}-${n}`, at: e.at, kind: 'other', result: null, title: <>{jDate(e.at)}<Sep />طرح‌های توضیح‌داده‌شده</>, note: `${e.name}${e.by ? ` — ${e.by}` : ''}`, expert: null, by: null, request: null })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  const shown = all ? items : items.slice(0, HIST_FIRST);
+  const rest = items.length - shown.length;
   return <section className="bws-blk" aria-label="تماس‌ها"><h3>تماس‌ها و تاریخچه</h3>
-    {items.length ? <ul className="bws-hist">{items.map((x, i) => <li key={i}><b>{x.t}</b>{x.s ? <span>{x.s}</span> : null}</li>)}</ul> : <p className="bws-mut">هنوز تماسی ثبت نشده است.</p>}
+    {items.length ? <ul className="bws-hist bws-tl">{shown.map((x) => <li key={x.key} className={`bws-tl-${x.kind}`} data-testid={`bws-tl-${x.kind}`}>
+      {x.kind === 'note' ? <b className="bws-tl-hd"><span className="bws-nb">یادداشت</span><span className="bws-tl-meta">{x.by ? `${x.by} · ` : ''}{jDate(x.at)}</span></b>
+        : <b className="bws-tl-hd">{x.title}{x.kind === 'call' && x.by ? <span className="bws-tl-by">{x.by}</span> : null}</b>}
+      {x.note ? <span className="bws-tl-note">{x.note}</span> : null}
+      {x.request && !same(x.request, x.note) && !same(x.request, x.expert) ? <span className="bws-tl-note">درخواست مشتری: {x.request}</span> : null}
+      {x.expert ? <span className="bws-tl-exp">{x.kind === 'call' ? <span className="bws-nb">یادداشت</span> : null}<span className="bws-tl-full">{x.expert}</span></span> : null}
+    </li>)}</ul> : <p className="bws-mut">هنوز تماسی ثبت نشده است.</p>}
+    {rest > 0 ? <button type="button" className="bws-more" onClick={() => setAll(true)} data-testid="bws-hist-more">نمایش موارد بیشتر ({fd(rest)})</button>
+      : all && items.length > HIST_FIRST ? <button type="button" className="bws-more" onClick={() => setAll(false)} data-testid="bws-hist-less">نمایش کمتر</button> : null}
   </section>;
 }
 export function AssetsBlock({ a }: { a: BwsAssets }) {

@@ -355,3 +355,81 @@
 .bws-fname.none{color:var(--nf-ink-muted,#5F6B85)}
 .bws-fclear{flex:0 0 auto;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--nf-ink-muted,#5F6B85);font-size:18px;cursor:pointer}
 .bws-fclear:hover,.bws-fclear:focus-visible{background:var(--nf-surface-2,#F3F4F8)}
+
+
+/* ───────── t1363: «زمینهٔ مشتری» — real scrolling + thin scrollbar, credit rank summary / quick picker, full notes timeline ───────── */
+/* Root cause: .app-main .bbt.bw-on .pg.bbpg .bx>.pane (7 classes? 6) set overflow:hidden and beat .bbt.bw-on .bws-ctx.pane{overflow-y:auto}. */
+.app-main .bbt.bw-on .pg.bbpg .bx>.bws-ctx.pane,
+.app-main .bbt.bw-on.bw-fh .pg.bbpg .bx>.bws-ctx.pane,
+.bbt.bw-on .bx>.bws-ctx.pane{
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding-bottom:96px;
+}
+.app-main .bbt.bw-on .pg.bbpg .bws-mpane,
+.bbt.bw-on .pg.chv .bws-mpane{overscroll-behavior:contain;padding-bottom:96px}
+/* thin visible scrollbar (overrides the v1.1 hidden-scrollbar rule for this column only) */
+.bbt.bw-on .bws-ctx.pane,
+.bbt.bw-on .bws-mpane{scrollbar-width:thin;scrollbar-color:rgba(21,43,110,.22) transparent;-ms-overflow-style:auto}
+.bbt.bw-on .bws-ctx.pane::-webkit-scrollbar,
+.bbt.bw-on .bws-mpane::-webkit-scrollbar{width:6px;height:6px;display:block;background:transparent}
+.bbt.bw-on .bws-ctx.pane::-webkit-scrollbar-track,
+.bbt.bw-on .bws-mpane::-webkit-scrollbar-track{background:transparent}
+.bbt.bw-on .bws-ctx.pane::-webkit-scrollbar-thumb,
+.bbt.bw-on .bws-mpane::-webkit-scrollbar-thumb{background:rgba(21,43,110,.22);border-radius:999px}
+html[data-theme="dark"] .bbt.bw-on .bws-ctx.pane,
+html[data-theme="dark"] .bbt.bw-on .bws-mpane{scrollbar-color:rgba(148,163,184,.28) transparent}
+html[data-theme="dark"] .bbt.bw-on .bws-ctx.pane::-webkit-scrollbar-thumb,
+html[data-theme="dark"] .bbt.bw-on .bws-mpane::-webkit-scrollbar-thumb{background:rgba(148,163,184,.28)}
+
+/* credit rank */
+.bws-cr{display:flex;flex-direction:column;gap:8px;margin:2px 0 4px}
+.bws-cr-sum{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bws-cr-txt{display:flex;flex-direction:column;gap:1px;min-width:0}
+.bws-cr-txt b{font-size:14px;font-weight:800;color:var(--nf-ink,#0B1450)}
+.bws-cr-txt span{font-size:12.5px;color:var(--nf-ink-muted,#5F6B85)}
+.bws-cr-badge{display:inline-flex;align-items:center;justify-content:center;min-width:40px;height:32px;padding:0 8px;border-radius:8px;font-weight:700;font-size:15px;line-height:1;flex:none}
+.bws-cr-badge.good{color:#15803d;background:#ecfdf3}
+.bws-cr-badge.mid{color:#9a6b24;background:#fef7e6}
+.bws-cr-badge.bad{color:#b42318;background:#fef2f2}
+.bws-cr-badge.none{color:#64748b;background:#f1f5f9}
+.bws-cr-pick{display:flex;flex-direction:column;gap:5px}
+.bws-cr-lbl{font-size:12.5px;font-weight:700;color:var(--nf-ink-muted,#5F6B85)}
+.bws-cr-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.bbt .bws-cr-btn,.bws-cr-btn{display:inline-flex;align-items:center;justify-content:center;min-height:36px;min-width:0;padding:0 4px;border-radius:9px;border:1px solid var(--nf-line-strong,#C9CEDF);background:#fff;color:var(--nf-ink,#0B1450);font:inherit;font-weight:700;font-size:14px;cursor:pointer}
+.bbt .bws-cr-btn:hover,.bws-cr-btn:hover{border-color:var(--nf-brand-600,#29369B)}
+.bbt .bws-cr-btn.on,.bws-cr-btn.on{background:var(--nf-brand-600,#152b6e);border-color:var(--nf-brand-600,#152b6e);color:#fff;box-shadow:0 0 0 2px rgba(21,43,110,.18)}
+.bws-cr-btn.busy{opacity:.6;cursor:progress;animation:bws-cr-pulse 1s ease-in-out infinite}
+.bws-cr-btn[disabled]:not(.busy){cursor:default}
+@keyframes bws-cr-pulse{50%{opacity:.35}}
+.bws-cr-btn:focus-visible{outline:2px solid var(--nf-brand-600,#29369B);outline-offset:1px}
+.bws-cr-hint{margin:0;font-size:12px;color:var(--nf-ink-muted,#5F6B85);opacity:.85}
+.bws-cp .cpc .bws-cr-quick{align-self:flex-start;margin-top:2px}
+@media (max-width:1023.98px){
+  .bws-cr-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .bbt .bws-cr-btn,.bws-cr-btn{min-height:44px}
+}
+html[data-theme="dark"] .bws-cr-txt b{color:#e2e8f5}
+html[data-theme="dark"] .bws-cr-txt span,html[data-theme="dark"] .bws-cr-lbl,html[data-theme="dark"] .bws-cr-hint{color:#94a3b8}
+html[data-theme="dark"] .bws-cr-badge.good{color:#86efac;background:#143322}
+html[data-theme="dark"] .bws-cr-badge.mid{color:#e3c486;background:#332814}
+html[data-theme="dark"] .bws-cr-badge.bad{color:#fca5a5;background:#3a1d24}
+html[data-theme="dark"] .bws-cr-badge.none{color:#94a3b8;background:#1e263d}
+html[data-theme="dark"] .bbt .bws-cr-btn,html[data-theme="dark"] .bws-cr-btn{background:#1e263d;border-color:#3a466b;color:#e2e8f5}
+html[data-theme="dark"] .bbt .bws-cr-btn.on,html[data-theme="dark"] .bws-cr-btn.on{background:#4f63d2;border-color:#4f63d2;color:#fff;box-shadow:0 0 0 2px rgba(79,99,210,.3)}
+
+/* unified calls + expert notes timeline */
+.bws-hist.bws-tl{gap:0}
+.bws-hist.bws-tl li{padding:8px 10px 8px 0;gap:3px;border-inline-start:2px solid var(--nf-brand-100,#DDE1F5)}
+.bws-hist.bws-tl li+li{border-top:1px solid var(--nf-line,#E4E7F0)}
+.bws-tl-hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bws-tl-by{font-weight:500;font-size:12px;color:var(--nf-ink-muted,#5F6B85)}
+.bws-tl-meta{font-weight:600;font-size:12.5px;color:var(--nf-ink-muted,#5F6B85)}
+.bws-nb{display:inline-flex;align-items:center;min-height:20px;padding:0 7px;border-radius:7px;font-size:11.5px;font-weight:800;background:#FFF6DD;color:#8A6A00;flex:none}
+.bws-hist.bws-tl li .bws-tl-note,.bws-hist.bws-tl li .bws-tl-full{white-space:pre-wrap;line-height:1.65;overflow-wrap:anywhere;display:block}
+.bws-tl-exp{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:2px}
+.bbt .bws-more,.bws-more{align-self:flex-start;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--nf-brand-200,#BCC3EC);background:var(--nf-brand-50,#EEF0FA);color:var(--nf-brand-700,#212C85);font:inherit;font-weight:700;font-size:13px;cursor:pointer;margin-top:4px}
+html[data-theme="dark"] .bws-nb{background:#332814;color:#e3c486}
+html[data-theme="dark"] .bws-hist.bws-tl li+li{border-top-color:#2b3659}
+html[data-theme="dark"] .bbt .bws-more,html[data-theme="dark"] .bws-more{background:#1e263d;border-color:#4b5c8a;color:#e2e8f5}
