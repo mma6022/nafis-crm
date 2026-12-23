@@ -5,7 +5,7 @@
  */
 import "./credit-panel.css";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { InstantCreditCheck } from "@/features/team-sales/InstantCreditCheck";
 import { CreditReportButton } from "@/features/credit-report/CreditReportButton";
 import { agoFa, compactJalali, CpError, fa, jalaliDateTime, maskAccount, runInquiry, toman, useCpMe, useCpView,
@@ -52,7 +52,8 @@ function PartFail({ onRetry, busy, detail }: { onRetry: () => void; busy: boolea
 
 /** t943: wizard = «اعتبارسنجی سریع» (Bale chat) opens the 4-step SMS-code wizard (ScoreWizard) instead of the debt-only «استعلام جدید», and dates the saved rank;
  *  hideRank / noNew = the wizard's own result step (rank is already shown above, the wizard's button replaces «استعلام جدید»). All three absent = today's card. */
-export function CreditCard({ customerId, detailOpen, wizard, hideRank, noNew }: { customerId: number; detailOpen?: boolean; wizard?: boolean; hideRank?: boolean; noNew?: boolean }) {
+/** t1363: `lead` (Bale only) = always-visible credit rank summary + 1-click staff picker, under the title and ABOVE the quick-check button (which moves below it). Absent = card as before. */
+export function CreditCard({ customerId, detailOpen, wizard, hideRank, noNew, lead }: { customerId: number; detailOpen?: boolean; wizard?: boolean; hideRank?: boolean; noNew?: boolean; lead?: ReactNode }) {
   const qc = useQueryClient();
   const me = useCpMe();
   const q = useCpView(customerId);
@@ -82,6 +83,7 @@ export function CreditCard({ customerId, detailOpen, wizard, hideRank, noNew }: 
 
   if (q.isLoading || !v) {
     return <section className="cpc" aria-busy="true" aria-label="اعتبارسنجی" data-testid="cp-card"><div className="cpc-hd"><h3>اعتبارسنجی</h3></div>
+      {lead}
       <div className="cpc-sk" /><div className="cpc-sk w" /></section>;
   }
   const unpaid = v.parts.unpaidChequePro, colour = v.parts.chequeColor, loans = v.parts.activeLoans;
@@ -99,10 +101,14 @@ export function CreditCard({ customerId, detailOpen, wizard, hideRank, noNew }: 
       {any ? (v.valid
         ? <span className="cpc-badge ok" data-testid="cp-valid">{v.validUntil ? `معتبر تا ${jalaliDateTime(v.validUntil)}` : "همیشه معتبر"}</span>
         : <span className="cpc-badge exp" data-testid="cp-expired">منقضی</span>) : null}
-      {noNew ? null : viaWizard ? <button type="button" className="btn pri cpc-new" onClick={onNew} data-testid="cp-wizard-open">اعتبارسنجی سریع</button>
+      {lead ? null : noNew ? null : viaWizard ? <button type="button" className="btn pri cpc-new" onClick={onNew} data-testid="cp-wizard-open">اعتبارسنجی سریع</button>
         : v.customer.hasNationalCode ? <button type="button" className="btn pri cpc-new" disabled={Boolean(busy)} onClick={onNew} data-testid="cp-new">
         {busy === "all" ? "در حال استعلام…" : any ? "استعلام جدید" : "استعلام"}</button> : null}
     </div>
+    {lead ? <>{lead}
+      {noNew ? null : viaWizard ? <button type="button" className="btn pri cpc-new bws-cr-quick" onClick={onNew} data-testid="cp-wizard-open">اعتبارسنجی سریع</button>
+        : v.customer.hasNationalCode ? <button type="button" className="btn pri cpc-new bws-cr-quick" disabled={Boolean(busy)} onClick={onNew} data-testid="cp-new">
+        {busy === "all" ? "در حال استعلام…" : any ? "استعلام جدید" : "استعلام"}</button> : null}</> : null}
     <div className="cpc-dl" data-testid="cp-report"><CreditReportButton customerId={customerId} testId="credit-report-btn-card" /></div>
     {wizard && !noNew && me.data && !me.data.icc ? <p className="cpc-empty" data-testid="cp-icc-off">رتبه‌ی اعتباری فقط با کد پیامکی مشتری گرفته می‌شود و اعتبارسنجی سریع برای شما فعال نیست؛ از مدیر بخواه روشنش کند. «استعلام» فقط چک و وام را به‌روز می‌کند.</p> : null}
     {ask ? <div className="cpc-ask" role="group" aria-label="استعلام تازه" data-testid="cp-ask">

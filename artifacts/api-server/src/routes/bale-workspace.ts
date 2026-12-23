@@ -9,7 +9,8 @@ import express, { Router, type IRouter, type NextFunction, type Request, type Re
 import fs from "node:fs";
 import path from "node:path";
 import type { AuthUser } from "../lib/auth";
-import { queryRow, queryRows } from "../lib/crm-db";
+import { crmDb, queryRow, queryRows, runTransaction } from "../lib/crm-db";
+import { ensureLeadIntakeSchema, setIntakeRank, type IntakeRank } from "../lib/lead-intake";
 import { BB_LIMITS, bbUser, bbView, nameOf, type BbUser } from "../lib/bale-bot";
 import {
   type BwsChat, BWS_NEVER_USER_IDS, BWS_NO_BALE_TEXT, K, adminState, audienceChats, bwsBotSendable, bwsCanManage, bwsChatFor, bwsCustomerAccess, bwsInvite, bwsInviteRefresh,
@@ -28,7 +29,7 @@ import { smcTickAllows } from "../lib/smc-access-scope";
 
 const ERR_FA: Record<string, string> = {
   not_enabled: "فضای کار بله برای شما روشن نیست.", forbidden: "دسترسی ندارید.", not_found: "پیدا نشد.", not_linked: "این گفتگو هنوز به پرونده‌ی مشتری وصل نیست.",
-  no_send: "از این ربات پیامی فرستاده نمی‌شود.", bad_stars: "ستاره باید ۰ تا ۳ باشد.", no_plans: "دست‌کم یک طرح با متن شرایط انتخاب کنید.",
+  no_send: "از این ربات پیامی فرستاده نمی‌شود.", bad_stars: "ستاره باید ۰ تا ۳ باشد.", bad_rank: "رتبهٔ اعتباری نامعتبر است.", no_plans: "دست‌کم یک طرح با متن شرایط انتخاب کنید.",
   no_phone: "شماره‌ی موبایل مشتری ثبت نشده است.", rate_limited: "همین الان دعوت فرستاده شد؛ یک دقیقه صبر کنید.", bad_text: "متن خالی است یا از ۴۰۹۶ نویسه بیشتر است.",
   bad_name: "نام را بنویسید.", bad_kind: "نوع را انتخاب کنید.", bad_hours: "ساعت بی‌پاسخ باید ۱ تا ۷۲۰ باشد.", bad_file: "فایل آموزشی باید فعال و برای مشتری باشد.",
   not_draft: "فقط پیش‌نویس قابل تغییر یا تأیید است.", count_changed: "تعداد مخاطب عوض شد؛ دوباره ببینید و تأیید کنید.", bad_title: "عنوان را بنویسید.",
@@ -42,7 +43,7 @@ const PURPOSE_FA: Record<string, string> = { goods: "خرید کالا", wedding
 const STATUS_FA: Record<string, string> = { in_progress: "در حال انجام", cancelled: "لغو شده", completed: "اتمام", pending: "در انتظار", approved: "تأیید شده", rejected: "رد شده", requested: "درخواست شده", reviewing: "در حال بررسی" };
 
 function context(u: BbUser, customerId: number) {
-  const c = queryRow<any>("SELECT id,name,phone,national_code,salesperson_id,credit_grade,credit_rank,registration_source,lead_source,source FROM customers WHERE id=?", [customerId]);
+  const c = queryRow<any>("SELECT id,name,phone,national_code,salesperson_id,credit_grade,credit_rank,credit_score,intake_credit_rank,registration_source,lead_source,source FROM customers WHERE id=?", [customerId]);
   if (!c) return null;
   const owner = queryRow<any>("SELECT id,full_name,username FROM users WHERE salesperson_id=? AND role='salesperson' ORDER BY active DESC, id LIMIT 1", [c.salesperson_id ?? -1]);
   if (!bwsCanViewCustomer(u, customerId)) return { restricted: true, customer: { id: c.id, name: c.name, expert: owner && !BWS_NEVER_USER_IDS.includes(owner.id) ? nameOf(owner) : null } };
@@ -55,6 +56,7 @@ function context(u: BbUser, customerId: number) {
       bounced: d.has_bounced_or_overdue === "yes" ? true : d.has_bounced_or_overdue === "no" ? false : null, fromSite: site };
   } catch { dossier = null; }
   let credit: Record<string, unknown> = { grade: c.credit_grade || c.credit_rank || null, panel: false };
+  Object.assign(credit, bwsCreditRank(customerId, c));
   try {
     if (cpOn()) {
       const v = cpView(customerId);
@@ -66,14 +68,41 @@ function context(u: BbUser, customerId: number) {
   const planName = new Map(plans().map(p => [p.id, p.name]));
   const cases = queryRows<any>("SELECT id, plan_id, status, stage, requested_amount, approved_amount, created_at FROM loan_applications WHERE customer_id=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 5", [customerId])
     .map(a => ({ id: a.id, plan: planName.get(Number(a.plan_id)) ?? null, status: STATUS_FA[a.status] ?? a.status ?? null, stage: a.stage ?? null, amount: a.approved_amount ?? a.requested_amount ?? null, at: a.created_at }));
-  const calls = queryRows<any>("SELECT id, created_at, outcome, call_result, one_line_note, subject, salesperson_name_snapshot FROM call_logs WHERE customer_id=? ORDER BY id DESC LIMIT 6", [customerId])
-    .map(l => ({ id: l.id, at: l.created_at, result: l.call_result || l.outcome || null, note: l.one_line_note || l.subject || null, by: l.salesperson_name_snapshot || null }));
+  const calls = bwsCallHistory(customerId);
   return {
     restricted: false,
     customer: { id: c.id, name: c.name, phone: c.phone, nationalCode: c.national_code || null, expert: owner && !BWS_NEVER_USER_IDS.includes(owner.id) ? nameOf(owner) : null },
     stars: starsOf(customerId), dossier, credit, cases, calls, explained: explainedOf(customerId), invites: invitesOf(customerId),
   };
 }
+/* t1363 (FSD-132): credit rank shown in «زمینهٔ مشتری» — priority official inquiry > staff-entered (intake) > customer declared > none. */
+const RANK_TXT = (v: unknown) => { const t = String(v ?? "").trim().toUpperCase(); return t && t !== "UNKNOWN" && t !== "NONE" ? t : null; };
+export function bwsCreditRank(customerId: number, c?: { credit_rank?: string | null; credit_grade?: string | null; credit_score?: number | null; intake_credit_rank?: string | null }) {
+  const cu = c ?? queryRow<any>("SELECT credit_rank, credit_grade, credit_score, intake_credit_rank FROM customers WHERE id=?", [customerId]) ?? {};
+  let chk: { score_label: string | null; score: number | null } | undefined;
+  try { chk = queryRow<any>("SELECT score_label, score FROM customer_credit_checks WHERE customer_id=? AND score_label IS NOT NULL AND TRIM(score_label)<>'' ORDER BY COALESCE(completed_at, updated_at, created_at) DESC, id DESC LIMIT 1", [customerId]); } catch { chk = undefined; }
+  const officialRank = RANK_TXT(chk?.score_label) ?? RANK_TXT(cu.credit_rank) ?? RANK_TXT(cu.credit_grade);
+  const scoreRaw = cu.credit_score ?? chk?.score ?? null;
+  const officialScore = officialRank && scoreRaw != null && Number.isFinite(Number(scoreRaw)) ? Number(scoreRaw) : null;
+  const intakeRank = RANK_TXT(cu.intake_credit_rank);
+  let declaredRank: string | null = null;
+  try { declaredRank = RANK_TXT(queryRow<{ credit_rank: string | null }>("SELECT credit_rank FROM customer_dossier WHERE customer_id=?", [customerId])?.credit_rank); } catch { declaredRank = null; }
+  const rank = officialRank ?? intakeRank ?? declaredRank ?? null;
+  const rankSource: "official" | "staff" | "declared" | "none" = officialRank ? "official" : intakeRank ? "staff" : declaredRank ? "declared" : "none";
+  return { officialRank, officialScore, intakeRank, declaredRank, rank, rankSource };
+}
+
+const hasCol = (table: string, col: string) => { try { return queryRows<any>(`PRAGMA table_info(${table})`).some((r) => r.name === col); } catch { return false; } };
+/** t1363: up to 30 newest calls with the full expert note (never truncated) + who wrote it. */
+function bwsCallHistory(customerId: number) {
+  const joinUser = hasCol("call_logs", "created_by_user_id");
+  const rows = queryRows<any>(`SELECT l.id, l.created_at, l.outcome, l.call_result, l.one_line_note, l.subject, l.expert_notes, l.customer_request, l.salesperson_name_snapshot${joinUser ? ", u.full_name created_by_name, u.username created_by_username" : ""}
+    FROM call_logs l ${joinUser ? "LEFT JOIN users u ON u.id=l.created_by_user_id" : ""} WHERE l.customer_id=? ORDER BY l.created_at DESC, l.id DESC LIMIT 30`, [customerId]);
+  const txt = (v: unknown) => { const t = typeof v === "string" ? v.trim() : v == null ? "" : String(v); return t || null; };
+  return rows.map(l => ({ id: l.id, at: l.created_at, result: l.call_result || l.outcome || null, note: txt(l.one_line_note) ?? txt(l.subject), by: l.salesperson_name_snapshot || l.created_by_name || l.created_by_username || null,
+    subject: txt(l.subject), expertNotes: txt(l.expert_notes), customerRequest: txt(l.customer_request) }));
+}
+
 function assets(u: BbUser, customerId?: number | null) {
   return {
     quick: sabOn() ? sabQuickMessages().map(q => ({ id: q.id, title: q.title })) : [],
@@ -118,6 +147,27 @@ export function createBaleWorkspaceRouter(opts: { kick?: () => void } = {}): IRo
     }
     if (!c) return fail(res, 404, "not_found");
     res.json({ chatId: c.id, canSend: t1170History ? false : bwsBotSendable(c.bot_id), context: c.customer_id ? context(u, c.customer_id) : null, assets: assets(u, c.customer_id) });
+  });
+  /* t1363: 1-click staff credit rank in «زمینهٔ مشتری» → customers.intake_credit_rank (A|B|C1|C2|D|E), logged in customer_intake_events (same audit as PATCH /lead-intake/customers/:id/rank).
+     Allowed: admin / sales manager, the customer's own expert, or an expert who may see this customer's file in the workspace (t927 view-as / manager view grant).
+     Anyone who cannot open the chat, or sees only the restricted context, gets 404 / 403 and changes nothing. */
+  r.patch("/bale-workspace/chats/:id/credit-rank", express.json({ limit: "2kb" }), (req, res) => {
+    const u = U(res); let c = bwsChatFor(u, num(req.params.id));
+    if (!c) {
+      const x = queryRow<BwsChat>("SELECT c.id,c.bot_id,c.chat_id,c.customer_id,c.first_name,c.last_name,c.username,c.last_at,b.user_id owner_id FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.id=?", [num(req.params.id)]);
+      if (x && bbView(u) && t1170CanReadCustomerChat(u, x, t1170CustomerAccess(u, res.locals.authUser as AuthUser | undefined))) c = x;
+    }
+    if (!c) return fail(res, 404, "not_found");
+    if (!c.customer_id) return fail(res, 409, "not_linked");
+    if (!bwsCanViewCustomer(u, c.customer_id)) return fail(res, 403, "forbidden");
+    const rank = typeof req.body?.rank === "string" ? req.body.rank.trim().toUpperCase() : "";
+    if (!["A", "B", "C1", "C2", "D", "E"].includes(rank)) return fail(res, 422, "bad_rank");
+    const exists = queryRow("SELECT 1 x FROM customers WHERE id=? AND merged_into_customer_id IS NULL", [c.customer_id]);
+    if (!exists) return fail(res, 404, "not_found");
+    ensureLeadIntakeSchema(crmDb);
+    const a = res.locals.authUser as AuthUser | undefined;
+    const out = runTransaction(() => setIntakeRank(crmDb, c!.customer_id!, rank as IntakeRank, { id: u.id, label: a?.fullName || a?.username || ("کاربر " + u.id) }));
+    res.json({ chatId: c.id, customerId: c.customer_id, rank, changed: out.changed, credit: bwsCreditRank(c.customer_id) });
   });
   /* t984 «گفتگوهای بله تمام‌قد»: the customer's wallet, read-only (flag.bale_fullheight_v1; OFF = 404 like any unknown route).
      Same visibility as the context column (bwsSeesCustomer) AND as GET /api/customers/:id/wallet (bfhCanViewWallet). Never creates an account, never writes. */

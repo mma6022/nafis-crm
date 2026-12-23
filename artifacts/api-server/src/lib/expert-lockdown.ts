@@ -206,7 +206,7 @@ const ALLOW: RegExp[] = [
   // /bale-workspace/customers/<id>/… also goes through the single-customer rule below (path id). /admin/… is manager-only in the handler.
   // t1006 «برچسب‌های مشاوره» (flag.consult_tags_v1; OFF → 404): handlers re-check the FSD-36 write scope; /consult-tags/customers/<id>/… also goes through the single-customer rule below. Definitions are manager-only in the handler.
   /^\/consult-tags(\/|$)/,
-  /^\/bale-workspace\/(me|plans|training|training\/\d+\/file|invites\/\d+|chats\/\d+\/(context|wallet|stars|plan-terms|invite|training\/\d+)|customers\/\d+\/(brief|invite))$/,
+  /^\/bale-workspace\/(me|plans|training|training\/\d+\/file|invites\/\d+|chats\/\d+\/(context|wallet|stars|credit-rank|plan-terms|invite|training\/\d+)|customers\/\d+\/(brief|invite))$/,
 ];
 /** REMINDER-68: the expert's own (not merged) customer — opens READ of the file/history/notes, «ثبت یادآور» and «ارتقا به اولویت ۱»
  *  for every own customer (not only today's list). The customers list/menu stays closed; other experts' customers stay 403/404. */

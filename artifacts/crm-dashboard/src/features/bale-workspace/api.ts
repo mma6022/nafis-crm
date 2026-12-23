@@ -13,9 +13,9 @@ export type BwsContext = {
   customer: { id: number; name: string; phone: string | null; nationalCode: string | null; expert: string | null };
   stars: number;
   dossier: { job: string | null; purpose: string | null; amountToman: number | null; guarantor: string | null; bounced: boolean | null; fromSite: boolean } | null;
-  credit: { grade: string | null; panel: boolean; lastAt?: string | null; valid?: boolean; colour?: string | null; colourCode?: number | string | null; bounced?: number | null; debtRial?: number | null };
+  credit: { grade: string | null; panel: boolean; officialRank?: string | null; officialScore?: number | null; intakeRank?: string | null; declaredRank?: string | null; rank?: string | null; rankSource?: 'official' | 'staff' | 'declared' | 'none'; lastAt?: string | null; valid?: boolean; colour?: string | null; colourCode?: number | string | null; bounced?: number | null; debtRial?: number | null };
   cases: { id: number; plan: string | null; status: string | null; stage: string | null; amount: number | null; at: string }[];
-  calls: { id: number; at: string; result: string | null; note: string | null; by: string | null }[];
+  calls: { id: number; at: string; result: string | null; note: string | null; by: string | null; subject?: string | null; expertNotes?: string | null; customerRequest?: string | null }[];
   explained: { planId: number; name: string; at: string; by: string | null; messageId: number | null }[];
   invites: BwsInvite[];
 } | { restricted: true; customer: { id: number; name: string; expert: string | null } };
