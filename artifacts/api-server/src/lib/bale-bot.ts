@@ -129,7 +129,23 @@ export function ensureBaleBotDirIndex(): void {
   try { crmDb.exec("CREATE INDEX IF NOT EXISTS ix_bbm_chat_dir ON bale_bot_messages(chat_row, dir, id)"); } catch { /* already there or no db */ }
   dirIndexReady = true;
 }
-export const _resetSchemaFlagForTests = () => { schemaReady = false; dirIndexReady = false; };
+export const _resetSchemaFlagForTests = () => { schemaReady = false; dirIndexReady = false; sentViaReady = false; };
+/** t1361: which bot (bale_bots.id) actually delivered an outbound row — the expert's own bot, the shared «نفیس وام» bot, or the own-bot fallback.
+ *  Delete / edit must call Bale with the token of the bot that sent the message. NULL = older row (resolved from bale_bot_log / retry). */
+let sentViaReady = false;
+export function ensureBaleBotSentViaColumn(): void {
+  if (sentViaReady) return;
+  try {
+    const cols = queryRows<{ name: string }>("PRAGMA table_info(bale_bot_messages)");
+    if (cols.length && !cols.some((c) => c.name === "sent_via_bot_id")) crmDb.exec("ALTER TABLE bale_bot_messages ADD COLUMN sent_via_bot_id INTEGER");
+    sentViaReady = cols.length > 0;
+  } catch { /* table not there yet or column added concurrently */ }
+}
+function recordSentVia(msgId: number, botId: number | null | undefined): void {
+  if (!botId) return;
+  ensureBaleBotSentViaColumn();
+  try { executeChanges("UPDATE bale_bot_messages SET sent_via_bot_id=? WHERE id=?", [botId, msgId]); } catch { /* never breaks a delivered send */ }
+}
 
 /** Audit: ids, codes and counts only — never a token, phone or message text. */
 export function bbLog(o: { userId?: number | null; botId?: number | null; chatRow?: number | null; customerId?: number | null; action: string; outcome: string; detail?: Record<string, string | number | boolean | null> }) {
@@ -618,6 +634,7 @@ export async function attemptSend(msgId: number): Promise<void> {
     const pr = await safirSend(key, botNum, phone, m.text, paidMarkup(markupOf()), `nafisvam-out-${m.id}`);
     if (pr.ok) {
       executeChanges("UPDATE bale_bot_messages SET status='sent', bale_message_id=NULL, sent_at=?, error_code=NULL, retry_at=NULL WHERE id=?", [now(), m.id]);
+      recordSentVia(m.id, sb.id);
       bbLog({ userId: m.author_user_id, botId: sb.id, chatRow: m.chat_row, customerId: m.chat_customer_id, action: "send", outcome: "sent", detail: { kind: m.kind, via: "business_paid", safirId: pr.messageId, cost: pr.cost } });
       shSendHooks?.shOnOutboxSettled(m.id, "sent", null);
       return true;
@@ -671,6 +688,7 @@ export async function attemptSend(msgId: number): Promise<void> {
   }
   if (r.ok) {
     executeChanges("UPDATE bale_bot_messages SET status='sent', bale_message_id=?, sent_at=?, error_code=NULL, retry_at=NULL WHERE id=?", [r.result?.message_id ?? null, now(), m.id]);
+    recordSentVia(m.id, bot!.id);
     bbLog({ userId: m.author_user_id, botId: bot!.id, chatRow: m.chat_row, action: "send", outcome: "sent", detail: { kind: m.kind, via } });
     shSendHooks?.shOnOutboxSettled(m.id, "sent", null);
     return;
@@ -815,6 +833,7 @@ export function messageView(m: any, ownerId: number | null = null, opts?: { hide
   if (ownerId == null && m.dir === "out") ownerId = queryRow<{ u: number }>("SELECT b.user_id u FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.id=?", [m.chat_row])?.u ?? null;
   const author = m.dir === "out" ? authorLabel(m.author_user_id, ownerId) : null;
   const ageH = (Date.now() - Date.parse(m.sent_at ?? m.created_at)) / 3_600_000;
+  const paidOnly = m.dir === "out" && m.status === "sent" && !m.deleted_at && isPaidOnlyMessage(m);
   let text = m.deleted_at ? null : m.text as string | null;
   let contact = m.kind === "contact" ? { phone: m.contact_phone as string | null, name: m.contact_name as string | null, own: m.contact_own === 1, hidden: false } : null;
   if (opts?.hidePhone) {
@@ -837,6 +856,85 @@ export function messageView(m: any, ownerId: number | null = null, opts?: { hide
     retryable: m.dir === "out" && m.status === "failed" && !bx?.noRetry && !!shSendHooks?.shRetryable(m.error_code),
     campaign: bx?.campaign ? true : undefined,
     auto: m.dir === "out" && !m.deleted_at && !!shSendHooks?.shAutoKeyboard(m.keyboard),
-    author, canEdit: m.dir === "out" && m.status === "sent" && m.kind === "text" && !m.deleted_at && !m.keyboard && !bx?.campaign,
-    canDelete: m.dir === "out" && m.status === "sent" && !m.deleted_at && ageH < BB_LIMITS.deleteHours, deleteExpired: m.dir === "out" && m.status === "sent" && !m.deleted_at && ageH >= BB_LIMITS.deleteHours };
+    author, canEdit: m.dir === "out" && m.status === "sent" && m.kind === "text" && !m.deleted_at && !m.keyboard && !bx?.campaign && !paidOnly,
+    canDelete: m.dir === "out" && m.status === "sent" && !m.deleted_at && ageH < BB_LIMITS.deleteHours && !paidOnly, deleteExpired: m.dir === "out" && m.status === "sent" && !m.deleted_at && ageH >= BB_LIMITS.deleteHours && !paidOnly,
+    ...(paidOnly ? { notDeletableReason: "paid_not_deletable" } : {}) };
+}
+
+/* ---------------- t1361: delete / edit of a sent message with the bot that actually sent it ---------------- */
+/** Shared «نفیس وام» bot row regardless of its live state (its token is still needed to delete what it sent). */
+export function sharedBotAny(): BotRow | undefined {
+  return queryRow<BotRow>("SELECT * FROM bale_bots WHERE user_id=?", [BB_SHARED_BOT_USER_ID]);
+}
+/** Outbound row delivered by the paid Safir business service: no Bale message id exists, so Bale cannot delete / edit it.
+ *  Only Bale rows (bot owner >= 0); Telegram / Rubika / WhatsApp / Instagram rows keep their current behaviour. */
+export function isPaidOnlyMessage(m: { id: number; chat_row: number; bale_message_id?: number | null; sent_at?: string | null; created_at?: string | null }): boolean {
+  const owner = queryRow<{ u: number }>("SELECT b.user_id u FROM bale_bot_chats c JOIN bale_bots b ON b.id=c.bot_id WHERE c.id=?", [m.chat_row]);
+  if (owner && Number(owner.u) < 0) return false;
+  if (m.bale_message_id != null) return false;
+  return true;
+}
+export type BaleMutTarget =
+  | { ok: true; chatId: string; bot: BotRow; token: string; fallback: { bot: BotRow; token: string } | null; via: string }
+  | { ok: false; error: "paid_not_deletable" | "bot_off" };
+/** Resolve chat_id + token for deleteMessage / editMessageText of an outbound row. */
+export function resolveBaleMutationTarget(m: any, c: any): BaleMutTarget {
+  ensureBaleBotSentViaColumn();
+  if (isPaidOnlyMessage(m)) return { ok: false, error: "paid_not_deletable" };
+  let chatId = String(c.chat_id); let chatBotId = Number(c.bot_id);
+  if (isPaidChatId(chatId)) {
+    // tel: placeholder chat: a rerouted send went to the customer's real Bale chat (t1024) — delete / edit there.
+    const real = liveBaleChatForCustomer(c.customer_id);
+    if (!real) return { ok: false, error: "paid_not_deletable" };
+    chatId = String(real.chat_id); chatBotId = Number(real.bot_id);
+  }
+  const chatBot = botById(chatBotId);
+  const shared = sharedBotAny();
+  const tok = (b: BotRow | undefined | null) => (b ? botToken(b) : null);
+  const sv = queryRow<{ v: number | null }>("SELECT sent_via_bot_id v FROM bale_bot_messages WHERE id=?", [m.id])?.v ?? null;
+  if (sv != null) {
+    const b = botById(Number(sv)); const t = tok(b);
+    if (b && t) return { ok: true, chatId, bot: b, token: t, fallback: null, via: "sent_via" };
+  }
+  // Older row (sent_via_bot_id NULL): did bale_bot_log record this send as delivered by the shared bot?
+  let loggedShared = false;
+  if (shared && chatBot && shared.id !== chatBot.id) {
+    const at = m.sent_at ?? m.created_at;
+    const lg = at ? queryRow<{ bot_id: number | null; detail: string | null }>(
+      "SELECT bot_id, detail FROM bale_bot_log WHERE chat_row=? AND action='send' AND outcome='sent' ORDER BY ABS(julianday(at) - julianday(?)) ASC, id DESC LIMIT 1",
+      [m.chat_row, at]) : undefined;
+    loggedShared = !!lg && Number(lg.bot_id) === shared.id && /"via":"shared"/.test(lg.detail ?? "");
+  }
+  if (loggedShared && shared) {
+    const st = tok(shared);
+    if (st) { const ot = tok(chatBot); return { ok: true, chatId, bot: shared, token: st, fallback: chatBot && ot && chatBot.id !== shared.id ? { bot: chatBot, token: ot } : null, via: "log_shared" }; }
+  }
+  const ot = tok(chatBot);
+  if (!chatBot || !ot) {
+    const st = tok(shared); if (shared && st && chatBot && shared.id !== chatBot.id) return { ok: true, chatId, bot: shared, token: st, fallback: null, via: "shared_only" };
+    return { ok: false, error: "bot_off" };
+  }
+  const st = shared && shared.id !== chatBot.id ? tok(shared) : null;
+  return { ok: true, chatId, bot: chatBot, token: ot, fallback: shared && st ? { bot: shared, token: st } : null, via: "chat_bot" };
+}
+/** Bale said the message is not there for this bot (wrong bot token, or already gone). */
+export const baleNotFound = (r: ApiResult) => !r.ok && !r.network && (r.code === 404 || /not found|message to (delete|edit) not found|message_id_invalid/i.test(r.description ?? ""));
+export const baleCantChange = (r: ApiResult) => !r.ok && !r.network && /can.?t be (deleted|edited)|cannot be (deleted|edited)|message can.?t be/i.test(r.description ?? "");
+/** Call Bale with the resolved token; on not-found, retry once with the fallback bot (older shared-bot rows). */
+export async function baleMutate(tg: Extract<BaleMutTarget, { ok: true }>, method: "deleteMessage" | "editMessageText", body: Record<string, unknown>): Promise<{ r: ApiResult; bot: BotRow; retried: boolean }> {
+  let r = await baleCall(tg.token, method, { chat_id: tg.chatId, ...body });
+  let bot = tg.bot; let retried = false;
+  if (!r.ok && tg.fallback && baleNotFound(r)) {
+    retried = true;
+    const r2 = await baleCall(tg.fallback.token, method, { chat_id: tg.chatId, ...body });
+    if (r2.ok || !baleNotFound(r2)) { r = r2; bot = tg.fallback.bot; }
+  }
+  return { r, bot, retried };
+}
+export function baleMutErrCode(r: ApiResult): string {
+  if (r.ok) return "bale_error";
+  if (r.network) return "network";
+  if (baleNotFound(r)) return "bale_message_not_found";
+  if (baleCantChange(r)) return "bale_cant_change";
+  return "bale_error";
 }
