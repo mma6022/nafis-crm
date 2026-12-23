@@ -183,7 +183,7 @@ export function shapeDraft(r: any, u: AuthUser | null, nowMs = Date.now()) {
     feeChargeId: r.fee_charge_id == null ? null : Number(r.fee_charge_id),
     feeAmountToman: r.fee_charge_id == null ? null : String(r.fee_amount_toman), feePaidAt: r.fee_paid_at ?? null,
     feeByCustomer: r.fee_actor_customer_id != null,
-    paid, locked: r.fee_charge_id != null,
+    paid, feePaid: paid, locked: r.fee_charge_id != null,
     salespersonId: r.customer_salesperson_id ?? null, salespersonName: r.salesperson_name ?? null,
     createdByUserId: r.created_by_user_id ?? null, createdByName: r.created_by_name || r.created_by_username || null,
     updatedByName: r.updated_by_name || r.updated_by_username || null,
@@ -315,7 +315,18 @@ export function openDraftForCustomer(customerId: number, u: AuthUser | null) {
   return r ? shapeDraft(r, u) : null;
 }
 export function listOpenDraftsForCustomer(customerId: number, u: AuthUser | null) {
-  return queryRows<any>(`${SELECT} WHERE d.customer_id=? AND ${OPEN} ORDER BY d.id ASC`, [customerId]).map((r) => shapeDraft(r, u));
+  // t1362: the Step 1 modal cards show the plan name; a draft saved with only planId gets the name from loan_plans.
+  const names = new Map<number, string>();
+  return queryRows<any>(`${SELECT} WHERE d.customer_id=? AND ${OPEN} ORDER BY d.updated_at DESC, d.id DESC`, [customerId]).map((r) => {
+    const d = shapeDraft(r, u);
+    if (d.planId != null && !d.planName) {
+      const id = Number(d.planId);
+      if (!names.has(id)) names.set(id, String(queryRow<any>("SELECT name FROM loan_plans WHERE id=?", [id])?.name ?? ""));
+      const name = names.get(id);
+      if (name) d.planName = name;
+    }
+    return d;
+  });
 }
 
 // ---------------------------------------------------------------- writing

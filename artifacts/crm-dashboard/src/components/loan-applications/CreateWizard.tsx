@@ -17,6 +17,7 @@ import { useMultiCaseCustomer, useMultiCaseStatus } from "@/lib/multi-case";
 import { SamePlanBlock } from "@/components/multi-case/CaseContextPicker";
 import { MULTI_CASE_POPULAR_HEADING, MULTI_CASE_POPULAR_LINE, MULTI_CASE_UNREADY_PLAN, multiCasePlanLabel, multiCaseUnreadyReason, withPlanPrefix, caseDisplayLabel} from "@/lib/multi-case-plan-label";
 import { CidChip, faCaseStage, faDigits, faLatinRanks } from "@/components/multi-case/CaseContextPicker";
+import { OpenDraftsChoiceDialog } from "./OpenDraftsChoiceDialog";
 import { DRAFTS_KEY, DraftHttpError, filingFeeIdempotencyKey, openPreRegistrationFor, type OpenPreRegistration, canUseDrafts, draftsApi, tehranTime, type DraftPayload, type RequestDraft } from "@/lib/request-drafts";
 import { toast } from "@/hooks/use-toast";
 import "./request-drafts.css";
@@ -178,7 +179,7 @@ const STEP_LEADS: Record<number, string> = {
   10: "اطلاعات را بازبینی و پرونده را ثبت کنید.",
 };
 
-export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCustomer, serverDraftId, requestKey }: { onClose: () => void; initialCustomerId?: number; resumeDraft?: boolean; fromCustomer?: boolean; serverDraftId?: number; requestKey?: string | null }) {
+export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCustomer, serverDraftId, requestKey: requestKeyProp }: { onClose: () => void; initialCustomerId?: number; resumeDraft?: boolean; fromCustomer?: boolean; serverDraftId?: number; requestKey?: string | null }) {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const reduceMotion = useReducedMotion();
@@ -235,7 +236,20 @@ export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCust
   // Resume guard: this customer's paid fee already made a case → continue there (no second charge).
   const [existingCase, setExistingCase] = useState<OpenPreRegistration | null>(null);
   const multiStatus = useMultiCaseStatus();
-  const multiOn = multiStatus.data?.enabled === true && Boolean(requestKey);
+  // t1362 (FSD-131): multi-case depends only on the flag, never on a requestKey in the URL. Entry points that open the
+  // wizard without a key (customer page after a call, drafts queue, files board, kanban, old links) get a client key here.
+  const multiOn = multiStatus.data?.enabled === true;
+  const [requestKey, setRequestKey] = useState<string | null>(requestKeyProp ?? null);
+  const requestKeyRef = useRef<string | null>(requestKeyProp ?? null);
+  const newRequestKey = () => { const k = crypto.randomUUID(); requestKeyRef.current = k; setRequestKey(k); return k; };
+  useEffect(() => {
+    if (multiStatus.isLoading || !multiOn || requestKeyRef.current || resumeDraft || serverDraftId) return;
+    newRequestKey();
+  }, [multiStatus.isLoading, multiOn, resumeDraft, serverDraftId]);
+  // Open drafts of the chosen customer, shown in the Step 1 choice modal (multi-case only).
+  const [openDraftChoices, setOpenDraftChoices] = useState<RequestDraft[] | null>(null);
+  const [choiceBusy, setChoiceBusy] = useState(false);
+  const [choiceError, setChoiceError] = useState('');
   const [mcHost, setMcHost] = useState<HTMLElement | null>(null);
   const [mcIntro, setMcIntro] = useState(false);
   const introArmed = useRef(false);
@@ -402,21 +416,73 @@ export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCust
   const createFor = async (customer: Customer): Promise<boolean> => {
     setSaveState('saving');
     try {
-      const d = await draftsApi.create(customer.id, latest.current.step, latest.current.payload, multiOn ? requestKey : null);
+      const d = await draftsApi.create(customer.id, latest.current.step, latest.current.payload, multiOn ? requestKeyRef.current : null);
       setSrv(d); setSaveState('saved'); setHydrated(true);
       void queryClient.invalidateQueries({ queryKey: DRAFTS_KEY });
       return true;
     } catch (e) {
-      if (e instanceof DraftHttpError && e.status === 409 && e.data?.draft) { setSaveState('idle'); setDupDraft(e.data.draft); return false; }
+      if (e instanceof DraftHttpError && e.status === 409 && e.data?.draft) {
+        setSaveState('idle');
+        if (multiOn) { const list = await openDraftsOf(customer.id); setOpenDraftChoices(list.length ? list : [e.data.draft]); if (stepNow.current !== 1) { pendingSub.current = 0; setStep(1); } }
+        else setDupDraft(e.data.draft);
+        return false;
+      }
       setSaveState('offline'); return false;
     }
+  };
+  /** Multi-case: every open draft of this customer (legacy + keyed), as returned for the Step 1 modal cards. */
+  const openDraftsOf = async (customerId: number): Promise<RequestDraft[]> => {
+    const bundle = await draftsApi.byCustomer(customerId);
+    const rows = bundle.drafts ?? (bundle.draft ? [bundle.draft] : []);
+    return rows.filter((row) => row.customerId === customerId && row.status === 'pending_registration');
   };
   /** Called before leaving step 1 (and on entry): makes sure this customer has a server draft. */
   const ensureDraft = async (): Promise<boolean> => {
     if (!draftsAllowedNow || !selectedCustomer) return true;
+    if (multiStatus.isLoading) return false;
     if (srvRef.current && srvRef.current.customerId === selectedCustomer.id) return saveState === 'offline' ? flush() : true;
     if (srvRef.current) setSrv(null); // customer changed: the previous draft stays in the queue
+    if (multiOn) {
+      if (!requestKeyRef.current) newRequestKey();
+      try {
+        const open = await openDraftsOf(selectedCustomer.id);
+        const mine = open.find((row) => row.requestKey && row.requestKey === requestKeyRef.current);
+        if (mine) { await hydrate(mine); return true; }
+        if (open.length) { setChoiceError(''); setOpenDraftChoices(open); setHydrated(true); if (stepNow.current !== 1) { pendingSub.current = 0; setStep(1); } return false; }
+      } catch (e) {
+        if (e instanceof DraftHttpError && e.offline) { setSaveState('offline'); return false; }
+      }
+    }
     return createFor(selectedCustomer);
+  };
+  /** Step 1 modal: «ثبت درخواست جدید برای طرح دیگر» — a fresh key, a new keyed draft; existing open drafts stay untouched. */
+  const startNewForOtherPlan = async () => {
+    if (!selectedCustomer || choiceBusy) return;
+    setChoiceBusy(true); setChoiceError('');
+    try {
+      newRequestKey();
+      setSrv(null); setResumeInfo(null);
+      const ok = await createFor(selectedCustomer);
+      if (ok) {
+        setOpenDraftChoices(null);
+        if (stepNow.current === 1) handleNext(1);
+      }
+    } finally { setChoiceBusy(false); }
+  };
+  /** Step 1 modal: «ادامهٔ درخواست نیمه‌کاره» / «ادامه ←» — resume exactly that draft. */
+  const continueOpenDraft = async (d: RequestDraft) => {
+    if (choiceBusy || !d.canContinue) return;
+    setChoiceBusy(true); setChoiceError('');
+    try {
+      requestKeyRef.current = d.requestKey ?? null; setRequestKey(d.requestKey ?? null);
+      setOpenDraftChoices(null);
+      await hydrate(d);
+    } finally { setChoiceBusy(false); }
+  };
+  const chooseOtherCustomer = () => {
+    setOpenDraftChoices(null); setChoiceError(''); setDupDraft(null); setSrv(null); selectCustomer(null); setResumeInfo(null); setSaveState('idle');
+    if (multiOn) newRequestKey();
+    if (stepNow.current !== 1) { pendingSub.current = 0; setStep(1); }
   };
   const goDisplay = (n: number) => {
     const t = WIZARD_DISPLAY_STEPS[Math.min(Math.max(n, 2), WIZARD_TOTAL_STEPS) - 1];
@@ -425,6 +491,8 @@ export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCust
     if (t.s === stepNow.current) setSub(t.p); else setStep(t.s as 1 | 2 | 3 | 4 | 5 | 6);
   };
   const hydrate = async (d: RequestDraft) => {
+    if (multiOn && (d.requestKey ?? null) !== requestKeyRef.current) { requestKeyRef.current = d.requestKey ?? null; setRequestKey(d.requestKey ?? null); }
+    setOpenDraftChoices(null);
     setSrv(d); setResumeInfo(d); setSaveState('saved'); setDupDraft(null);
     const p = d.payload ?? {};
     // «نادیده گرفتن رتبه» is never restored silently: every use needs a fresh written reason (logged server-side).
@@ -467,11 +535,19 @@ export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCust
   const openServerDraft = async (customerId: number, draftId?: number) => {
     try {
       const bundle = draftId ? { draft: await draftsApi.get(draftId), drafts: undefined as undefined } : await draftsApi.byCustomer(customerId);
-      const d = requestKey
-        ? (bundle.drafts?.find((row) => row.requestKey === requestKey) ?? (bundle.draft?.requestKey === requestKey ? bundle.draft : null))
-        : bundle.draft;
+      const key = requestKeyRef.current;
+      const explicitResume = Boolean(draftId) || Boolean(resumeDraft);
+      const d = draftId ? bundle.draft
+        : key
+          ? (bundle.drafts?.find((row) => row.requestKey === key) ?? (bundle.draft?.requestKey === key ? bundle.draft : null))
+          : bundle.draft;
       if (d && d.customerId === customerId && d.status === 'pending_registration') { await hydrate(d); return; }
       if (draftId) setDraftNotice('این درخواست دیگر در انتظار ثبت نیست؛ درخواست تازه شروع شد.');
+      // t1362: a NEW request (not «ادامه») for a customer with open drafts → Step 1 choice modal, never the old block.
+      if (multiOn && !explicitResume && !draftId) {
+        const open = (bundle.drafts ?? (bundle.draft ? [bundle.draft] : [])).filter((row) => row.customerId === customerId && row.status === 'pending_registration');
+        if (open.length) { setChoiceError(''); setOpenDraftChoices(open); setHydrated(true); if (stepNow.current !== 1) { pendingSub.current = 0; setStep(1); } return; }
+      }
     } catch (e) {
       if (e instanceof DraftHttpError && e.offline) {
         setSaveState('offline');
@@ -488,7 +564,7 @@ export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCust
       setSaveState('saving');
       try {
         const payload = { ...(local.planId ? { planId: local.planId } : {}), ...(local.amount ? { amount: local.amount } : {}), ...(local.duration ? { duration: local.duration } : {}) } as DraftPayload;
-        const d = await draftsApi.create(c.id, local.step, payload, multiOn ? requestKey : null);
+        const d = await draftsApi.create(c.id, local.step, payload, multiOn ? requestKeyRef.current : null);
         void queryClient.invalidateQueries({ queryKey: DRAFTS_KEY });
         await hydrate(d); return;
       } catch (e) {
@@ -533,7 +609,8 @@ export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCust
   const [restoredDraft, setRestoredDraft] = useState(false);
   useEffect(() => {
     if (entryApplied.current || !initialCustomerId || !entryCustomer.data || !session.data) return;
-    if (requestKey && multiStatus.isLoading) return;
+    if (multiStatus.isLoading) return;
+    if (multiOn && !requestKeyRef.current && !resumeDraft && !serverDraftId) return; // wait for the generated client key
     entryApplied.current = true;
     selectCustomer(entryCustomer.data as unknown as Customer);
     setStep(2);
@@ -547,7 +624,7 @@ export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCust
         setRestoredDraft(true);
       }
     });
-  }, [entryCustomer.data, initialCustomerId, resumeDraft, session.data, userId, serverDraftId, requestKey, multiStatus.isLoading]);
+  }, [entryCustomer.data, initialCustomerId, resumeDraft, session.data, userId, serverDraftId, requestKey, multiStatus.isLoading, multiOn]);
   useEffect(() => {
     const restore = draftRestore.current;
     if (!restore || !selectedPlan || selectedPlan.planId !== restore.planId) return;
@@ -1052,7 +1129,11 @@ export function CreateWizard({ onClose, initialCustomerId, resumeDraft, fromCust
           : <p>پیش‌نویس روی همین دستگاه ذخیره شد و بعداً از فهرست درخواست‌ها یا پرونده مشتری قابل ادامه است.</p>}
         <p>هزینه پرداخت‌شده، مدارک و استعلام‌ها روی سرور ثبت شده‌اند.</p>
       </ConfirmDialog> : null}
-      {dupDraft ? <ConfirmDialog title="یک درخواست نیمه‌کاره برای این مشتری هست" confirmLabel="ادامه‌ی همان درخواست" cancelLabel="انتخاب مشتری دیگر" tone="primary" testId="wizard-duplicate-dialog"
+      {openDraftChoices && selectedCustomer && multiOn ? <OpenDraftsChoiceDialog customer={selectedCustomer} drafts={openDraftChoices} busy={choiceBusy} error={choiceError}
+        onNew={() => { void startNewForOtherPlan(); }}
+        onContinue={(d) => { void continueOpenDraft(d); }}
+        onOtherCustomer={chooseOtherCustomer} /> : null}
+      {dupDraft && !(multiOn && openDraftChoices) ? <ConfirmDialog title="یک درخواست نیمه‌کاره برای این مشتری هست" confirmLabel="ادامه‌ی همان درخواست" cancelLabel="انتخاب مشتری دیگر" tone="primary" testId="wizard-duplicate-dialog"
         onConfirm={() => { if (dupDraft.canContinue) void hydrate(dupDraft); }}
         onClose={() => { setDupDraft(null); setSrv(null); selectCustomer(null); setResumeInfo(null); setSaveState('idle'); if (step !== 1) { pendingSub.current = 0; setStep(1); } }}>
         <p><b>{dupDraft.customerName}</b> <CustomerIdBadge id={dupDraft.customerId} /> · مرحله {fa(dupDraft.step)} از {fa(dupDraft.totalSteps)} ({dupDraft.stepLabel}){dupDraft.paid ? ' · هزینه‌ی پرونده واریز شده' : ''}</p>

@@ -228,6 +228,7 @@ export function createAssistants(deps: Deps) {
   /* ---------------- scope ---------------- */
   const SF_PLAN = "COALESCE(a.plan_id, CASE WHEN json_valid(a.plan_ids) THEN CAST(json_extract(a.plan_ids,'$[0]') AS INTEGER) ELSE CAST(a.plan_ids AS INTEGER) END)";
   const hasTable = (n: string) => Boolean(row("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", n));
+  const hasColumn = (t: string, c: string) => /^[a-z_]+$/.test(t) && rows<{ name: string }>(`PRAGMA table_info(${t})`).some((x) => x.name === c);
   /** SQL predicate over alias `c` + params: the customers this assistant may see. */
   function scopeSql(a: any): { sql: string; params: any[] } {
     const base = "c.merged_into_customer_id IS NULL";
@@ -1450,6 +1451,7 @@ export function createAssistants(deps: Deps) {
   };
   const pfOpenDraft = (cid: number) => hasTable("loan_request_drafts") ? row<any>(`SELECT d.*, f.application_id AS fee_application_id FROM loan_request_drafts d
       LEFT JOIN loan_filing_fee_charges f ON f.id=d.fee_charge_id WHERE d.customer_id=? AND d.deleted_at IS NULL AND (f.id IS NULL OR f.application_id IS NULL)
+      ${hasColumn("loan_request_drafts", "request_key") ? "AND d.request_key IS NULL" : ""}
       ORDER BY d.id DESC LIMIT 1`, cid) : undefined;
   const pfParse = (raw: unknown): Record<string, any> => { try { const v = JSON.parse(String(raw ?? "{}")); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
   const pfView = (d: any, cid: number) => d ? { id: Number(d.id), customerId: cid, status: d.status, step: Number(d.step), version: Number(d.version),

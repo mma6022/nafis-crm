@@ -139,6 +139,7 @@ export default function LoanApplications() {
   const multiStatus = useMultiCaseStatus();
   const [freshRequestKey, setFreshRequestKey] = useState<string | null>(null);
   const openFreshWizard = () => {
+    // t1362: while the multi-case status is still loading, pass no key; CreateWizard generates one itself once the flag is known ON.
     setFreshRequestKey(multiStatus.data?.enabled ? crypto.randomUUID() : null);
     setWizardOpen(true);
   };
