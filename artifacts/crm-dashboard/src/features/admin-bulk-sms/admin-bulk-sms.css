@@ -722,7 +722,7 @@ html[data-theme="dark"] .absms-tab.is-active {
 /* Mobile 390 responsive rules */
 @media (max-width: 767px) {
   .absms {
-    padding: 8px 10px 24px;
+    padding: 8px 10px 100px;
   }
   .absms-card {
     padding: 14px 12px;

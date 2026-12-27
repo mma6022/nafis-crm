@@ -1032,7 +1032,7 @@ export function BulkSmsWizard({ me, initialTemplate, onTemplateApplied, onCampai
               <div style={{ fontWeight: 700, marginTop: 4 }}>
                 {mode === 'webservice' ? (
                   <>
-                    متن آزاد · خط <bdi dir="ltr">{me.defaultFromNumber}</bdi>
+                    متن آزاد · خط <bdi dir="ltr" style={{ direction: "ltr", unicodeBidi: "isolate", display: "inline-block" }}>{me.defaultFromNumber}</bdi>
                   </>
                 ) : (
                   <>
