@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { adminBulkSmsWorker } from "./lib/admin-bulk-sms";
 import { startAfterCallMonitor } from "./lib/voip-after-call";
 import { startTranscriptWorker } from "./lib/recording-transcript-jobs";
 import { startWalletPaymentRecovery } from "./lib/wallet-payment-recovery";
@@ -63,6 +64,7 @@ app.listen(port, (err) => {
     logger.error({ err }, "perf indexes not ensured");
   }
   startAfterCallMonitor();
+  adminBulkSmsWorker.start();
   startTranscriptWorker();
   startWalletPaymentRecovery();
   startExpertReminderSmsWorker();
@@ -73,3 +75,6 @@ app.listen(port, (err) => {
   startGlNightlyCompare(crmDb, logger); // inert unless gl.nightly_compare is ON; report only
   startPlanRateAlerts(logger); // daily 09:00 Tehran; CRM-internal admin rows only (nothing is sent); PLAN_RATE_ALERTS_DISABLED=1 in tests
 });
+
+process.on("SIGTERM", () => adminBulkSmsWorker.stop());
+process.on("SIGINT", () => adminBulkSmsWorker.stop());

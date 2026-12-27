@@ -1,3 +1,4 @@
+import BulkSmsPage from '@/features/admin-bulk-sms/BulkSmsPage';
 import { type ReactNode, Suspense, lazy, useEffect, useRef } from 'react';
 import FilesGate from "@/features/files-carousel/FilesGate";
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
@@ -416,6 +417,7 @@ function AppWithRoutes() {
                       <BaleRoute><BaleAutoreply /></BaleRoute>
                     </Route>
                     <Route path="/settings/menus"><MenuManagerPage /></Route>
+                    <Route path="/admin/bulk-sms"><AdminOnlyRoute><BulkSmsPage /></AdminOnlyRoute></Route>
                     <Route path="/settings/releases">
                       <AdminOnlyRoute><Releases /></AdminOnlyRoute>
                     </Route>
