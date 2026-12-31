@@ -482,9 +482,14 @@ export default function Customers() {
     {callStatusOn ? <div className="csx-chips csf-chips" role="radiogroup" aria-label="وضعیت تماس" data-testid="select-filter-call-status">
       <span className="csx-meta csf-lbl">وضعیت تماس:</span>
       <button type="button" role="radio" className="csx-chip" aria-checked={!callStatusActive} data-testid="filter-call-status-all" onClick={() => { setCallStatus(''); resetPaging(); }}>همه</button>
-      {CALL_STATUS_FILTERS.map(([value, label]) => (
-        <button key={value} type="button" role="radio" className="csx-chip" aria-checked={callStatusActive === value} data-testid={'filter-call-status-' + value} title={CALL_STATUS_TIPS[value]} onClick={() => { setCallStatus(callStatusActive === value ? '' : value); resetPaging(); }}>{label}</button>
-      ))}
+      {CALL_STATUS_FILTERS.flatMap(([value, label]) => {
+        const chip = <button key={value} type="button" role="radio" className="csx-chip" aria-checked={callStatusActive === value} data-testid={'filter-call-status-' + value} title={CALL_STATUS_TIPS[value]} onClick={() => { setCallStatus(callStatusActive === value ? '' : value); resetPaging(); }}>{label}</button>;
+        return value === 'result:answered' ? [
+          <span key="latest-call-divider" className="csf-call-divider" aria-hidden="true" />,
+          <span key="latest-call-label" className="csx-meta csf-lbl csf-call-latest">آخرین تماس:</span>,
+          chip,
+        ] : [chip];
+      })}
     </div> : null}
     </div>
 
