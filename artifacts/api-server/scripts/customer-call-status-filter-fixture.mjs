@@ -88,10 +88,14 @@ try {
     otherExpertNoAnswer: mk("other-expert", B),
     otherExpertNever: mk("other-expert-never", B),
     cancelledNever: mk("cancelled-never", A, "cancelled"),
+    latestOffOrBusy: mk("latest-off", A),
+    answeredThenNoAnswer: mk("answered-then-noanswer", A),
+    voipBusyLatest: mk("voip-busy-latest", A),
+    otherExpertAnswered: mk("other-expert-answered", B),
   };
-  const log = (cid, cols) => {
+  const log = (cid, cols, at = now) => {
     const keys = ["customer_id", "created_at", ...Object.keys(cols)];
-    crmDb.prepare(`INSERT INTO call_logs(${keys.join(",")}) VALUES(${keys.map(() => "?").join(",")})`).run(cid, now, ...Object.values(cols));
+    crmDb.prepare(`INSERT INTO call_logs(${keys.join(",")}) VALUES(${keys.map(() => "?").join(",")})`).run(cid, at, ...Object.values(cols));
     return Number(queryRow("SELECT MAX(id) id FROM call_logs").id);
   };
   let evSeq = 0;
@@ -114,6 +118,15 @@ try {
   log(c.legacyNote, { subject: "مشاوره", expert_notes: "صحبت شد، مدارک را می‌فرستد" });
   ev(c.unlinkedOutgoingFailed, "outgoing", "FAILED", null);
   log(c.otherExpertNoAnswer, { subject: "پیگیری", call_result: "no_answer" });
+  log(c.latestOffOrBusy, { subject: "مشاوره", call_result: "answered" }, new Date(Date.parse(now) - 72e5).toISOString());
+  log(c.latestOffOrBusy, { subject: "پیگیری", call_result: "off_or_busy" }, new Date(Date.parse(now) - 36e5).toISOString());
+  log(c.answeredThenNoAnswer, { subject: "مشاوره", call_result: "answered" }, new Date(Date.parse(now) - 72e5).toISOString());
+  log(c.answeredThenNoAnswer, { subject: "پیگیری", call_result: "no_answer" }, new Date(Date.parse(now) - 36e5).toISOString());
+  log(c.answeredThenNoAnswer, { subject: "ارتقا به اولویت ۱ توسط کاظمی" }, now);
+  { const id = log(c.voipBusyLatest, { subject: "تماس خروجی مرکز تماس (BUSY)" }, new Date(Date.parse(now) - 36e5).toISOString());
+    crmDb.prepare("INSERT INTO voip_after_call_events(external_id,phone,direction,status,started_at,ended_at,extensions_json,customer_id,call_log_id,has_recording) VALUES(?,?,?,?,?,?,?,?,?,0)")
+      .run("csf-busy-latest", "09000000000", "outgoing", "BUSY", new Date(Date.parse(now) - 36e5).toISOString(), new Date(Date.parse(now) - 36e5).toISOString(), "[]", c.voipBusyLatest, id); }
+  log(c.otherExpertAnswered, { subject: "مشاوره", call_result: "answered" });
 
   const ids = async (tok, qs) => {
     const r = await call("GET", `/customers?limit=1000&${qs}`, tok);
@@ -140,10 +153,10 @@ try {
     assert.equal((await call("GET", "/customer-call-status-filter/me", null)).status, 401);
   });
 
-  const expectNoContact = [c.never, c.onlyUpgradeNote, c.onlyInboundMissed, c.smsOnly, c.otherExpertNever, c.cancelledNever];
-  const expectNoAnswer = [c.manualNoAnswer, c.voipNoAnswer, c.legacyTextNoAnswer, c.busyThenNoAnswer, c.unlinkedOutgoingFailed, c.otherExpertNoAnswer];
+  const expectNoContact = [c.never, c.onlyUpgradeNote, c.smsOnly, c.otherExpertNever, c.cancelledNever];
+  const expectNoAnswer = [c.manualNoAnswer, c.voipNoAnswer, c.legacyTextNoAnswer, c.busyThenNoAnswer, c.unlinkedOutgoingFailed, c.otherExpertNoAnswer, c.voipBusyLatest];
 
-  await test("«بدون تماس»: never called (upgrade note / missed inbound / SMS-only do not count as a call)", async () => {
+  await test("«بدون تماس»: zero call records of any kind (missed/answered inbound count as records; upgrade note / SMS-only do not)", async () => {
     const r = await ids(adminTok, `${base}&callStatus=no_contact`);
     assert.deepEqual(r.ids, sorted(expectNoContact));
     assert.equal(r.total, expectNoContact.length);
@@ -175,6 +188,43 @@ try {
     const all = await ids(exATok, `${base}&purpose=incoming_call`);
     for (const id of [...nc.ids, ...na.ids]) assert.ok(all.ids.includes(id));
   });
+  const expectLatest = {
+    "result:answered": [c.manualAnswered, c.noAnswerThenAnswered, c.inboundAnsweredOnly, c.legacyNote, c.otherExpertAnswered],
+    "result:no_answer": [c.manualNoAnswer, c.voipNoAnswer, c.legacyTextNoAnswer, c.onlyInboundMissed, c.unlinkedOutgoingFailed, c.answeredThenNoAnswer, c.otherExpertNoAnswer],
+    "result:off_or_busy": [c.busyThenNoAnswer, c.latestOffOrBusy, c.voipBusyLatest],
+  };
+  for (const [value, expected] of Object.entries(expectLatest)) {
+    await test(`latest call result ${value}: matches customers whose latest call record has that result`, async () => {
+      const r = await ids(adminTok, `${base}&callStatus=${encodeURIComponent(value)}`);
+      assert.deepEqual(r.ids, sorted(expected));
+      assert.equal(r.total, expected.length);
+    });
+  }
+  await test("result filters combine with status and pagination", async () => {
+    const r = await call("GET", `/customers?limit=1&offset=0&${base}&status=in_progress&callStatus=${encodeURIComponent('result:answered')}`, adminTok);
+    assert.equal(r.json.items.length, 1);
+    assert.equal(Number(r.json.total), expectLatest["result:answered"].length);
+    const cxl = await ids(adminTok, `${base}&status=cancelled&callStatus=${encodeURIComponent('result:no_answer')}`);
+    assert.deepEqual(cxl.ids, []);
+  });
+  await test("expert scoping applies to result filters", async () => {
+    const r = await ids(exATok, `${base}&purpose=incoming_call&callStatus=${encodeURIComponent('result:answered')}`);
+    assert.ok(!r.ids.includes(c.otherExpertAnswered), "other expert's customer leaked");
+    assert.ok(r.ids.includes(c.manualAnswered));
+  });
+  await test("unknown result key is ignored", async () => {
+    const all = await ids(adminTok, base);
+    const r = await ids(adminTok, `${base}&callStatus=${encodeURIComponent('result:bogus')}`);
+    assert.deepEqual(r.ids, all.ids);
+  });
+  await test("flag OFF: result filter ignored", async () => {
+    setFlag(false);
+    const all = await ids(adminTok, base);
+    const r = await ids(adminTok, `${base}&callStatus=${encodeURIComponent('result:answered')}`);
+    assert.deepEqual(r.ids, all.ids);
+    setFlag(true);
+  });
+
   await test("unknown callStatus value is ignored", async () => {
     const all = await ids(adminTok, base);
     const r = await ids(adminTok, `${base}&callStatus=bogus`);

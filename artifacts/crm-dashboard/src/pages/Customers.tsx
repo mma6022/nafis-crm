@@ -52,7 +52,7 @@ const topRowClass = (c: unknown) => { const t = topOfListOf(c); return t ? (t.ki
 
 import { QuickCreditWizard } from '@/features/credit-panel/QuickCreditWizard';
 import { useCpOn } from '@/features/credit-panel/api';
-import { CALL_STATUS_FILTERS, callStatusLabel, useCallStatusFilterOn } from '@/features/customer-call-status/api';
+import { CALL_STATUS_FILTERS, CALL_STATUS_TIPS, callStatusLabel, isCallStatusFilter, useCallStatusFilterOn } from '@/features/customer-call-status/api';
 
 export default function Customers() {
   const queryClient = useQueryClient();
@@ -109,7 +109,7 @@ export default function Customers() {
   // customer call-status filter v1: «بدون تماس» / «بی‌پاسخ» (flag.customer_call_status_filter_v1).
   const callStatusOn = useCallStatusFilterOn();
   const [callStatus, setCallStatus] = useTableState('customers.callStatus', '');
-  const callStatusActive = callStatusOn && (callStatus === 'no_contact' || callStatus === 'no_answer') ? callStatus : '';
+  const callStatusActive = callStatusOn && isCallStatusFilter(callStatus) ? callStatus : '';
   const tagCatalog = useListCustomerTags({ query: { queryKey: getListCustomerTagsQueryKey() } });
   const [reviewing, setReviewing] = useState<Customer | null>(null);
   const [salespersonId, setSalespersonId] = useTableState('customers.salespersonId', '');
@@ -479,15 +479,15 @@ export default function Customers() {
           </button>;
         })}
       </div> : <p className="csx-meta" style={{ padding: '0 16px 12px', margin: 0 }}>نمای بورد فقط مشتریان «در حال انجام» را بر اساس اولویت نشان می‌دهد؛ کارت‌ها را برای تغییر اولویت بکشید.</p>}
-    </div>
-
     {callStatusOn ? <div className="csx-chips csf-chips" role="radiogroup" aria-label="وضعیت تماس" data-testid="select-filter-call-status">
       <span className="csx-meta csf-lbl">وضعیت تماس:</span>
       <button type="button" role="radio" className="csx-chip" aria-checked={!callStatusActive} data-testid="filter-call-status-all" onClick={() => { setCallStatus(''); resetPaging(); }}>همه</button>
       {CALL_STATUS_FILTERS.map(([value, label]) => (
-        <button key={value} type="button" role="radio" className="csx-chip" aria-checked={callStatusActive === value} data-testid={`filter-call-status-${value}`} title={value === 'no_contact' ? 'مشتریانی که تا حالا با آن‌ها تماسی گرفته نشده' : 'مشتریانی که با آن‌ها تماس گرفته شده ولی هیچ‌وقت جواب نداده‌اند'} onClick={() => { setCallStatus(callStatusActive === value ? '' : value); resetPaging(); }}>{label}</button>
+        <button key={value} type="button" role="radio" className="csx-chip" aria-checked={callStatusActive === value} data-testid={'filter-call-status-' + value} title={CALL_STATUS_TIPS[value]} onClick={() => { setCallStatus(callStatusActive === value ? '' : value); resetPaging(); }}>{label}</button>
       ))}
     </div> : null}
+    </div>
+
     {rvOn ? <div className="csx-chips rv-scope" role="radiogroup" aria-label="دامنه‌ی فهرست" data-testid="rv-scope">
       <button type="button" role="radio" className="csx-chip" aria-checked={!reg} onClick={() => { setRegMode(false); resetPaging(); }} data-testid="rv-scope-mine">مشتریان من</button>
       <button type="button" role="radio" className="csx-chip" aria-checked={reg} onClick={() => { setRegMode(true); resetPaging(); }} data-testid="rv-scope-registered">ثبت‌های من{rvMe.data?.count ? ` (${fa(rvMe.data.count)})` : ''}</button>

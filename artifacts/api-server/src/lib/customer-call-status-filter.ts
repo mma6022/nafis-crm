@@ -1,6 +1,6 @@
 /**
  * Customer call-status filters on «مشتریان» (flag.customer_call_status_filter_v1, stored in call_queue_settings; absent = OFF).
- * GET /customers?callStatus=no_contact | no_answer — ignored while the flag is OFF.
+ * GET /customers?callStatus=no_contact | no_answer | result:<answered|no_answer|off_or_busy> — ignored while the flag is OFF.
  *
  * Every call record of a customer is classified as one of:
  *   attempt_answered  — we called (outgoing / manually logged call) and the customer answered
@@ -10,7 +10,10 @@
  *   none              — not a call (P1 hand-off note, first-call accuracy review, «کارهای امروز ·» move rows, SMS-only notes,
  *                       click-to-call where the customer leg was never dialled)
  *
- * «بدون تماس» (no_contact): no attempt by us at all AND no answered inbound call.
+ * «بدون تماس» (no_contact): zero call records of any kind — no incoming call, no outgoing call, no call log or call report
+ *                          (owner, final). Rows that are not calls (class «none») do not count.
+ * «جواب داد» / «جواب نداد» / «خاموش یا اشغال» (result:<key>): the result of the customer's latest call record equals that
+ *                          option of «نتیجه‌ی تماس» (release 81 MANUAL_OUTCOMES, the choices on the call-log form).
  * «بی‌پاسخ»  (no_answer):  at least one attempt by us AND no answered call in either direction.
  *
  * Sources: call_logs (manual results call_result / legacy outcome, first-call form team_sales_qualifications.call_result),
@@ -20,7 +23,9 @@
 import { crmDb, queryRow } from "./crm-db";
 
 export const CUSTOMER_CALL_STATUS_FILTER_FLAG = "flag.customer_call_status_filter_v1";
-export type CustomerCallStatus = "no_contact" | "no_answer";
+export const CALL_RESULT_OPTIONS = ["answered", "no_answer", "off_or_busy"] as const;
+export type CallResultOption = (typeof CALL_RESULT_OPTIONS)[number];
+export type CustomerCallStatus = "no_contact" | "no_answer" | `result:${CallResultOption}`;
 
 export function customerCallStatusFilterOn(): boolean {
   try {
@@ -32,7 +37,9 @@ export function customerCallStatusFilterOn(): boolean {
 
 export function parseCustomerCallStatus(raw: unknown): CustomerCallStatus | null {
   const v = Array.isArray(raw) ? raw[0] : raw;
-  return v === "no_contact" || v === "no_answer" ? v : null;
+  if (v === "no_contact" || v === "no_answer") return v;
+  if (typeof v === "string" && v.startsWith("result:") && (CALL_RESULT_OPTIONS as readonly string[]).includes(v.slice(7))) return v as CustomerCallStatus;
+  return null;
 }
 
 const tableCache = new Map<string, boolean>();
@@ -142,10 +149,84 @@ function inClassSet(alias: string, classes: string[]): string {
   return `${alias}.id IN (SELECT cs.cid FROM (${recordsSql()}) cs WHERE cs.cid IS NOT NULL AND cs.k IN (${list}))`;
 }
 
+
+const provBusy = (e: string) => `upper(replace(replace(COALESCE(${e}.status,''),' ','_'),'-','_')) = 'BUSY'`;
+
+/**
+ * Call records of every customer as (cid, k, ts, res): k = class, ts = record time, res = the «نتیجه‌ی تماس» option the record
+ * stands for (answered | no_answer | off_or_busy | NULL when it cannot be told).
+ * res priority for a call_logs row: expert's call_result → legacy outcome → phone-system status → first-call form result →
+ * legacy no-answer wording; any other manually logged call counts as «جواب داد» (same default as the class logic).
+ */
+function resultRecordsSql(): string {
+  const ev = hasColumn("voip_after_call_events", "call_log_id");
+  const out: string[] = [];
+  if (hasTable("call_logs")) {
+    const cr = hasColumn("call_logs", "call_result") ? "l.call_result" : "NULL";
+    const oc = hasColumn("call_logs", "outcome") ? "l.outcome" : "NULL";
+    const ts = hasColumn("call_logs", "started_at") ? "COALESCE(l.started_at, l.created_at)" : "l.created_at";
+    const linked = ev ? "e.id IS NOT NULL" : "0";
+    const mob = ev && hasColumn("voip_after_call_events", "mobile_answered_at") ? " OR e.mobile_answered_at IS NOT NULL" : "";
+    const qual = hasTable("team_sales_qualifications")
+      ? "(SELECT tq.call_result FROM team_sales_qualifications tq WHERE tq.call_log_id=l.id ORDER BY tq.id DESC LIMIT 1)"
+      : "NULL";
+    const res = `(CASE
+      WHEN ${cr} IN ('answered','no_answer','off_or_busy') THEN ${cr}
+      WHEN ${oc} IN ('answered','follow_up','connected') THEN 'answered'
+      WHEN ${oc}='no_answer' THEN 'no_answer'
+      WHEN ${linked} AND (e.status='ANSWERED'${mob}) THEN 'answered'
+      WHEN ${linked} AND ${provBusy("e")} THEN 'off_or_busy'
+      WHEN ${linked} AND ${provNo("e")} THEN 'no_answer'
+      WHEN ${qual} IN ('answered','callback','wrong_number') THEN 'answered'
+      WHEN ${qual}='no_answer' THEN 'no_answer'
+      WHEN ${NO_ANSWER_TEXT("l")} THEN 'no_answer'
+      WHEN ${SMS_ONLY("l")} THEN NULL
+      ELSE 'answered' END)`;
+    out.push(`SELECT l.customer_id cid, ${logClassSql()} k, ${ts} ts, ${res} res FROM call_logs l ${ev ? "LEFT JOIN voip_after_call_events e ON e.call_log_id=l.id" : ""}`);
+  }
+  if (ev && hasColumn("voip_after_call_events", "customer_id")) {
+    const mob = hasColumn("voip_after_call_events", "mobile_answered_at") ? " OR e.mobile_answered_at IS NOT NULL" : "";
+    out.push(`SELECT e.customer_id cid, (CASE
+        WHEN e.direction='incoming' THEN (CASE WHEN e.status='ANSWERED'${mob} THEN 'inbound_answered' ELSE 'inbound_missed' END)
+        WHEN e.status='ANSWERED'${mob} THEN 'attempt_answered'
+        WHEN e.status='RINGING' THEN 'none'
+        ELSE 'attempt_no' END) k, e.started_at ts,
+      (CASE WHEN e.status='ANSWERED'${mob} THEN 'answered' WHEN e.status='RINGING' THEN NULL WHEN ${provBusy("e")} THEN 'off_or_busy' ELSE 'no_answer' END) res
+      FROM voip_after_call_events e WHERE e.call_log_id IS NULL AND e.customer_id IS NOT NULL${hasColumn("voip_after_call_events", "is_live") ? " AND COALESCE(e.is_live,0)=0" : ""}`);
+  }
+  if (hasColumn("voip_click_calls", "customer_id")) {
+    const linkCond = ev && hasColumn("voip_click_calls", "event_id") ? " WHERE NOT EXISTS (SELECT 1 FROM voip_after_call_events le WHERE le.id=v.event_id)" : "";
+    out.push(`SELECT v.customer_id cid, (CASE
+        WHEN v.outcome='answered' OR v.cust_status='ANSWERED' THEN 'attempt_answered'
+        WHEN v.cust_status='NOT_DIALED' OR v.state IN ('me_timeout','error') THEN 'none'
+        ELSE 'attempt_no' END) k, v.created_at ts,
+      (CASE
+        WHEN v.outcome='answered' OR v.cust_status='ANSWERED' THEN 'answered'
+        WHEN v.cust_status='NOT_DIALED' OR v.state IN ('me_timeout','error') THEN NULL
+        WHEN upper(COALESCE(v.cust_status,''))='BUSY' THEN 'off_or_busy'
+        ELSE 'no_answer' END) res
+      FROM voip_click_calls v${linkCond}`);
+  }
+  return out.length ? out.join(" UNION ALL ") : "SELECT NULL cid, 'none' k, NULL ts, NULL res WHERE 0";
+}
+
 /** WHERE fragment (no leading AND) for alias of customers. */
 export function customerCallStatusSql(status: CustomerCallStatus, alias = "c"): string {
   ensureCustomerCallStatusIndex();
+  if (status === "no_contact") {
+    // Final owner rule: zero call records of any kind (incoming, outgoing, logs, reports).
+    return `(${alias}.id NOT IN (SELECT cs.cid FROM (${recordsSql()}) cs WHERE cs.cid IS NOT NULL AND cs.k <> 'none'))`;
+  }
+  if (status.startsWith("result:")) {
+    const key = status.slice(7) as CallResultOption;
+    if (!(CALL_RESULT_OPTIONS as readonly string[]).includes(key)) return "0";
+    return `(${alias}.id IN (SELECT lr.cid FROM (
+        SELECT rr.cid cid, rr.res res, ROW_NUMBER() OVER (PARTITION BY rr.cid ORDER BY rr.ts DESC, rr.rid DESC) rn
+        FROM (SELECT r0.*, ROW_NUMBER() OVER () rid FROM (${resultRecordsSql()}) r0) rr
+        WHERE rr.cid IS NOT NULL AND rr.k <> 'none'
+      ) lr WHERE lr.rn = 1 AND lr.res = '${key}'))`;
+  }
   const attempt = inClassSet(alias, ["attempt_answered", "attempt_no"]);
   const answered = inClassSet(alias, ["attempt_answered", "inbound_answered"]);
-  return status === "no_contact" ? `(NOT (${attempt}) AND NOT (${answered}))` : `((${attempt}) AND NOT (${answered}))`;
+  return `((${attempt}) AND NOT (${answered}))`;
 }
