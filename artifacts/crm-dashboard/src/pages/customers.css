@@ -474,3 +474,7 @@ a.csx-primary, a.csx-ghost, a.csx-call { text-decoration: none; }
 
 /* t1238 mobile: keep the 44px export icon beside «فیلتر» on the customers bar */
 .t1238-mgroup { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+
+/* customer call-status filter v1: quick «بدون تماس» / «بی‌پاسخ» chips on «مشتریان». */
+.csx .csf-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 16px 10px; }
+.csx .csf-chips .csf-lbl { margin: 0; white-space: nowrap; }

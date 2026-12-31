@@ -203,6 +203,7 @@ import { assertP1RevertAllowed } from "../lib/history-a";
 import { sf480OwnerStatus } from "../lib/sales-fixes-480000";
 import { applyNonP1TransferInTx, setNonP1TransferredHeader, type NonP1Result } from "../lib/nonp1-transfer";
 import { kazemiSourceFilterSql, kazemiSourceOf, kazemiSources } from "../lib/kazemi-source";
+import { customerCallStatusFilterOn, customerCallStatusSql, parseCustomerCallStatus } from "../lib/customer-call-status-filter";
 import { ACTIVE_SITE_LEAD_EXISTS_SQL, activeSiteLeads, siteLeadHistory, siteLeadQueue, siteLeadsTableReady, topOfList, topOrderSql } from "../lib/site-leads";
 import { IDENTITY_LOG_TABLE, canActOnCustomerProfile, ensureIdentityLogSchema } from "../lib/consult-profile";
 import { auditCredit, iccOn, initiateLimit, perCheckLimit, scrubOtp } from "../lib/credit-check-guard";
@@ -1863,6 +1864,11 @@ router.get(
     if (salespersonId !== undefined && (user.customerScope !== "assigned" || smcCanViewSalesperson(user, salespersonId, "customers"))) {
       filters.push("c.salesperson_id = ?");
       params.push(salespersonId);
+    }
+    // customer call-status filter v1: «بدون تماس» / «بی‌پاسخ» (flag.customer_call_status_filter_v1; OFF → param ignored). Raw query, zod strips it.
+    if (customerCallStatusFilterOn()) {
+      const callStatus = parseCustomerCallStatus(req.query.callStatus);
+      if (callStatus) filters.push(customerCallStatusSql(callStatus, "c"));
     }
     // crm-kazemi-source: «منبع: همه / از کاظمی / مشتری قبلی» (display-only filter; read from the raw query, zod strips it).
     const sourceFilter = kazemiSourceFilterSql(req.query.source);
